@@ -1,22 +1,20 @@
 #!/usr/bin/env bash
-# earshot - fully-local meeting capture, transcription, and diarization.
+# earshot - meeting capture on the Mac; transcription on earmark (your DGX Spark).
+#
+# earshot is the thin front end: it records, keeps the meeting folders, and
+# does the meeting logic. earmark runs the models. Audio and transcripts never
+# leave your own hardware (the opt-in `summarize --backend claude` aside).
 #
 # Subcommands:
 #   earshot rec [opts]          capture a meeting to two channels
 #   earshot devices             list current audio input devices and indices
-#   earshot transcribe DIR ...  transcribe a meeting folder (faster-whisper)
-#   earshot diarize DIR ...     split REMOTE into speakers + attribute names
-#   earshot attribute DIR ...   play each unknown speaker, name them, learn the voice
+#   earshot transcribe DIR ...  transcribe a meeting on earmark (SSH tunnel)
+#   earshot offload DIR ...     transcribe [+ --summarize]; resumable (alias: process)
 #   earshot summarize DIR ...   write notes.md (local Ollama; --backend claude opt-in)
-#   earshot timing DIR ...      diagnose Whisper-vs-pyannote timestamp alignment
 #   earshot list                pipeline status of recent meetings (ls)
 #   earshot grep PATTERN        search all transcripts (speaker + timestamp)
 #   earshot clean [--apply]     compress/purge old meeting audio (dry-run default)
 #   earshot pending [--offload] untranscribed meetings; walk them one by one
-#   earshot enroll NAME ...     add a voice to the speaker library
-#   earshot speakers [list|remove|rename] ...   manage the speaker library
-#   earshot offload DIR ...     run transcribe/diarize on the DGX Spark over SSH
-#   earshot process DIR ...     the same pipeline, locally on this machine
 #   earshot help                this help
 #
 # rec options:
@@ -34,14 +32,13 @@
 #   --max-min N      same as --duration
 #   --monitor        also write monitor_stereo.wav (off by default; doubles disk)
 #   --in-person      in-person meeting: record only the mic, into the far
-#                    channel (no BlackHole needed). Everyone in the room, you
-#                    included, is diarized and attributed by voice.
+#                    channel (no BlackHole needed). The transcript labels
+#                    everyone in the room, you included, as ROOM.
 #   --then "CMD..."  run `earshot CMD... <meeting-dir>` when the recording ends
 #                    (or set EARSHOT_AFTER_REC; "none" skips a conf-set one)
 #
-# transcribe/diarize options: run `earshot transcribe -h` / `earshot diarize -h`.
-# diarize/enroll/speakers/offload take -c/--context (business|personal) to pick
-# the per-context speaker library; inferred from the meeting path if omitted.
+# transcribe options: run `earshot transcribe -h`. Contexts (-c business|personal)
+# route recordings to their folder tree.
 #
 # Capture records BlackHole and your mic as two parallel ffmpeg processes,
 # resolved BY NAME (--in-person records just the mic). A recording stops on
@@ -201,11 +198,9 @@ earshot_load_context() {
   case "$1" in
     business)
       CONTEXT_OUT="${EARSHOT_OUT_ROOT_BUSINESS:-${EARSHOT_OUT_ROOT:-${HOME}/Notes/meetings}/business}"
-      CONTEXT_SPEAKERS="${EARSHOT_SPEAKERS_BUSINESS:-${HOME}/.config/earshot/speakers-business.json}"
       ;;
     personal)
       CONTEXT_OUT="${EARSHOT_OUT_ROOT_PERSONAL:-${EARSHOT_OUT_ROOT:-${HOME}/Notes/meetings}/personal}"
-      CONTEXT_SPEAKERS="${EARSHOT_SPEAKERS_PERSONAL:-${HOME}/.config/earshot/speakers-personal.json}"
       ;;
     *) return 1 ;;
   esac
@@ -245,105 +240,85 @@ infer_context_from_dir() {
   printf '\n'
 }
 
-# Select the speaker library for a context and export EARSHOT_SPEAKERS so the
-# Python tools pick it up. Args: $1 explicit context (may be ""), $2 candidate
-# meeting dir (may be ""). Precedence: explicit -c > inferred from dir > default.
-resolve_speakers_lib() {
-  load_config
-  local ctx="$1" dir="$2"
-  if [ -z "${ctx}" ] && [ -n "${dir}" ]; then
-    ctx="$(infer_context_from_dir "${dir}")"
-  fi
-  [ -z "${ctx}" ] && ctx="${EARSHOT_DEFAULT_CONTEXT:-}"
-  [ -z "${ctx}" ] && return 0   # contexts disabled; leave EARSHOT_SPEAKERS as-is
-  if ! earshot_load_context "${ctx}"; then
-    echo "earshot: unknown context '${ctx}' (check earshot.conf)" >&2; exit 1
-  fi
-  if [ -n "${CONTEXT_SPEAKERS:-}" ]; then
-    export EARSHOT_SPEAKERS="${CONTEXT_SPEAKERS}"
-    echo "earshot: context=${ctx} speakers=${EARSHOT_SPEAKERS}" >&2
-  fi
-}
-
 # ===========================================================================
-# Python tool runner
+# Python tool runner. Every tool is stdlib-only: no venv, no ML deps on the
+# Mac. EARSHOT_PYTHON picks the interpreter (default python3).
 # ===========================================================================
-# run_tool <script.py> <venv|any> [args...]
-#   venv: requires the earshot venv (heavy ML deps).
-#   any:  prefer the venv, fall back to system python3 (stdlib-only tools).
-# Resolves the script from the installed share dir, then the repo checkout.
-run_tool() {
-  local script_name="$1" need="$2"; shift 2
-  local venv="${EARSHOT_VENV:-${HOME}/.local/share/earshot/venv}"
-  local py="${venv}/bin/python"
-  if [ ! -x "${py}" ]; then
-    if [ "${need}" = "venv" ]; then
-      echo "earshot: Python venv not found at ${venv}" >&2
-      echo "Set it up with:  ./install.sh --with-python   (add --with-diarize for diarize)" >&2
-      exit 1
-    fi
-    py="$(command -v python3 || true)"
-    if [ -z "${py}" ]; then echo "earshot: no python found" >&2; exit 1; fi
-  fi
-  local script="" cand
+# resolve_tool <script.py>: sets TOOL_PY and TOOL_SCRIPT, from the installed
+# share dir, then the repo checkout.
+resolve_tool() {
+  local script_name="$1" cand
+  TOOL_PY="${EARSHOT_PYTHON:-$(command -v python3 || true)}"
+  if [ -z "${TOOL_PY}" ]; then echo "earshot: python3 not found" >&2; exit 1; fi
+  TOOL_SCRIPT=""
   for cand in \
     "${HOME}/.local/share/earshot/${script_name}" \
     "${SCRIPT_DIR}/../python/${script_name}"; do
-    if [ -f "$cand" ]; then script="$cand"; break; fi
+    if [ -f "$cand" ]; then TOOL_SCRIPT="$cand"; break; fi
   done
-  if [ -z "${script}" ]; then
+  if [ -z "${TOOL_SCRIPT}" ]; then
     echo "earshot: ${script_name} not found (run install.sh)" >&2; exit 1
   fi
-  exec "${py}" "${script}" "$@"
 }
 
-# Strip -c/--context from "$@" into CTX, the rest into REST[]; resolve the
-# per-context speaker library from CTX or the first directory argument.
-parse_ctx() {
-  CTX=""; REST=()
-  while [ "$#" -gt 0 ]; do
-    case "$1" in
-      -c|--context) need_val "$1" "${2:-}"; CTX="$2"; shift 2 ;;
-      *) REST+=("$1"); shift ;;
-    esac
-  done
-  local dir="" t
-  for t in ${REST[@]+"${REST[@]}"}; do [ -d "${t}" ] && { dir="${t}"; break; }; done
-  resolve_speakers_lib "${CTX}" "${dir}"
+run_tool() {  # run_tool <script.py> [args...]  (replaces this shell)
+  resolve_tool "$1"; shift
+  exec "${TOOL_PY}" "${TOOL_SCRIPT}" "$@"
+}
+
+# ===========================================================================
+# earmark (transcription on the DGX Spark)
+# ===========================================================================
+# earmark listens on 127.0.0.1 on the Spark only. Unless EARSHOT_EARMARK_URL
+# names an endpoint directly, open an SSH tunnel to it for the duration of the
+# command: SSH keys are the only auth to the box, no port on the LAN. Sets
+# EARSHOT_EARMARK_URL and TUNNEL_PID (empty when no tunnel was needed).
+TUNNEL_PID=""
+earmark_open() {
+  if [ -n "${EARSHOT_EARMARK_URL:-}" ]; then
+    export EARSHOT_EARMARK_URL
+    return 0
+  fi
+  local host="${EARSHOT_EARMARK_HOST:-${EARSHOT_SPARK_HOST:-}}"
+  local rport="${EARSHOT_EARMARK_PORT:-8787}" lport
+  if [ -z "${host}" ]; then
+    echo "earshot: no Spark host. Set EARSHOT_SPARK_HOST in earshot.conf (or EARSHOT_EARMARK_URL)" >&2
+    exit 1
+  fi
+  lport="$("${TOOL_PY:-python3}" -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
+  # shellcheck disable=SC2086
+  ssh -N -T -o ExitOnForwardFailure=yes -o LogLevel=ERROR ${EARSHOT_SSH_OPTS:-} \
+    -L "127.0.0.1:${lport}:127.0.0.1:${rport}" "${host}" </dev/null &
+  TUNNEL_PID=$!
+  export EARSHOT_EARMARK_URL="http://127.0.0.1:${lport}"
+  echo "earshot: earmark via ssh tunnel to ${host} (127.0.0.1:${rport})" >&2
+}
+
+earmark_close() {
+  if [ -n "${TUNNEL_PID}" ]; then
+    kill "${TUNNEL_PID}" 2>/dev/null || true
+    wait "${TUNNEL_PID}" 2>/dev/null || true
+    TUNNEL_PID=""
+  fi
 }
 
 cmd_transcribe() {
   load_config
-  export EARSHOT_PROMPT_FILE EARSHOT_MY_NAME
-  run_tool transcribe.py venv "$@"
-}
-
-cmd_diarize() {
-  parse_ctx "$@"
-  local venv="${EARSHOT_VENV:-${HOME}/.local/share/earshot/venv}"
-  local py="${venv}/bin/python"
-  if [ -x "${py}" ] && ! "${py}" -c "import pyannote.audio" >/dev/null 2>&1; then
-    echo "earshot: pyannote.audio not installed in the venv." >&2
-    echo "Install it with:  ./install.sh --with-diarize" >&2
-    exit 1
-  fi
-  run_tool diarize.py venv ${REST[@]+"${REST[@]}"}
-}
-
-# speakers/attribute are stdlib-only (enroll --file still needs the venv's
-# pyannote and says so itself).
-run_speakers() {
-  parse_ctx "$@"
-  run_tool speakers.py any ${REST[@]+"${REST[@]}"}
-}
-
-cmd_attribute() {
-  parse_ctx "$@"
-  run_tool attribute.py any ${REST[@]+"${REST[@]}"}
-}
-
-cmd_timing() {
-  run_tool timing.py any "$@"
+  resolve_tool transcribe.py
+  case " $* " in
+    *" -h "*|*" --help "*) exec "${TOOL_PY}" "${TOOL_SCRIPT}" "$@" ;;
+  esac
+  export EARSHOT_PROMPT_FILE EARSHOT_MY_NAME EARSHOT_LANGUAGE EARSHOT_EARMARK_TOKEN \
+         EARSHOT_EARMARK_PROMPT_MAX EARSHOT_POLL_SECS
+  earmark_open
+  # no exec: this shell has to outlive the tool to close the tunnel
+  trap 'earmark_close' EXIT
+  trap 'earmark_close; exit 130' INT TERM
+  local rc=0
+  "${TOOL_PY}" "${TOOL_SCRIPT}" "$@" || rc=$?
+  earmark_close
+  trap - EXIT INT TERM
+  return "${rc}"
 }
 
 # Loads config and exports the summary settings so summarize.py picks them up.
@@ -352,54 +327,62 @@ cmd_summarize() {
   export EARSHOT_SUMMARY_BACKEND EARSHOT_OLLAMA_URL EARSHOT_OLLAMA_MODEL \
          EARSHOT_OPENAI_URL EARSHOT_OPENAI_MODEL EARSHOT_OPENAI_API_KEY \
          EARSHOT_CLAUDE_MODEL EARSHOT_SUMMARY_MAX_TOKENS
-  run_tool summarize.py any "$@"
+  run_tool summarize.py "$@"
 }
 
 cmd_devices() {
   av_print_list
 }
 
-# Local pipeline: transcribe -> diarize [-> summarize], same shape as offload
-# but on this machine. Each step is a child invocation of this script.
-cmd_process() {
-  local DO_SUM=0 TX_ARGS="" DZ_ARGS="" SUM_ARGS="" DIR="" CTX=""
+# offload: the whole pipeline for one meeting. Transcribe on earmark (resumes
+# a job already in flight), then optionally summarize. `process` is an alias.
+cmd_offload() {
+  local DO_SUM=0 TX_ARGS="" SUM_ARGS="" DIR="" TXF=()
   while [ "$#" -gt 0 ]; do
     case "$1" in
-      --summarize)  DO_SUM=1; shift ;;
-      --tx-args)    need_val "$1" "${2:-}"; TX_ARGS="$2"; shift 2 ;;
-      --dz-args)    need_val "$1" "${2:-}"; DZ_ARGS="$2"; shift 2 ;;
-      --sum-args)   need_val "$1" "${2:-}"; SUM_ARGS="$2"; shift 2 ;;
-      -c|--context) need_val "$1" "${2:-}"; CTX="$2"; shift 2 ;;
+      --summarize)   DO_SUM=1; shift ;;
+      --transcribe)  shift ;;                  # always on; kept for old scripts
+      --collect)     shift ;;                  # resuming is automatic now
+      --force)       TXF+=(--force); shift ;;
+      --keep-remote) TXF+=(--keep-remote); shift ;;
+      --host)        need_val "$1" "${2:-}"; export EARSHOT_EARMARK_HOST="$2"; shift 2 ;;
+      -c|--context)  need_val "$1" "${2:-}"; shift 2 ;;   # contexts only route recordings
+      --tx-args)     need_val "$1" "${2:-}"; TX_ARGS="$2"; shift 2 ;;
+      --sum-args)    need_val "$1" "${2:-}"; SUM_ARGS="$2"; shift 2 ;;
+      --diarize|--dz-args)
+        echo "earshot offload: diarization was removed in earshot 0.5" >&2; exit 1 ;;
       -h|--help)
-        echo "usage: earshot process DIR [--summarize] [-c CONTEXT]"
-        echo "                          [--tx-args ...] [--dz-args ...] [--sum-args ...]"
-        echo "Runs transcribe -> diarize (-> summarize) locally on the meeting."
+        echo "usage: earshot offload DIR [--summarize] [--force] [--keep-remote]"
+        echo "                          [--host H] [--tx-args ...] [--sum-args ...]"
+        echo
+        echo "Transcribes the meeting on earmark (DGX Spark, over an SSH tunnel),"
+        echo "writes transcript.json/.md, and deletes earmark's copy."
+        echo "Ctrl-C is safe: the jobs keep running; rerun to collect."
+        echo "  --summarize    also write notes.md (earshot summarize)"
+        echo "  --force        upload again instead of resuming a saved job"
+        echo "  --keep-remote  leave the jobs on earmark after fetching"
         exit 0 ;;
-      -*) echo "earshot process: unknown option: $1" >&2; exit 1 ;;
+      -*) echo "earshot offload: unknown option: $1" >&2; exit 1 ;;
       *)  DIR="$1"; shift ;;
     esac
   done
   if [ -z "${DIR}" ] || [ ! -d "${DIR}" ]; then
-    echo "earshot process: pass a meeting directory" >&2; exit 1
+    echo "earshot offload: pass a meeting directory" >&2; exit 1
   fi
   local name
   name="$(basename "${DIR}")"
   # shellcheck disable=SC2086
-  if ! "$0" transcribe "${DIR}" ${TX_ARGS}; then
-    notify "earshot" "process FAILED (transcribe): ${name}"; exit 1
-  fi
-  # shellcheck disable=SC2086
-  if ! "$0" diarize ${CTX:+-c "${CTX}"} "${DIR}" ${DZ_ARGS}; then
-    notify "earshot" "process FAILED (diarize): ${name}"; exit 1
+  if ! "$0" transcribe "${DIR}" ${TXF[@]+"${TXF[@]}"} ${TX_ARGS}; then
+    notify "earshot" "FAILED (transcribe): ${name}"; exit 1
   fi
   if [ "${DO_SUM}" -eq 1 ]; then
     # shellcheck disable=SC2086
     if ! "$0" summarize "${DIR}" ${SUM_ARGS}; then
-      notify "earshot" "process FAILED (summarize): ${name}"; exit 1
+      notify "earshot" "FAILED (summarize): ${name}"; exit 1
     fi
   fi
-  notify "earshot" "process done: ${name}"
-  echo "earshot process: done -> ${DIR}"
+  notify "earshot" "done: ${name}"
+  echo "earshot offload: done -> ${DIR}/transcript.md"
 }
 
 # list/grep/clean/pending operate across the configured meeting roots.
@@ -418,7 +401,7 @@ run_meetings() {
   load_config
   export_meeting_roots
   export EARSHOT_CLEAN_DAYS
-  run_tool meetings.py any "${sub}" "$@"
+  run_tool meetings.py "${sub}" "$@"
 }
 
 # pending: list meetings with audio but no transcript; with --offload (or
@@ -428,13 +411,12 @@ cmd_pending() {
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --offload) MODE="offload"; shift ;;
-      --process) MODE="process"; shift ;;
+      --process) MODE="offload"; shift ;;   # same pipeline since 0.5
       -y|--yes)  YES=1; shift ;;
       -h|--help)
         echo "usage: earshot pending                         list untranscribed meetings"
         echo "       earshot pending --offload [-y] [ARGS]   offload them one by one"
-        echo "       earshot pending --process [-y] [ARGS]   same, on this machine"
-        echo "ARGS pass through to each offload/process run (e.g. --summarize)."
+        echo "ARGS pass through to each offload run (e.g. --summarize)."
         echo "Each meeting asks: transcribe / delete recording / ignore / quit."
         echo "Ignore is permanent (marker file); 'earshot pending --all' still lists them."
         echo "-y transcribes every meeting without asking (never deletes)."
@@ -534,254 +516,6 @@ cmd_pending() {
   [ "${failed}" -eq 0 ]
 }
 
-# ===========================================================================
-# Spark offload (SSH + rsync, remote work in tmux so it survives disconnects)
-# ===========================================================================
-cmd_offload() {
-  load_config
-
-  local HOST="${EARSHOT_SPARK_HOST:-}"
-  local RROOT="${EARSHOT_SPARK_DIR:-earshot-work}"
-  local RCMD="${EARSHOT_SPARK_EARSHOT:-~/.local/bin/earshot}"
-  local SSH_OPTS="${EARSHOT_SSH_OPTS:-}"
-  local MOSH="${EARSHOT_MOSH:-mosh}"
-  local POLL="${EARSHOT_POLL_SECS:-5}"
-  local DEVICE="auto"   # each step picks its own device (cuda where available)
-  local DO_TX=0 DO_DZ=0 DO_SUM=0 RM_REMOTE=0 WATCH=0 COLLECT=0 FORCE=0
-  local TX_ARGS="" DZ_ARGS="" SUM_ARGS="" DIR="" CTX=""
-
-  while [ "$#" -gt 0 ]; do
-    case "$1" in
-      --host)        HOST="$2"; shift 2 ;;
-      --remote-dir)  RROOT="$2"; shift 2 ;;
-      --remote-cmd)  RCMD="$2"; shift 2 ;;
-      --device)      DEVICE="$2"; shift 2 ;;
-      -c|--context)  need_val "$1" "${2:-}"; CTX="$2"; shift 2 ;;
-      --transcribe)  DO_TX=1; shift ;;
-      --diarize)     DO_DZ=1; shift ;;
-      --summarize)   DO_SUM=1; shift ;;
-      --watch)       WATCH=1; shift ;;
-      --no-watch)    WATCH=0; shift ;;
-      --collect)     COLLECT=1; shift ;;
-      --force)       FORCE=1; shift ;;
-      --rm-remote)   RM_REMOTE=1; shift ;;
-      --poll)        POLL="$2"; shift 2 ;;
-      --tx-args)     TX_ARGS="$2"; shift 2 ;;
-      --dz-args)     DZ_ARGS="$2"; shift 2 ;;
-      --sum-args)    SUM_ARGS="$2"; shift 2 ;;
-      -h|--help)
-        echo "usage: earshot offload DIR [--transcribe] [--diarize] [--summarize]"
-        echo "                          [-c CONTEXT] [--device auto] [--watch] [--collect]"
-        echo "                          [--force] [--rm-remote] [--host H]"
-        echo "                          [--remote-dir D] [--remote-cmd C]"
-        echo "                          [--tx-args ...] [--dz-args ...] [--sum-args ...] [--poll N]"
-        echo
-        echo "Runs the chosen steps (default: transcribe + diarize) in a tmux session on"
-        echo "the host, polls quietly, then pulls transcript.json/.md and notes.md back."
-        echo "Ctrl-C during the wait is safe (the job keeps running; --collect later)."
-        echo "  --summarize  also write notes.md (needs Ollama on the host; see docker/README.md)"
-        echo "  --watch      attach live via mosh+tmux; detach with Ctrl-b d"
-        echo "  --collect    don't push/relaunch; wait on the existing job and pull"
-        echo "  --force      if a session for this meeting exists, kill and relaunch"
-        exit 0 ;;
-      -*) echo "earshot offload: unknown option: $1" >&2; exit 1 ;;
-      *)  DIR="$1"; shift ;;
-    esac
-  done
-
-  if [ -z "${DIR}" ] || [ ! -d "${DIR}" ]; then
-    echo "earshot offload: pass a meeting directory" >&2; exit 1
-  fi
-  # audio only needs to exist locally when we're going to push it
-  if [ "${COLLECT}" -eq 0 ] && [ ! -f "${DIR}/far_remote.wav" ] \
-     && [ ! -f "${DIR}/far_remote.flac" ]; then
-    echo "earshot offload: no far_remote.wav/.flac in ${DIR}" >&2; exit 1
-  fi
-  if [ -z "${HOST}" ]; then
-    echo "earshot offload: no Spark host. Set EARSHOT_SPARK_HOST in earshot.conf or pass --host" >&2
-    exit 1
-  fi
-  # default: transcribe + diarize (summarize stays opt-in via --summarize)
-  if [ "${DO_TX}" -eq 0 ] && [ "${DO_DZ}" -eq 0 ] && [ "${DO_SUM}" -eq 0 ]; then DO_TX=1; DO_DZ=1; fi
-
-  local NAME RDIR SESSION
-  NAME="$(basename "${DIR}")"
-  # NAME lands inside remote shell commands and a tmux session name; restrict
-  # it to safe characters (earshot-generated folders always are).
-  case "${NAME}" in
-    ""|*[!A-Za-z0-9._-]*)
-      echo "earshot offload: meeting folder name '${NAME}' contains characters unsafe" >&2
-      echo "  for remote execution (allowed: letters, digits, . _ -). Rename it first." >&2
-      exit 1 ;;
-  esac
-  RDIR="${RROOT%/}/${NAME}"
-  # tmux session names cannot contain '.' or ':'
-  SESSION="earshot-$(printf '%s' "${NAME}" | tr '.:' '--')"
-
-  # -T: never request a TTY (silences "Pseudo-terminal..." and "Connection
-  # closed" noise from TTY-forcing ssh configs). LogLevel=ERROR keeps real errors.
-  local rsh="ssh -T -o LogLevel=ERROR ${SSH_OPTS}"
-
-  if [ "${COLLECT}" -eq 0 ]; then
-    echo "earshot offload: ${DIR} -> ${HOST}:${RDIR} (device=${DEVICE}, tmux=${SESSION})"
-
-    # refuse to clobber a running session unless --force
-    local state
-    state="$(${rsh} "${HOST}" "tmux has-session -t ${SESSION} 2>/dev/null && echo yes || echo no")"
-    if [ "${state}" = "yes" ]; then
-      if [ "${FORCE}" -eq 1 ]; then
-        ${rsh} "${HOST}" "tmux kill-session -t ${SESSION} 2>/dev/null || true"
-      else
-        echo "earshot offload: session ${SESSION} already exists on ${HOST}." >&2
-        echo "  Reattach:  earshot offload '${DIR}' --watch --collect" >&2
-        echo "  Collect:   earshot offload '${DIR}' --collect" >&2
-        echo "  Restart:   earshot offload '${DIR}' --force ..." >&2
-        exit 1
-      fi
-    fi
-
-    # push inputs
-    ${rsh} "${HOST}" "mkdir -p '${RDIR}'"
-    local pushlist=() f
-    for f in far_remote.wav far_remote.flac near_me.wav near_me.flac \
-             meeting.json transcript.json; do
-      [ -f "${DIR}/${f}" ] && pushlist+=("${DIR}/${f}")
-    done
-    echo "earshot offload: pushing audio..."
-    rsync -a -e "${rsh}" "${pushlist[@]}" "${HOST}:${RDIR}/"
-
-    # sync the right context's speaker library up (into the meeting dir) so remote
-    # diarize attributes names without mixing business/personal voiceprints.
-    local LIBLOCAL=""
-    if [ "${DO_DZ}" -eq 1 ]; then
-      local octx="${CTX}"
-      [ -z "${octx}" ] && octx="$(infer_context_from_dir "${DIR}")"
-      [ -z "${octx}" ] && octx="${EARSHOT_DEFAULT_CONTEXT:-}"
-      if [ -n "${octx}" ] && earshot_load_context "${octx}"; then
-        LIBLOCAL="${CONTEXT_SPEAKERS:-}"
-      fi
-      [ -z "${LIBLOCAL}" ] && LIBLOCAL="${EARSHOT_SPEAKERS:-${HOME}/.config/earshot/speakers.json}"
-      if [ -f "${LIBLOCAL}" ]; then
-        echo "earshot offload: speaker library '${LIBLOCAL}' (context ${octx:-none})"
-        rsync -a -e "${rsh}" "${LIBLOCAL}" "${HOST}:${RDIR}/speakers.json"
-      else
-        LIBLOCAL=""
-      fi
-    fi
-
-    # build the remote pipeline (run from inside RDIR; '.' is the meeting dir)
-    local parts="" tokenline="" apikeyline="" speakersline="" promptline="" nameline="" modelline=""
-    # forward HF_TOKEN for both steps: transcribe downloads the Whisper model
-    # from the HF Hub too, and warns / rate-limits without a token.
-    [ -n "${HF_TOKEN:-}" ] && tokenline="export HF_TOKEN='${HF_TOKEN}'"
-    # forward ANTHROPIC_API_KEY in case summarize is run with --backend claude.
-    [ -n "${ANTHROPIC_API_KEY:-}" ] && apikeyline="export ANTHROPIC_API_KEY='${ANTHROPIC_API_KEY}'"
-    # your own-channel label travels with the job
-    [ -n "${EARSHOT_MY_NAME:-}" ] && nameline="export EARSHOT_MY_NAME='${EARSHOT_MY_NAME}'"
-    # the Whisper model choice (e.g. large-v3-turbo) travels with the job too
-    [ -n "${EARSHOT_WHISPER_MODEL:-}" ] && modelline="export EARSHOT_WHISPER_MODEL='${EARSHOT_WHISPER_MODEL}'"
-    if [ "${DO_TX}" -eq 1 ]; then
-      # push the glossary so remote transcription gets the same jargon biasing
-      if [ -n "${EARSHOT_PROMPT_FILE:-}" ] && [ -f "${EARSHOT_PROMPT_FILE}" ]; then
-        rsync -a -e "${rsh}" "${EARSHOT_PROMPT_FILE}" "${HOST}:${RDIR}/glossary.txt"
-        promptline="export EARSHOT_PROMPT_FILE=glossary.txt"
-      fi
-      parts="${RCMD} transcribe . --device ${DEVICE} ${TX_ARGS}"
-    fi
-    if [ "${DO_DZ}" -eq 1 ]; then
-      local dz="${RCMD} diarize . --device ${DEVICE} ${DZ_ARGS}"
-      if [ -n "${parts}" ]; then parts="${parts} && ${dz}"; else parts="${dz}"; fi
-      # point remote diarize at the library we just pushed (cwd is RDIR)
-      [ -n "${LIBLOCAL}" ] && speakersline="export EARSHOT_SPEAKERS=speakers.json"
-    fi
-    if [ "${DO_SUM}" -eq 1 ]; then
-      local sum="${RCMD} summarize . ${SUM_ARGS}"
-      if [ -n "${parts}" ]; then parts="${parts} && ${sum}"; else parts="${sum}"; fi
-    fi
-
-    # generate the runner: tee to run.log (so --watch shows live output) and
-    # record the pipeline's exit code in .status when finished. The runner
-    # deletes itself first (bash keeps the fd; execution is unaffected) so the
-    # exported secrets exist on the remote disk only between push and launch.
-    local TMPRUN
-    TMPRUN="$(mktemp)"
-    cat > "${TMPRUN}" <<EOF
-#!/usr/bin/env bash
-cd "\$(dirname "\$0")" || exit 1
-rm -f -- "\$0" .status
-${tokenline}
-${apikeyline}
-${nameline}
-${modelline}
-${promptline}
-${speakersline}
-( ${parts} ) 2>&1 | tee run.log
-echo "\${PIPESTATUS[0]}" > .status
-EOF
-    rsync -a -e "${rsh}" "${TMPRUN}" "${HOST}:${RDIR}/.run.sh"
-    rm -f "${TMPRUN}"
-
-    echo "earshot offload: launching remote job in tmux..."
-    if ! ${rsh} "${HOST}" "tmux new-session -d -s ${SESSION} \"bash -l '${RDIR}/.run.sh'\""; then
-      # the runner only self-deletes when it RUNS; don't leave secrets behind
-      ${rsh} "${HOST}" "rm -f '${RDIR}/.run.sh'" || true
-      echo "earshot offload: failed to launch the remote job (is tmux installed on ${HOST}?)" >&2
-      exit 1
-    fi
-  else
-    echo "earshot offload: collecting from ${HOST}:${RDIR} (tmux=${SESSION})"
-  fi
-
-  # --- watch live (optional) -------------------------------------------------
-  if [ "${WATCH}" -eq 1 ]; then
-    echo "earshot offload: attaching via mosh (detach with Ctrl-b d; job keeps running)..."
-    ${MOSH} ${HOST} -- tmux attach -t "${SESSION}" || true
-  fi
-
-  # --- wait for completion ---------------------------------------------------
-  echo "earshot offload: waiting for job... (Ctrl-C is safe; remote job continues)"
-  local st
-  while true; do
-    st="$(${rsh} "${HOST}" "if [ -f '${RDIR}/.status' ]; then echo done; elif tmux has-session -t ${SESSION} 2>/dev/null; then echo running; else echo gone; fi")"
-    case "${st}" in
-      done) break ;;
-      gone)
-        if ${rsh} "${HOST}" "test -f '${RDIR}/.status'"; then break; fi
-        echo "earshot offload: tmux session ended without a status file; check ${HOST}:${RDIR}/run.log" >&2
-        exit 1 ;;
-      *) sleep "${POLL}" ;;
-    esac
-  done
-
-  local rc
-  rc="$(${rsh} "${HOST}" "cat '${RDIR}/.status' 2>/dev/null" || echo 1)"
-  if [ "${rc}" != "0" ]; then
-    notify "earshot offload" "FAILED: ${NAME}"
-    echo "earshot offload: remote job failed (exit ${rc}). Last log lines:" >&2
-    ${rsh} "${HOST}" "tail -n 15 '${RDIR}/run.log' 2>/dev/null" >&2 || true
-    exit 1
-  fi
-
-  # --- pull results ----------------------------------------------------------
-  # notes.md only exists when --summarize ran; rsync skips missing sources.
-  echo "earshot offload: pulling results..."
-  rsync -a -e "${rsh}" \
-    "${HOST}:${RDIR}/transcript.json" "${HOST}:${RDIR}/transcript.md" \
-    "${HOST}:${RDIR}/notes.md" "${DIR}/" \
-    2>/dev/null || true
-
-  if [ "${RM_REMOTE}" -eq 1 ]; then
-    ${rsh} "${HOST}" "tmux kill-session -t ${SESSION} 2>/dev/null; rm -rf '${RDIR}'"
-    echo "earshot offload: removed remote ${RDIR}"
-  fi
-
-  notify "earshot offload" "done: ${NAME}"
-  echo "earshot offload: done -> ${DIR}/transcript.md"
-}
-
-# ===========================================================================
-# Capture
-# ===========================================================================
 cmd_record() {
   load_config
 
@@ -936,7 +670,7 @@ cmd_record() {
     sil_af="-af silencedetect=noise=${SILENCE_DB}:d=${AUTOSTOP}"
   fi
   # In-person, the room mic carries everyone (you included), so it records
-  # into the far slot: the channel the pipeline diarizes and attributes.
+  # into the far slot; transcribe labels that channel ROOM.
   local REC_IDX="${FAR_IDX}"
   [ "${INPERSON}" = "1" ] && REC_IDX="${NEAR_IDX}"
   # shellcheck disable=SC2086
@@ -1163,18 +897,16 @@ case "${1:-}" in
   rec|record)     shift; cmd_record "$@" ;;
   devices)        cmd_devices ;;
   transcribe|tx)  shift; cmd_transcribe "$@" ;;
-  diarize|dz)     shift; cmd_diarize "$@" ;;
-  attribute|attr) shift; cmd_attribute "$@" ;;
   summarize|sum)  shift; cmd_summarize "$@" ;;
-  timing)         shift; cmd_timing "$@" ;;
   list|ls)        shift; run_meetings list "$@" ;;
   grep|search)    shift; run_meetings grep "$@" ;;
   clean)          shift; run_meetings clean "$@" ;;
   pending)        shift; cmd_pending "$@" ;;
-  enroll)         shift; run_speakers enroll "$@" ;;
-  speakers|spk)   shift; run_speakers "$@" ;;
-  offload)        shift; cmd_offload "$@" ;;
-  process)        shift; cmd_process "$@" ;;
+  diarize|dz|attribute|attr|timing|enroll|speakers|spk)
+    echo "earshot: '$1' was removed in earshot 0.5 (diarization dropped; earmark" >&2
+    echo "  transcribes, and in-person meetings are one ROOM speaker)." >&2
+    exit 1 ;;
+  offload|process) shift; cmd_offload "$@" ;;
   -h|--help|help) usage ;;
   "")             usage; exit 1 ;;
   *) echo "earshot: unknown subcommand: $1" >&2; echo "Run 'earshot help' for usage." >&2; exit 1 ;;

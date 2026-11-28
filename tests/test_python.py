@@ -4,6 +4,7 @@
 import http.server
 import json
 import os
+import re
 import sys
 import tempfile
 import threading
@@ -12,216 +13,9 @@ from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "python"))
 
-import speakers as spk          # noqa: E402
-import diarize                  # noqa: E402
-import attribute                # noqa: E402
+import earmark                  # noqa: E402
 import summarize                # noqa: E402
-import timing                   # noqa: E402
 import transcribe               # noqa: E402
-
-
-# ---------------------------------------------------------------------------
-# speakers.py
-# ---------------------------------------------------------------------------
-class TestSpeakers(unittest.TestCase):
-    def test_cosine_orthogonal_and_identical(self):
-        self.assertAlmostEqual(spk.cosine([1, 0], [0, 1]), 0.0)
-        self.assertAlmostEqual(spk.cosine([1, 2], [1, 2]), 1.0)
-        self.assertEqual(spk.cosine([0, 0], [1, 1]), 0.0)  # zero vector guard
-
-    def test_l2norm(self):
-        n = spk.l2norm([3, 4])
-        self.assertAlmostEqual(n[0], 0.6)
-        self.assertAlmostEqual(n[1], 0.8)
-        self.assertEqual(spk.l2norm([0, 0]), [0, 0])
-
-    def test_add_sample_and_identify(self):
-        lib = {"model": None, "dim": None, "speakers": {}}
-        spk.add_sample(lib, "Dan", [0.9, 0.1, 0.0])
-        spk.add_sample(lib, "Sara", [0.0, 0.2, 0.98])
-        self.assertEqual(lib["dim"], 3)
-        name, score = spk.identify([0.85, 0.15, 0.05], lib, 0.5)
-        self.assertEqual(name, "Dan")
-        self.assertGreater(score, 0.9)
-        # a voice unlike either speaker fails the threshold
-        name, score = spk.identify([0.1, 0.95, 0.1], lib, 0.5)
-        self.assertIsNone(name)
-
-    def test_identify_uses_best_of_multiple_samples(self):
-        lib = {"model": None, "dim": None, "speakers": {}}
-        spk.add_sample(lib, "Dan", [1.0, 0.0])
-        spk.add_sample(lib, "Dan", [0.0, 1.0])   # second condition/mic
-        name, _ = spk.identify([0.05, 0.99], lib, 0.5)
-        self.assertEqual(name, "Dan")
-
-    def test_library_roundtrip(self):
-        with tempfile.TemporaryDirectory() as d:
-            path = os.path.join(d, "speakers.json")
-            with mock.patch.dict(os.environ, {"EARSHOT_SPEAKERS": path}):
-                lib = spk.load_library()
-                spk.add_sample(lib, "Dan", [1.0, 0.0])
-                spk.save_library(lib)
-                lib2 = spk.load_library()
-            self.assertIn("Dan", lib2["speakers"])
-            self.assertEqual(len(lib2["speakers"]["Dan"]["samples"]), 1)
-
-    def test_library_save_is_private_atomic_and_backed_up(self):
-        with tempfile.TemporaryDirectory() as d:
-            path = os.path.join(d, "speakers.json")
-            with mock.patch.dict(os.environ, {"EARSHOT_SPEAKERS": path}):
-                lib = spk.load_library()
-                spk.add_sample(lib, "Dan", [1.0, 0.0])
-                spk.save_library(lib)
-                self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
-                self.assertFalse(os.path.exists(path + ".tmp"))
-                spk.add_sample(lib, "Sara", [0.0, 1.0])
-                spk.save_library(lib)
-                # previous generation preserved
-                with open(path + ".bak") as fh:
-                    prev = json.load(fh)
-                self.assertNotIn("Sara", prev["speakers"])
-                with open(path) as fh:
-                    cur = json.load(fh)
-                self.assertIn("Sara", cur["speakers"])
-
-
-# ---------------------------------------------------------------------------
-# diarize.py (pure logic; no torch/pyannote imports at module level)
-# ---------------------------------------------------------------------------
-TURNS = [
-    {"start": 0.0, "end": 5.0, "speaker": "SPEAKER_01"},
-    {"start": 5.2, "end": 9.0, "speaker": "SPEAKER_00"},
-    {"start": 9.5, "end": 14.0, "speaker": "SPEAKER_01"},
-]
-
-
-class TestDiarize(unittest.TestCase):
-    def test_friendly_labels_first_appearance_order(self):
-        m = diarize.friendly_labels(TURNS)
-        self.assertEqual(m, {"SPEAKER_01": "REMOTE-1", "SPEAKER_00": "REMOTE-2"})
-
-    def test_best_raw_speaker_max_overlap(self):
-        self.assertEqual(diarize.best_raw_speaker(0.5, 4.5, TURNS), "SPEAKER_01")
-        self.assertEqual(diarize.best_raw_speaker(5.5, 8.5, TURNS), "SPEAKER_00")
-        # straddles two turns; more overlap with the second
-        self.assertEqual(diarize.best_raw_speaker(8.0, 13.0, TURNS), "SPEAKER_01")
-        # no overlap at all
-        self.assertIsNone(diarize.best_raw_speaker(50.0, 55.0, TURNS))
-
-    def test_dropped_manual_names(self):
-        prev = {"Dan": {"matched": "Dan", "score": 1.0, "source": "manual"},
-                "Sara": {"matched": "Sara", "score": 0.8},
-                "Kim": {"matched": "Kim", "score": 1.0, "source": "manual"}}
-        # Dan re-identified this run; Kim wasn't; Sara wasn't manual
-        self.assertEqual(diarize.dropped_manual_names(prev, ["Dan", "REMOTE-1"]),
-                         ["Kim"])
-        self.assertEqual(diarize.dropped_manual_names(None, ["X"]), [])
-
-    def test_relabel_far_only(self):
-        transcript = {"segments": [
-            {"channel": "near", "speaker": "YOU", "start": 1.0, "end": 4.0, "text": "hi"},
-            {"channel": "far", "speaker": "REMOTE", "start": 0.5, "end": 4.5, "text": "a"},
-            {"channel": "far", "speaker": "REMOTE", "start": 5.5, "end": 8.5, "text": "b"},
-            {"channel": "far", "speaker": "REMOTE", "start": 50.0, "end": 55.0, "text": "c"},
-        ]}
-        mapping = diarize.friendly_labels(TURNS)
-        diarize.relabel(transcript, TURNS, mapping)
-        got = [s["speaker"] for s in transcript["segments"]]
-        # near untouched; no-overlap segment falls back to generic REMOTE
-        self.assertEqual(got, ["YOU", "REMOTE-1", "REMOTE-2", "REMOTE"])
-
-
-# ---------------------------------------------------------------------------
-# attribute.py
-# ---------------------------------------------------------------------------
-def _attr_transcript():
-    return {
-        "segments": [
-            {"channel": "near", "speaker": "YOU", "start": 0, "end": 3, "text": "hi"},
-            {"channel": "far", "speaker": "REMOTE-1", "start": 5, "end": 13,
-             "text": "whisper-time text"},
-            {"channel": "far", "speaker": "REMOTE-2", "start": 20, "end": 24, "text": "x"},
-        ],
-        "diarization": {
-            "labels": ["REMOTE-1", "REMOTE-2"],
-            "label_map": {"SPEAKER_00": "REMOTE-1", "SPEAKER_01": "REMOTE-2"},
-            "turns": [
-                {"start": 100.0, "end": 130.0, "speaker": "SPEAKER_00"},
-                {"start": 20.0, "end": 24.0, "speaker": "SPEAKER_01"},
-            ],
-            "embeddings": {"REMOTE-1": [0.9, 0.1], "REMOTE-2": [0.0, 1.0]},
-            "identification": {},
-        },
-    }
-
-
-class TestAttribute(unittest.TestCase):
-    def test_unidentified_labels_only_remote_n(self):
-        t = _attr_transcript()
-        self.assertEqual(attribute.unidentified_labels(t), ["REMOTE-1", "REMOTE-2"])
-        # rename REMOTE-1 -> Dan the way apply_names would (labels AND segments)
-        attribute.apply_names(t, {"REMOTE-1": "Dan"})
-        self.assertEqual(attribute.unidentified_labels(t), ["REMOTE-2"])
-
-    def test_generic_remote_fallback_offered(self):
-        t = _attr_transcript()
-        t["diarization"]["labels"] = []
-        for s in t["segments"]:
-            if s["channel"] == "far":
-                s["speaker"] = "REMOTE"
-        self.assertEqual(attribute.unidentified_labels(t), ["REMOTE"])
-
-    def test_generic_remote_offered_even_when_labels_present(self):
-        # regression: diarization.labels never contains the no-overlap fallback
-        # label, but segments carrying it must still be offered for naming
-        t = _attr_transcript()
-        t["segments"].append({"channel": "far", "speaker": "REMOTE",
-                              "start": 40, "end": 44, "text": "orphan"})
-        self.assertEqual(attribute.unidentified_labels(t),
-                         ["REMOTE", "REMOTE-1", "REMOTE-2"])
-
-    def test_sample_prefers_turn_time_over_segment_time(self):
-        # segment says 5s (whisper), turn says 100s (audio truth) -> use 100
-        start, dur, _ = attribute.sample_segment(_attr_transcript(), "REMOTE-1", 8.0)
-        self.assertEqual(start, 100.0)
-        self.assertEqual(dur, 8.0)
-
-    def test_sample_hint_skips_grazing_previous_speaker(self):
-        # REMOTE-1's segment tail grazes the [20,24] clip window by 0.5s and
-        # sorts first; the printed hint must still be REMOTE-2's own text
-        t = _attr_transcript()
-        t["segments"][1]["end"] = 20.5
-        _, _, text = attribute.sample_segment(t, "REMOTE-2", 8.0)
-        self.assertEqual(text, "x")
-
-    def test_sample_hint_falls_back_to_biggest_overlap(self):
-        # no segment in the window carries the label: use the largest
-        # overlap, not the first grazing segment
-        t = _attr_transcript()
-        t["segments"][2]["speaker"] = "Sara"
-        t["segments"][1]["end"] = 20.5
-        _, _, text = attribute.sample_segment(t, "REMOTE-2", 8.0)
-        self.assertEqual(text, "x")
-
-    def test_sample_falls_back_to_segments_without_turns(self):
-        t = _attr_transcript()
-        t["diarization"]["turns"] = []
-        start, dur, text = attribute.sample_segment(t, "REMOTE-1", 8.0)
-        self.assertEqual(start, 5.0)
-        self.assertEqual(text, "whisper-time text")
-
-    def test_apply_names_relabels_and_renames_metadata(self):
-        t = _attr_transcript()
-        attribute.apply_names(t, {"REMOTE-1": "Dan"})
-        self.assertEqual([s["speaker"] for s in t["segments"]],
-                         ["YOU", "Dan", "REMOTE-2"])
-        d = t["diarization"]
-        self.assertIn("Dan", d["embeddings"])
-        self.assertNotIn("REMOTE-1", d["embeddings"])
-        self.assertEqual(d["label_map"]["SPEAKER_00"], "Dan")
-        self.assertEqual(d["identification"]["Dan"]["source"], "manual")
-        self.assertIn("Dan", d["labels"])
-
 
 # ---------------------------------------------------------------------------
 # summarize.py
@@ -319,7 +113,7 @@ class TestSummarize(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------
-# transcribe.py (pure helpers; faster_whisper only imported inside main)
+# transcribe.py (channel logic)
 # ---------------------------------------------------------------------------
 class TestTranscribe(unittest.TestCase):
     def test_resolve_inputs_flac_fallback_and_my_name(self):
@@ -404,117 +198,326 @@ class TestTranscribe(unittest.TestCase):
         kept, dropped = transcribe.harmonize_channels(segs)
         self.assertEqual((len(kept), dropped), (1, 0))
 
-    def test_resolve_batch_size_auto_and_explicit(self):
-        # auto: batch on CUDA, sequential on CPU
-        self.assertEqual(transcribe.resolve_batch_size(None, "cuda"), 8)
-        self.assertEqual(transcribe.resolve_batch_size(None, "cpu"), 0)
-        # explicit wins, including forcing sequential with 0
-        self.assertEqual(transcribe.resolve_batch_size(0, "cuda"), 0)
-        self.assertEqual(transcribe.resolve_batch_size(16, "cpu"), 16)
-
-    def test_transcribe_channel_routes_batched_vs_sequential(self):
-        info = mock.Mock(language="en", language_probability=0.99)
-        seq = mock.Mock(); seq.transcribe.return_value = ([], info)
-        bat = mock.Mock(); bat.transcribe.return_value = ([], info)
-        args = mock.Mock(language=None, beam_size=5)
-        # batch_size > 0 with a pipeline -> batched path, no vad_filter kwarg
-        transcribe.transcribe_channel(seq, bat, 8, "a.wav", "R", "far", args, None)
-        bat.transcribe.assert_called_once()
-        self.assertEqual(bat.transcribe.call_args.kwargs["batch_size"], 8)
-        seq.transcribe.assert_not_called()
-        # batch_size 0 -> sequential path with vad_filter
-        transcribe.transcribe_channel(seq, bat, 0, "a.wav", "R", "far", args, None)
-        seq.transcribe.assert_called_once()
-        self.assertTrue(seq.transcribe.call_args.kwargs["vad_filter"])
+    def test_resolve_inputs_in_person_labels_room(self):
+        with tempfile.TemporaryDirectory() as d:
+            open(os.path.join(d, "far_remote.wav"), "w").close()
+            with open(os.path.join(d, "meeting.json"), "w") as fh:
+                json.dump({"mode": "in-person"}, fh)
+            args = mock.Mock(file=None, meeting_dir=d, speaker=None, channels="both")
+            jobs, _ = transcribe.resolve_inputs(args)
+            self.assertEqual([s for _, s, _ in jobs], ["ROOM"])
 
     def test_write_outputs_schema_and_languages(self):
         with tempfile.TemporaryDirectory() as d:
-            args = mock.Mock(meeting_dir=d, file=None, model="large-v3")
-            meta = {"device": "cpu", "compute_type": "int8", "language": "en",
-                    "languages": {"near": "en", "far": "en"},
+            args = mock.Mock(meeting_dir=d, file=None)
+            meta = {"language": "en", "languages": {"near": "en", "far": "en"},
                     "generated_at": "2026-07-02T00:00:00"}
             segs = [{"speaker": "Dan", "channel": "near", "start": 0,
                      "end": 1, "text": "hi", "words": None}]
-            jpath, _ = transcribe.write_outputs(args, segs, meta)
+            jpath, mpath = transcribe.write_outputs(args, segs, meta)
             with open(jpath) as fh:
                 js = json.load(fh)
             self.assertEqual(js["schema"], 1)
+            self.assertEqual(js["backend"], "earmark")
             self.assertEqual(js["languages"]["far"], "en")
+            with open(mpath) as fh:
+                self.assertIn("**[00:00:00] Dan:** hi", fh.read())
+
+    def test_request_key_tracks_prompt_and_language(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "far_remote.wav")
+            open(p, "w").close()
+            k = transcribe.request_key(p, "Kong", "en")
+            self.assertEqual(k, transcribe.request_key(p, "Kong", "en"))
+            self.assertNotEqual(k, transcribe.request_key(p, "Kafka", "en"))
+            self.assertNotEqual(k, transcribe.request_key(p, "Kong", None))
 
 
 # ---------------------------------------------------------------------------
-# diarize alignment note
+# earmark client + the transcribe round trip, against a fake earmark /v1
 # ---------------------------------------------------------------------------
-class TestAlignmentNote(unittest.TestCase):
-    def test_ok_and_warning(self):
-        t = _timing_transcript(lambda s: 0.1)
-        self.assertIn("(ok)", diarize.alignment_note(t))
-        t = _timing_transcript(lambda s: 6.0)
-        self.assertIn("WARNING", diarize.alignment_note(t))
-        # un-analyzable transcript -> silently None, never raises
-        self.assertIsNone(diarize.alignment_note({"segments": []}))
+class FakeEarmark:
+    """In-process stand-in for earmark's /v1 API (step 36 brief)."""
+
+    TOKEN = "tok-test"
+
+    def __init__(self, transcripts=None, fail=None, lose_once=None,
+                 gone_once=None, flaky_polls=0):
+        self.transcripts = transcripts or {}   # upload filename -> segments
+        self.fail = fail or set()              # filenames whose job fails
+        self.lose_once = set(lose_once or ())  # filenames 404'd on first poll
+        self.gone_once = set(gone_once or ())  # filenames whose transcript 410s once
+        self.flaky_polls = flaky_polls         # leading polls answered 503
+        self.jobs = {}
+        self.uploads = []
+        self.deleted = []
+        self.polls = 0
+        fake = self
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def _send(self, code, obj=None):
+                body = json.dumps(obj).encode() if obj is not None else b""
+                self.send_response(code)
+                self.send_header("content-type", "application/json")
+                self.send_header("content-length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def _authed(self):
+                if self.headers.get("Authorization") != f"Bearer {fake.TOKEN}":
+                    self._send(401, {"detail": "bad token"})
+                    return False
+                return True
+
+            def do_GET(self):
+                if self.path == "/healthz":
+                    return self._send(200, {"ok": True})
+                if not self._authed():
+                    return
+                m = re.match(r"^/v1/jobs/(\w+)(/transcript)?$", self.path)
+                job = fake.jobs.get(m.group(1)) if m else None
+                if job is None:
+                    return self._send(404, {"detail": "unknown job"})
+                if job.get("deleted"):
+                    return self._send(410, {"detail": "deleted"})
+                if not m.group(2):
+                    fake.polls += 1
+                    if fake.flaky_polls > 0:
+                        fake.flaky_polls -= 1
+                        return self._send(503, {"detail": "the job store is unavailable; try again shortly"})
+                    if job["name"] in fake.lose_once:
+                        fake.lose_once.discard(job["name"])
+                        del fake.jobs[m.group(1)]
+                        return self._send(404, {"detail": "unknown job"})
+                    job["polls"] += 1
+                    if job["polls"] == 1:
+                        return self._send(200, {"id": m.group(1), "status": "running",
+                                                "stage": "transcribe"})
+                    status = "failed" if job["name"] in fake.fail else "done"
+                    return self._send(200, {"id": m.group(1), "status": status,
+                                            "error": "boom" if status == "failed" else None})
+                if job["name"] in fake.gone_once:
+                    fake.gone_once.discard(job["name"])
+                    return self._send(410, {"detail": "the transcript of this job is gone; send the audio again"})
+                return self._send(200, {
+                    "job_id": m.group(1), "language": "en", "duration_s": 60.0,
+                    "segments": fake.transcripts.get(job["name"], []), "warnings": []})
+
+            def do_POST(self):
+                if not self._authed():
+                    return
+                n = int(self.headers.get("content-length", 0))
+                raw = self.rfile.read(n)
+                fields = dict(re.findall(
+                    rb'name="(\w+)"\r\n\r\n(.*?)\r\n--', raw, re.S))
+                name = re.search(rb'filename="([^"]+)"', raw).group(1).decode()
+                job_id = "j%02d" % (len(fake.jobs) + len(fake.uploads) + 1)
+                fake.uploads.append({"name": name,
+                                     "fields": {k.decode(): v.decode() for k, v in fields.items()}})
+                fake.jobs[job_id] = {"name": name, "polls": 0}
+                self._send(202, {"job_id": job_id, "status": "queued"})
+
+            def do_DELETE(self):
+                if not self._authed():
+                    return
+                job_id = self.path.rsplit("/", 1)[-1]
+                if job_id not in fake.jobs:
+                    return self._send(404, {"detail": "job not found"})
+                fake.jobs[job_id]["deleted"] = True
+                fake.deleted.append(job_id)
+                self._send(200, {"job_id": job_id, "status": "done",
+                                 "purged_at": "2026-11-28T09:11:05Z"})
+
+        self.srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        self.url = f"http://127.0.0.1:{self.srv.server_port}"
+
+    def close(self):
+        self.srv.shutdown()
+        self.srv.server_close()
 
 
-# ---------------------------------------------------------------------------
-# timing.py
-# ---------------------------------------------------------------------------
-def _timing_transcript(offset_fn):
-    import random
-    random.seed(7)
-    turns, segs = [], []
-    t = 0.0
-    for i in range(40):
-        dur = random.uniform(2.0, 9.0)
-        gap = random.uniform(0.3, 4.0)
-        s, e = t, t + dur
-        turns.append({"start": s, "end": e, "speaker": f"S{i % 2}"})
-        off = offset_fn(s)
-        segs.append({"channel": "far", "speaker": "R",
-                     "start": s + off, "end": e + off, "text": "x"})
-        t = e + gap
-    return {"segments": segs, "diarization": {"turns": turns}}
+def _fake_convert(src, dst):
+    with open(dst, "wb") as fh:
+        fh.write(b"fLaC" + b"\0" * 64)
 
 
-class TestTiming(unittest.TestCase):
-    def test_aligned(self):
-        r = timing.analyze(_timing_transcript(lambda s: 0.1))
-        self.assertLess(abs(r["shift"]), 1.0)
-        self.assertIn("aligned", timing.verdict(r))
+class TestEarmarkClient(unittest.TestCase):
+    def test_trim_prompt_keeps_the_tail_at_a_word_boundary(self):
+        # Whisper conditions on the END of the prompt: key terms go last
+        self.assertEqual(earmark.trim_prompt("  short ", cap=100), ("short", False))
+        text, cut = earmark.trim_prompt("alpha beta gamma delta", cap=13)
+        self.assertTrue(cut)
+        self.assertEqual(text, "gamma delta")
+        self.assertEqual(earmark.trim_prompt(None), (None, False))
+        self.assertEqual(earmark.trim_prompt("   "), (None, False))
 
-    def test_constant_shift_detected_with_sign(self):
-        r = timing.analyze(_timing_transcript(lambda s: 4.0))
-        self.assertAlmostEqual(r["shift"], 4.0, delta=0.5)
-        self.assertIn("constant shift", timing.verdict(r))
-        r = timing.analyze(_timing_transcript(lambda s: -2.0))
-        self.assertAlmostEqual(r["shift"], -2.0, delta=0.5)
+    def test_bad_token_explains(self):
+        fake = FakeEarmark()
+        try:
+            c = earmark.Client(fake.url, "wrong")
+            with self.assertRaises(earmark.EarmarkError) as cm:
+                c.job("x")
+            self.assertEqual(cm.exception.status, 401)
+            self.assertIn("EARSHOT_EARMARK_TOKEN", str(cm.exception))
+        finally:
+            fake.close()
 
-    def test_growing_drift_detected(self):
-        r = timing.analyze(_timing_transcript(lambda s: s * 0.05))
-        self.assertIn("DRIFT", timing.verdict(r))
+    def test_unreachable_is_a_clean_error(self):
+        c = earmark.Client("http://127.0.0.1:9", "t", timeout=2)
+        self.assertFalse(c.healthy())
+        with self.assertRaises(earmark.EarmarkError):
+            c.job("x")
 
-    def test_sparse_junk_start_is_not_drift(self):
-        # regression: an aligned meeting whose quiet first minutes contain a
-        # few Whisper hallucinations (no matching turns) must not read as
-        # DRIFT; the sparse third anchors to the global shift.
-        t = _timing_transcript(lambda s: -0.25)
-        for s in t["segments"]:
-            s["start"] += 120.0
-            s["end"] += 120.0
-        for turn in t["diarization"]["turns"]:
-            turn["start"] += 120.0
-            turn["end"] += 120.0
-        for js in (5.0, 40.0, 80.0):
-            t["segments"].insert(0, {"channel": "far", "speaker": "R",
-                                     "start": js, "end": js + 2.0, "text": "uh"})
-        r = timing.analyze(t)
-        self.assertIn("aligned", timing.verdict(r))
-        self.assertFalse(r["thirds_confident"][0])   # sparse third flagged
+    def test_rejects_non_http_url(self):
+        with self.assertRaises(earmark.EarmarkError):
+            earmark.Client("ftp://spark", "t")
 
-    def test_merge_and_overlap(self):
-        merged = timing.merge_intervals([(0, 5), (4, 8), (10, 12)])
-        self.assertEqual(merged, [[0, 8], [10, 12]])
-        starts = [m[0] for m in merged]
-        self.assertAlmostEqual(timing.overlap_with(merged, starts, 6, 11), 3.0)
+
+class TestTranscribeRoundTrip(unittest.TestCase):
+    FAR = [{"start": 10.0, "end": 14.0, "text": " so the migration lands on Friday"}]
+    NEAR = [{"start": 10.1, "end": 13.9, "text": "So the migration lands on Friday."},
+            {"start": 20.0, "end": 22.0, "text": " sounds good to me"}]
+
+    def _meeting(self, d):
+        for f in ("far_remote.wav", "near_me.wav"):
+            with open(os.path.join(d, f), "wb") as fh:
+                fh.write(b"\0" * 2048)
+        with open(os.path.join(d, "meeting.json"), "w") as fh:
+            json.dump({"title": "Sync", "mode": "call"}, fh)
+
+    def _run(self, fake, d, *extra, env=None):
+        e = {"EARSHOT_EARMARK_TOKEN": FakeEarmark.TOKEN, "EARSHOT_MY_NAME": "Dan"}
+        e.update(env or {})
+        with mock.patch.dict(os.environ, e), \
+             mock.patch.object(transcribe, "convert_for_upload", side_effect=_fake_convert), \
+             mock.patch.object(transcribe, "channel_peak_db", return_value=-10.0):
+            transcribe.main([d, "--url", fake.url, "--poll", "0.01", "--wait", "2", *extra])
+
+    def test_submits_both_channels_merges_harmonizes_and_deletes(self):
+        fake = FakeEarmark({"far.flac": self.FAR, "near.flac": self.NEAR})
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                self._meeting(d)
+                self._run(fake, d, "--prompt", "Kong Kafka", "--language", "en")
+                self.assertEqual(sorted(u["name"] for u in fake.uploads),
+                                 ["far.flac", "near.flac"])
+                self.assertEqual(fake.uploads[0]["fields"],
+                                 {"initial_prompt": "Kong Kafka", "language": "en"})
+                with open(os.path.join(d, "transcript.json")) as fh:
+                    js = json.load(fh)
+                texts = [(s["speaker"], s["text"]) for s in js["segments"]]
+                # the bled copy of the far line is gone from near; your own line stays
+                self.assertEqual(texts, [("REMOTE", "so the migration lands on Friday"),
+                                         ("Dan", "sounds good to me")])
+                self.assertEqual(js["channels"]["harmonized_drops"], 1)
+                self.assertEqual(js["title"], "Sync")
+                # earmark's copies purged, local state cleared
+                self.assertEqual(sorted(fake.deleted), sorted(fake.jobs))
+                self.assertFalse(os.path.exists(os.path.join(d, ".earmark.json")))
+        finally:
+            fake.close()
+
+    def test_keep_remote_skips_delete(self):
+        fake = FakeEarmark({"far.flac": self.FAR})
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                self._meeting(d)
+                self._run(fake, d, "--keep-remote", "--channels", "far")
+                self.assertEqual(fake.deleted, [])
+        finally:
+            fake.close()
+
+    def test_resumes_saved_jobs_instead_of_uploading_again(self):
+        fake = FakeEarmark({"far.flac": self.FAR})
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                self._meeting(d)
+                # an earlier run uploaded, then was interrupted before collecting
+                far = os.path.join(d, "far_remote.wav")
+                fake.jobs["j99"] = {"name": "far.flac", "polls": 0}
+                transcribe.save_state(d, {"jobs": {"far": {
+                    "job_id": "j99", "key": transcribe.request_key(far, None, None)}}})
+                self._run(fake, d, "--channels", "far")
+                self.assertEqual(fake.uploads, [])
+                self.assertEqual(fake.deleted, ["j99"])
+        finally:
+            fake.close()
+
+    def test_changed_glossary_resubmits(self):
+        fake = FakeEarmark({"far.flac": self.FAR})
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                self._meeting(d)
+                far = os.path.join(d, "far_remote.wav")
+                fake.jobs["j99"] = {"name": "far.flac", "polls": 0}
+                transcribe.save_state(d, {"jobs": {"far": {
+                    "job_id": "j99", "key": transcribe.request_key(far, None, None)}}})
+                self._run(fake, d, "--channels", "far", "--prompt", "new terms")
+                self.assertEqual(len(fake.uploads), 1)
+        finally:
+            fake.close()
+
+    def test_lost_job_is_resubmitted(self):
+        fake = FakeEarmark({"far.flac": self.FAR}, lose_once={"far.flac"})
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                self._meeting(d)
+                self._run(fake, d, "--channels", "far")
+                self.assertEqual(len(fake.uploads), 2)
+                self.assertTrue(os.path.isfile(os.path.join(d, "transcript.json")))
+        finally:
+            fake.close()
+
+    def test_gone_transcript_is_resubmitted(self):
+        fake = FakeEarmark({"far.flac": self.FAR}, gone_once={"far.flac"})
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                self._meeting(d)
+                self._run(fake, d, "--channels", "far")
+                self.assertEqual(len(fake.uploads), 2)
+                self.assertTrue(os.path.isfile(os.path.join(d, "transcript.json")))
+        finally:
+            fake.close()
+
+    def test_transient_503_while_polling_is_ridden_out(self):
+        fake = FakeEarmark({"far.flac": self.FAR}, flaky_polls=3)
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                self._meeting(d)
+                self._run(fake, d, "--channels", "far")
+                self.assertEqual(len(fake.uploads), 1)
+                self.assertTrue(os.path.isfile(os.path.join(d, "transcript.json")))
+        finally:
+            fake.close()
+
+    def test_failed_job_exits_and_forgets_only_that_job(self):
+        fake = FakeEarmark({"far.flac": self.FAR}, fail={"near.flac"})
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                self._meeting(d)
+                with self.assertRaises(SystemExit):
+                    self._run(fake, d)
+                self.assertFalse(os.path.exists(os.path.join(d, "transcript.json")))
+                state = transcribe.load_state(d)
+                # far finished and is kept for the rerun; near will be resubmitted
+                self.assertEqual(list(state["jobs"]), ["far"])
+        finally:
+            fake.close()
+
+    def test_long_glossary_is_trimmed_to_the_cap(self):
+        fake = FakeEarmark({"far.flac": self.FAR})
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                self._meeting(d)
+                self._run(fake, d, "--channels", "far", "--prompt", "term " * 500,
+                          env={"EARSHOT_EARMARK_PROMPT_MAX": "50"})
+                self.assertLessEqual(len(fake.uploads[0]["fields"]["initial_prompt"]), 50)
+        finally:
+            fake.close()
 
 
 # ---------------------------------------------------------------------------
@@ -577,9 +580,10 @@ class TestMeetings(unittest.TestCase):
             text = out.getvalue()
             self.assertIn("alpha", text)
             self.assertIn("beta", text)
-            # alpha: transcribed+diarized+attributed; beta: nothing yet
+            # alpha: transcribed, no notes yet
             alpha = [l for l in text.splitlines() if "alpha" in l][0]
-            self.assertRegex(alpha, r"x\s+x\s+x\s+-")
+            self.assertRegex(alpha, r"wav\s+x\s+-")
+            self.assertNotIn(" dz ", text)
 
     def test_grep_finds_with_context(self):
         with tempfile.TemporaryDirectory() as d:

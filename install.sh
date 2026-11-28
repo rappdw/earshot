@@ -2,16 +2,14 @@
 # install.sh - install earshot for the current user.
 #
 #   bin/earshot      -> ~/.local/bin/earshot            (always updated)
-#   python/*.py      -> ~/.local/share/earshot/*.py
+#   python/*.py      -> ~/.local/share/earshot/*.py     (stdlib only; no venv)
 #   etc/earshot.conf -> ~/.config/earshot/earshot.conf (preserved if it exists)
 #
-# The venv lives at ~/.local/share/earshot/venv. --with-python installs the
-# transcription deps; --with-diarize adds the (heavier) pyannote diarization deps.
+# earshot needs only python3 and ffmpeg on the Mac; earmark on the DGX Spark
+# does the transcription.
 #
 # Usage:
 #   ./install.sh                 # install/update scripts; never clobbers config
-#   ./install.sh --with-python   # create/refresh venv + transcription deps
-#   ./install.sh --with-diarize  # also add diarization deps (pyannote/torch)
 #   ./install.sh --force         # also overwrite an existing config (backs it up)
 #   ./install.sh --uninstall
 
@@ -26,15 +24,13 @@ VENV_DIR="${SHARE_DIR}/venv"
 
 FORCE=0
 UNINSTALL=0
-WITH_PYTHON=0
-WITH_DIARIZE=0
 for arg in "$@"; do
   case "$arg" in
     --force)        FORCE=1 ;;
     --uninstall)    UNINSTALL=1 ;;
-    --with-python)  WITH_PYTHON=1 ;;
-    --with-diarize) WITH_DIARIZE=1 ;;
-    -h|--help)   sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --with-python|--with-diarize)
+      echo "install.sh: $arg is no longer needed (earshot 0.5 has no venv); ignoring" >&2 ;;
+    -h|--help)   sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "install.sh: unknown argument: $arg" >&2; exit 1 ;;
   esac
 done
@@ -43,29 +39,24 @@ if [ "${UNINSTALL}" -eq 1 ]; then
   rm -f "${BIN_DST}"
   echo "removed ${BIN_DST}"
   echo "left config in place: ${CONF_DST} (remove by hand if you want it gone)"
-  echo "left venv/share in place: ${SHARE_DIR} (remove by hand if you want it gone)"
+  echo "left share dir in place: ${SHARE_DIR} (remove by hand if you want it gone)"
   exit 0
 fi
 
-ensure_venv() {
-  PYBIN="${EARSHOT_PYTHON:-python3}"
-  if ! command -v "${PYBIN}" >/dev/null 2>&1; then
-    echo "install.sh: ${PYBIN} not found; cannot build venv" >&2; exit 1
-  fi
-  if [ ! -d "${VENV_DIR}" ]; then
-    echo "creating venv at ${VENV_DIR} ..."
-    "${PYBIN}" -m venv "${VENV_DIR}"
-  fi
-  "${VENV_DIR}/bin/python" -m pip install --upgrade pip >/dev/null
-}
+TOOLS="transcribe.py earmark.py summarize.py meetings.py"
+# tools from earlier releases (diarization, the local Whisper path) that a
+# stale copy in the share dir would otherwise leave behind
+REMOVED="diarize.py speakers.py attribute.py timing.py"
 
 # --- sanity: sources present ------------------------------------------------
-for f in bin/earshot \
-         python/transcribe.py python/diarize.py python/speakers.py python/summarize.py python/attribute.py python/timing.py python/meetings.py \
-         python/requirements.txt python/requirements-diarize.txt \
-         etc/earshot.conf; do
+for f in bin/earshot etc/earshot.conf; do
   if [ ! -f "${SRC_DIR}/${f}" ]; then
     echo "install.sh: ${SRC_DIR}/${f} not found" >&2; exit 1
+  fi
+done
+for t in ${TOOLS}; do
+  if [ ! -f "${SRC_DIR}/python/${t}" ]; then
+    echo "install.sh: ${SRC_DIR}/python/${t} not found" >&2; exit 1
   fi
 done
 
@@ -73,20 +64,16 @@ done
 mkdir -p "${HOME}/.local/bin" "${SHARE_DIR}"
 install -m 0755 "${SRC_DIR}/bin/earshot" "${BIN_DST}"
 echo "installed ${BIN_DST}"
-install -m 0644 "${SRC_DIR}/python/transcribe.py" "${SHARE_DIR}/transcribe.py"
-echo "installed ${SHARE_DIR}/transcribe.py"
-install -m 0644 "${SRC_DIR}/python/diarize.py" "${SHARE_DIR}/diarize.py"
-echo "installed ${SHARE_DIR}/diarize.py"
-install -m 0644 "${SRC_DIR}/python/speakers.py" "${SHARE_DIR}/speakers.py"
-echo "installed ${SHARE_DIR}/speakers.py"
-install -m 0644 "${SRC_DIR}/python/summarize.py" "${SHARE_DIR}/summarize.py"
-echo "installed ${SHARE_DIR}/summarize.py"
-install -m 0644 "${SRC_DIR}/python/attribute.py" "${SHARE_DIR}/attribute.py"
-echo "installed ${SHARE_DIR}/attribute.py"
-install -m 0644 "${SRC_DIR}/python/timing.py" "${SHARE_DIR}/timing.py"
-echo "installed ${SHARE_DIR}/timing.py"
-install -m 0644 "${SRC_DIR}/python/meetings.py" "${SHARE_DIR}/meetings.py"
-echo "installed ${SHARE_DIR}/meetings.py"
+for t in ${TOOLS}; do
+  install -m 0644 "${SRC_DIR}/python/${t}" "${SHARE_DIR}/${t}"
+  echo "installed ${SHARE_DIR}/${t}"
+done
+for t in ${REMOVED}; do
+  if [ -f "${SHARE_DIR}/${t}" ]; then
+    rm -f "${SHARE_DIR}/${t}"
+    echo "removed obsolete ${SHARE_DIR}/${t}"
+  fi
+done
 
 # --- install the config (preserve existing) ---------------------------------
 mkdir -p "${CONF_DIR}"
@@ -102,28 +89,17 @@ else
   echo "installed ${CONF_DST}"
 fi
 
-# --- optional: build/refresh the venv ---------------------------------------
-if [ "${WITH_PYTHON}" -eq 1 ] || [ "${WITH_DIARIZE}" -eq 1 ]; then
-  ensure_venv
-fi
-if [ "${WITH_PYTHON}" -eq 1 ]; then
-  echo "installing transcription deps (faster-whisper + ctranslate2) ..."
-  "${VENV_DIR}/bin/python" -m pip install -r "${SRC_DIR}/python/requirements.txt"
-  echo "transcription deps ready."
-fi
-if [ "${WITH_DIARIZE}" -eq 1 ]; then
-  echo "installing diarization deps (pyannote.audio + torch; this is large) ..."
-  "${VENV_DIR}/bin/python" -m pip install -r "${SRC_DIR}/python/requirements-diarize.txt"
-  echo "diarization deps ready."
-fi
-
 # --- environment checks ------------------------------------------------------
 if ! command -v ffmpeg >/dev/null 2>&1; then
   echo "WARNING: ffmpeg not found on PATH. Install it: brew install ffmpeg" >&2
 fi
 
-if [ ! -x "${VENV_DIR}/bin/python" ]; then
-  echo "NOTE: venv not built yet. Run: ./install.sh --with-python (and --with-diarize)" >&2
+if ! command -v python3 >/dev/null 2>&1; then
+  echo "WARNING: python3 not found on PATH (xcode-select --install, or brew install python)" >&2
+fi
+if [ -d "${VENV_DIR}" ]; then
+  echo "NOTE: the old venv at ${VENV_DIR} is no longer used (it holds faster-whisper"
+  echo "  and possibly torch). Remove it to reclaim the space:  rm -rf '${VENV_DIR}'"
 fi
 
 case ":${PATH}:" in
@@ -137,3 +113,4 @@ esac
 
 echo
 echo "Done. Try:  earshot devices"
+echo "Then set EARSHOT_SPARK_HOST and EARSHOT_EARMARK_TOKEN in ${CONF_DST}."

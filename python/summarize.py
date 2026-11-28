@@ -26,8 +26,9 @@ import urllib.error
 
 SYSTEM_PROMPT = (
     "You are a meeting-notes assistant. You are given a meeting transcript with "
-    "speaker labels (YOU is the person who recorded it; REMOTE-N or names are the "
-    "other participants). Produce concise, accurate notes in Markdown with exactly "
+    "speaker labels (YOU is the person who recorded it; REMOTE is everyone else on "
+    "the call; ROOM is an in-person recording where one mic heard everyone, the "
+    "recorder included, so speakers are not separated). Produce concise, accurate notes in Markdown with exactly "
     "these sections, in this order:\n"
     "## Summary  (2-4 sentences)\n"
     "## Decisions  (bullet list)\n"

@@ -1,7 +1,7 @@
 ---
 name: meeting-narrative
 description: >
-  Turn an earshot meeting (diarized transcript.json/transcript.md) plus any
+  Turn an earshot meeting (transcript.json/transcript.md) plus any
   take-notes file into a single narrative write-up of the meeting: who said
   what, decisions, action items, and significant realizations. Use when the
   user asks to "write up the meeting", "create a meeting narrative",
@@ -25,13 +25,14 @@ judgment (what actually mattered). The narrative merges both.
 1. **The meeting directory** (given as the argument, or ask for it). It is an
    earshot output folder like `.../YYYY-MM-DD_HHMMSS_<title-slug>/` containing:
    - `transcript.json` — the ground truth. Fields that matter:
-     - `title`, `generated_at`, `diarized_at`
+     - `title`, `generated_at`
      - `segments[]`: each has `speaker`, `channel` (`near` = the user,
-       `far` = everyone else), `start`/`end` (seconds), `text`. In-person
-       recordings (`meeting.json` has `"mode": "in-person"`) have far
-       segments only, and the user is one of the far speakers.
-     - `diarization.labels` and `diarization.identification` — which speakers
-       are real names vs still-anonymous `REMOTE-N`
+       `far` = everyone else), `start`/`end` (seconds), `text`. Since earshot
+       0.5 there is no diarization: everyone on the call is one `REMOTE`
+       speaker. In-person recordings (`meeting.json` has `"mode": "in-person"`)
+       have far segments only, labeled `ROOM`, and the user is in there too.
+     - Meetings transcribed before 0.5 may carry `REMOTE-N` labels or real
+       names from diarization, plus a `diarization` block; use them as given.
    - `transcript.md` — the same content, human-readable. Use it for quick
      orientation; prefer `transcript.json` when they disagree.
    - `meeting.json` — capture metadata (`title`, `started_at`, `ended_at`).
@@ -64,16 +65,16 @@ judgment (what actually mattered). The narrative merges both.
 
 - `YOU` in the transcript is the user. Use their real name if the notes or
   prior narratives reveal it; otherwise keep "You" consistently. In-person
-  transcripts have no `YOU`; the user appears under their attributed name
-  (or as one of the `REMOTE-N` speakers until attributed).
-- If `REMOTE-N` labels remain, try to resolve them from evidence before
-  writing: the attendee list in the user's notes, self-introductions in the
-  transcript text ("this is Sara"), or vocative addressing ("thanks, Sara").
-  State each inference and its evidence to the user and get a confirmation
-  for any speaker you plan to name this way. If the user can't confirm,
-  keep the neutral label and suggest running `earshot attribute <dir>`
-  first, which names speakers by ear and teaches the voice library.
-- Never silently guess a name. A wrong attribution is worse than REMOTE-2.
+  transcripts have no `YOU`; the user is somewhere inside `ROOM`.
+- `REMOTE` (and `ROOM`) lump several people together. Attribute a position to
+  a specific person only from evidence: the attendee list and speaker-tagged
+  entries in the user's notes, self-introductions in the transcript text
+  ("this is Sara"), vocative addressing ("thanks, Sara"), or an obvious reply
+  to a named question. State each inference and its evidence to the user and
+  get a confirmation for any you rely on. Without evidence, write "someone on
+  the call" or "the group", not a name.
+- Never silently guess a name. A wrong attribution is worse than an
+  unattributed one.
 
 ## Writing the narrative
 

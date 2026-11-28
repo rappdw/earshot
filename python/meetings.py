@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """earshot meetings tooling: list / grep / clean across your meeting roots.
 
-  list    pipeline status per meeting (audio, transcript, diarization, notes)
+  list    pipeline status per meeting (audio, transcript, notes)
   pending meetings with audio but no transcript yet (the offload backlog)
   grep   search across transcripts with speaker + timestamp context
   clean  reclaim disk: FLAC-compress (or purge) meeting audio older than N days
@@ -85,7 +85,7 @@ def cmd_list(args):
     rows = meetings()
     if not args.all:
         rows = rows[:args.limit]
-    print(f"{'meeting':44} {'ctx':9} {'audio':6} tx dz at nt  size")
+    print(f"{'meeting':44} {'ctx':9} {'audio':6} tx nt  size")
     for root, d in rows:
         name = os.path.basename(d)[:44]
         ctx = os.path.basename(root.rstrip("/"))[:9]
@@ -97,17 +97,9 @@ def cmd_list(args):
             akind = "flac"
         t = load_transcript(d)
         tx = "x" if t else "-"
-        dz = "x" if t and t.get("diarization") else "-"
-        # attributed: any far speaker that is neither YOU nor REMOTE*
-        at = "-"
-        if t:
-            named = {s.get("speaker") for s in t.get("segments", [])
-                     if s.get("channel") == "far"
-                     and not str(s.get("speaker", "")).startswith("REMOTE")}
-            at = "x" if named else "-"
         nt = "x" if os.path.isfile(os.path.join(d, "notes.md")) else "-"
         size = sum(os.path.getsize(p) for p in audio) / 1e6
-        print(f"{name:44} {ctx:9} {akind:6} {tx}  {dz}  {at}  {nt}  {size:7.0f}MB")
+        print(f"{name:44} {ctx:9} {akind:6} {tx}  {nt}  {size:7.0f}MB")
     if not args.all and len(meetings()) > args.limit:
         print(f"... ({len(meetings())} total; --all to show everything)")
 

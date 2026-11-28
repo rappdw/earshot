@@ -29,3 +29,11 @@ Deferred (tracked, not scheduled): auto-detect call start (resident watcher —
 the last Stage-6 item, big and standalone), voiceprint retention policy
 (`--rm-remote` default?), offload poll timeout, whisper.cpp backend, splitting
 cmd_record/cmd_offload out of bin/earshot when the next big feature lands.
+
+## 0.5 (2026-11-28): thin front end
+
+earshot keeps capture and meeting logic; earmark (on the Spark) runs the
+models. Removed: the local Whisper path and venv, the CUDA container
+(`docker/`), the tmux/rsync offload runner, and diarization with its speaker
+library (`diarize`, `attribute`, `enroll`, `speakers`, `timing`). Next:
+summaries on earmark's `/v1/summaries`.

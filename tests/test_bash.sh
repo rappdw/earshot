@@ -47,6 +47,9 @@ EOF
 cat > "${STUB}/ssh" <<'EOF'
 #!/usr/bin/env bash
 echo "SSH|$*" >> "${TEST_LOG}"
+case " $* " in
+  *" -N "*) echo $$ > "${WORK_DIR}/tunnel.pid"; exec sleep 30 ;;
+esac
 case "$*" in
   *"tmux new-session"*)    if [ "${TEST_FAIL_LAUNCH:-0}" = "1" ]; then exit 1; fi ;;
   *"echo done"*)           echo done ;;
@@ -67,19 +70,17 @@ echo "MOSH|$*" >> "${TEST_LOG}"
 EOF
 chmod +x "${STUB}"/*
 export PATH="${STUB}:${PATH}"
+export WORK_DIR="${WORK}"
 
 # --- test conf with contexts -------------------------------------------------
 CONF="${WORK}/earshot.conf"
 cat > "${CONF}" <<EOF
 EARSHOT_SPARK_HOST="dgx"
-EARSHOT_SPARK_EARSHOT="~/earshot/docker/earshot-container"
 EARSHOT_DEFAULT_CONTEXT="business"
 EARSHOT_OUT_ROOT_BUSINESS="${WORK}/meet/business"
 EARSHOT_OUT_ROOT_PERSONAL="${WORK}/meet/personal"
-EARSHOT_SPEAKERS_BUSINESS="${WORK}/biz.json"
-EARSHOT_SPEAKERS_PERSONAL="${WORK}/per.json"
 EARSHOT_OUT_ROOT="${WORK}/meet"
-earshot_load_context() { case "\$1" in business) CONTEXT_OUT="\$EARSHOT_OUT_ROOT_BUSINESS"; CONTEXT_SPEAKERS="\$EARSHOT_SPEAKERS_BUSINESS";; personal) CONTEXT_OUT="\$EARSHOT_OUT_ROOT_PERSONAL"; CONTEXT_SPEAKERS="\$EARSHOT_SPEAKERS_PERSONAL";; *) return 1;; esac; }
+earshot_load_context() { case "\$1" in business) CONTEXT_OUT="\$EARSHOT_OUT_ROOT_BUSINESS";; personal) CONTEXT_OUT="\$EARSHOT_OUT_ROOT_PERSONAL";; *) return 1;; esac; }
 earshot_load_profile() { case "\$1" in obsbot) MIC_NAME="OBSBOT Meet Microphone|OBSBOT Meet 4K Microphone";; only4k) MIC_NAME="Not Present Mic|OBSBOT Meet 4K Microphone";; ghost) MIC_NAME="Ghost Mic";; *) return 1;; esac; }
 EOF
 export EARSHOT_CONF="${CONF}"
@@ -87,7 +88,6 @@ export EARSHOT_CONF="${CONF}"
 # meeting fixture (in the personal tree so context inference has something to find)
 M="${WORK}/meet/personal/2026-07-01_120000_test"; mkdir -p "${M}"
 : > "${M}/far_remote.wav"; : > "${M}/near_me.wav"
-echo '{"speakers":{"Bob":{"samples":[[1]]}}}' > "${WORK}/per.json"
 
 # ==========================================================================
 echo "[devices] parses stubbed avfoundation list"
@@ -175,100 +175,83 @@ check "invalid index rejected" "not a listed device index" "$OUT"
 [ "$RC" -ne 0 ] && ok "invalid index exits non-zero" || fail "invalid index exits non-zero"
 
 # ==========================================================================
-echo "[offload] default steps, env forwarding, notes pull"
+# fake interpreter: real python3 for -c snippets and meetings.py (the backlog),
+# everything else logged with the earmark env it would have seen
+FP="${WORK}/fakepy"
+cat > "${FP}" <<'EOF'
+#!/bin/sh
+case "$1" in -c|*meetings.py) exec python3 "$@" ;; esac
+for a in "$@"; do case "$a" in *.py) echo "PY:$(basename "$a") $* URL=${EARSHOT_EARMARK_URL:-} TOK=${EARSHOT_EARMARK_TOKEN:-}";; esac; done
+exit "${FAKEPY_RC:-0}"
+EOF
+chmod +x "${FP}"
+
+echo "[transcribe] opens an SSH tunnel to earmark, passes the token, closes the tunnel"
 export TEST_LOG="${WORK}/t1.log"; : > "${TEST_LOG}"
-printf 'Satori Kong Twingate\n' > "${WORK}/glossary.txt"
-HF_TOKEN=hf_TEST ANTHROPIC_API_KEY=sk_TEST EARSHOT_MY_NAME="Dan T" \
-  EARSHOT_PROMPT_FILE="${WORK}/glossary.txt" \
-  "${EARSHOT}" offload "${M}" --poll 1 >/dev/null 2>&1
-RUN="$(cat "${TEST_LOG}.run.sh" 2>/dev/null)"
-check "default includes transcribe" "earshot-container transcribe . --device auto" "$RUN"
-check "default includes diarize" "earshot-container diarize . --device auto" "$RUN"
-check_not "default excludes summarize" "summarize" "$RUN"
-check "HF_TOKEN forwarded" "export HF_TOKEN='hf_TEST'" "$RUN"
-check "MY_NAME forwarded" "export EARSHOT_MY_NAME='Dan T'" "$RUN"
-check "glossary pushed + wired" "export EARSHOT_PROMPT_FILE=glossary.txt" "$RUN"
-check "speaker lib env set for diarize" "export EARSHOT_SPEAKERS=speakers.json" "$RUN"
-check "exit code captured" 'PIPESTATUS[0]' "$RUN"
+OUT="$(EARSHOT_PYTHON="${FP}" EARSHOT_EARMARK_TOKEN=tok123 "${EARSHOT}" transcribe "${M}" 2>&1)"; RC=$?
+[ "$RC" -eq 0 ] && ok "transcribe exits 0" || fail "transcribe exits 0 ($OUT)"
 LOG="$(cat "${TEST_LOG}")"
-check "quiet -T ssh everywhere" "SSH|-T -o LogLevel=ERROR dgx" "$LOG"
-check "personal lib pushed (context inferred from path)" "per.json" "$LOG"
-check "pull includes notes.md" "notes.md" "$LOG"
-check_not "no mosh by default" "MOSH|" "$LOG"
+check "tunnel forwards to earmark's loopback port" ":127.0.0.1:8787 dgx" "$LOG"
+check "tunnel is quiet and fails fast" "-N -T -o ExitOnForwardFailure=yes" "$LOG"
+check "tool gets the tunnel URL" "URL=http://127.0.0.1:" "$OUT"
+check "token reaches the tool via env" "TOK=tok123" "$OUT"
+check_not "token never on the command line" "tok123 " "$(grep '^PY:' <<<"$OUT" | sed 's/ URL=.*//')"
+TPID="$(cat "${WORK}/tunnel.pid" 2>/dev/null)"
+if [ -n "${TPID}" ] && ! kill -0 "${TPID}" 2>/dev/null; then ok "tunnel closed afterwards"
+else fail "tunnel closed afterwards (pid ${TPID:-none})"; fi
 
-# ==========================================================================
-echo "[offload] generated runner executes, self-deletes, records status"
-RUNDIR="${WORK}/exec"; mkdir -p "${RUNDIR}"
-# stand in for the remote earshot command so the real pipeline line runs
-FAKE="${WORK}/fake-earshot"; printf '#!/usr/bin/env bash\nexit 0\n' > "${FAKE}"; chmod +x "${FAKE}"
-sed "s|~/earshot/docker/earshot-container|${FAKE}|g" "${TEST_LOG}.run.sh" > "${RUNDIR}/.run.sh"
-bash "${RUNDIR}/.run.sh" >/dev/null 2>&1
-[ "$(cat "${RUNDIR}/.status" 2>/dev/null)" = "0" ] && ok "status recorded 0" || fail "status recorded 0"
-[ ! -f "${RUNDIR}/.run.sh" ] && ok "runner self-deleted (secrets off disk)" || fail "runner self-deleted"
-[ -f "${RUNDIR}/run.log" ] && ok "run.log kept for debugging" || fail "run.log kept"
-check "runner had secrets before running" "hf_TEST" "$(cat "${TEST_LOG}.run.sh")"
-
-# ==========================================================================
-echo "[offload] --summarize appends step; session guard refuses without --force"
+echo "[transcribe] EARSHOT_EARMARK_URL skips the tunnel; tool failure propagates"
 export TEST_LOG="${WORK}/t2.log"; : > "${TEST_LOG}"
-"${EARSHOT}" offload "${M}" --summarize --sum-args "--backend vllm --model x" --poll 1 >/dev/null 2>&1
-RUN="$(cat "${TEST_LOG}.run.sh" 2>/dev/null)"
-check "summarize step present with args" "earshot-container summarize . --backend vllm --model x" "$RUN"
-check_not "summarize-only omits transcribe" "transcribe" "$RUN"
-
-export TEST_LOG="${WORK}/t3.log"; : > "${TEST_LOG}"
-OUT="$(TEST_SESSION_EXISTS=yes "${EARSHOT}" offload "${M}" --poll 1 2>&1)"; RC=$?
-check "existing session refused" "already exists" "$OUT"
-[ "$RC" -ne 0 ] && ok "guard exits non-zero" || fail "guard exits non-zero"
+OUT="$(EARSHOT_PYTHON="${FP}" EARSHOT_EARMARK_URL=https://earmark.lan:8443 "${EARSHOT}" transcribe "${M}" 2>&1)"
+check "direct URL used" "URL=https://earmark.lan:8443" "$OUT"
+check_not "no ssh when a URL is set" "SSH|" "$(cat "${TEST_LOG}")"
+OUT="$(FAKEPY_RC=3 EARSHOT_PYTHON="${FP}" EARSHOT_EARMARK_URL=http://x:1 "${EARSHOT}" transcribe "${M}" 2>&1)"; RC=$?
+[ "$RC" -eq 3 ] && ok "tool exit code propagates" || fail "tool exit code propagates (got $RC)"
+: > "${WORK}/empty.conf"
+OUT="$(EARSHOT_CONF="${WORK}/empty.conf" EARSHOT_PYTHON="${FP}" "${EARSHOT}" transcribe "${M}" 2>&1)"; RC=$?
+check "no host explains" "Set EARSHOT_SPARK_HOST" "$OUT"
+[ "$RC" -ne 0 ] && ok "no host exits non-zero" || fail "no host exits non-zero"
 
 # ==========================================================================
-echo "[offload] launch failure cleans up the secret-bearing runner"
-export TEST_LOG="${WORK}/t3b.log"; : > "${TEST_LOG}"
-OUT="$(TEST_FAIL_LAUNCH=1 HF_TOKEN=hf_X "${EARSHOT}" offload "${M}" --poll 1 2>&1)"; RC=$?
-check "clear launch error" "is tmux installed" "$OUT"
-[ "$RC" -ne 0 ] && ok "launch failure exits non-zero" || fail "launch failure exits non-zero"
-check "remote runner removed" "rm -f 'earshot-work" "$(cat "${TEST_LOG}")"
-
-echo "[offload] --collect does not require local audio"
-NOWAV="${WORK}/meet/personal/collect-only"; mkdir -p "${NOWAV}"
-export TEST_LOG="${WORK}/t3c.log"; : > "${TEST_LOG}"
-OUT="$("${EARSHOT}" offload "${NOWAV}" --collect --poll 1 2>&1)"; RC=$?
-[ "$RC" -eq 0 ] && ok "collect works without far_remote.wav" || fail "collect works without far_remote.wav ($OUT)"
+echo "[offload] transcribe, then summarize on request"
+export TEST_LOG="${WORK}/t3.log"; : > "${TEST_LOG}"
+OUT="$(EARSHOT_PYTHON="${FP}" EARSHOT_EARMARK_URL=http://x:1 "${EARSHOT}" offload "${M}" 2>&1)"; RC=$?
+[ "$RC" -eq 0 ] && ok "offload exits 0" || fail "offload exits 0 ($OUT)"
+check "offload transcribes" "PY:transcribe.py" "$OUT"
+check_not "summarize is opt-in" "PY:summarize.py" "$OUT"
+OUT="$(EARSHOT_PYTHON="${FP}" EARSHOT_EARMARK_URL=http://x:1 "${EARSHOT}" offload "${M}" \
+       --summarize --sum-args "--backend vllm" --force --keep-remote 2>&1)"
+check "--force and --keep-remote reach transcribe" "--force --keep-remote" "$OUT"
+check "summarize ran with args" "--backend vllm" "$OUT"
+TXL="$(grep -n 'PY:transcribe.py' <<<"$OUT" | head -1 | cut -d: -f1)"
+SML="$(grep -n 'PY:summarize.py' <<<"$OUT" | head -1 | cut -d: -f1)"
+[ -n "$TXL" ] && [ -n "$SML" ] && [ "$TXL" -lt "$SML" ] && ok "transcribe before summarize" || fail "transcribe before summarize"
+OUT="$(EARSHOT_PYTHON="${FP}" EARSHOT_EARMARK_URL=http://x:1 "${EARSHOT}" process "${M}" 2>&1)"
+check "process is an alias of offload" "PY:transcribe.py" "$OUT"
+OUT="$(EARSHOT_PYTHON="${FP}" EARSHOT_EARMARK_URL=http://x:1 "${EARSHOT}" offload "${M}" --collect --transcribe 2>&1)"; RC=$?
+[ "$RC" -eq 0 ] && ok "old --collect/--transcribe flags still accepted" || fail "old flags accepted ($OUT)"
+OUT="$("${EARSHOT}" offload "${M}" --diarize 2>&1)"; RC=$?
+check "--diarize explains the removal" "diarization was removed" "$OUT"
+[ "$RC" -ne 0 ] && ok "--diarize exits non-zero" || fail "--diarize exits non-zero"
+OUT="$(FAKEPY_RC=1 EARSHOT_PYTHON="${FP}" EARSHOT_EARMARK_URL=http://x:1 "${EARSHOT}" offload "${M}" --summarize 2>&1)"; RC=$?
+[ "$RC" -ne 0 ] && ok "failed transcribe fails offload" || fail "failed transcribe fails offload"
+check_not "no summarize after a failed transcribe" "PY:summarize.py" "$OUT"
 
 echo "[flags] -c without a value errors clearly"
-OUT="$("${EARSHOT}" speakers -c 2>&1)"; RC=$?
+OUT="$("${EARSHOT}" offload "${M}" -c 2>&1)"; RC=$?
 check "clear missing-value error" "requires a value" "$OUT"
 [ "$RC" -ne 0 ] && ok "missing value exits non-zero" || fail "missing value exits non-zero"
 
 # ==========================================================================
-echo "[context routing] speakers list picks per-context library"
-OUT="$("${EARSHOT}" speakers -c personal list 2>&1)"
-check "personal lib selected" "per.json" "$OUT"
-check "Bob enrolled there" "Bob" "$OUT"
-OUT="$("${EARSHOT}" speakers -c business list 2>&1)"
-check "business lib selected" "biz.json" "$OUT"
+echo "[removed] diarization commands explain themselves"
+for c in diarize attribute timing enroll speakers; do
+  OUT="$("${EARSHOT}" "$c" x 2>&1)"; RC=$?
+  check "$c says it was removed" "removed in earshot 0.5" "$OUT"
+  [ "$RC" -ne 0 ] && ok "$c exits non-zero" || fail "$c exits non-zero"
+done
 
 # ==========================================================================
-echo "[old config] context-less conf degrades gracefully"
-OLDCONF="${WORK}/old.conf"
-cat > "${OLDCONF}" <<EOF
-EARSHOT_SPARK_HOST="dgx"
-EARSHOT_SPARK_EARSHOT="cmd"
-earshot_load_profile() { MIC_NAME="x"; }
-EOF
-export TEST_LOG="${WORK}/t4.log"; : > "${TEST_LOG}"
-OUT="$(EARSHOT_CONF="${OLDCONF}" "${EARSHOT}" offload "${M}" --poll 1 2>&1)"
-check_not "no 'command not found'" "command not found" "$OUT"
-check "offload still completes" "done ->" "$OUT"
-
-# ==========================================================================
-echo "[edges] unsafe meeting-dir name rejected; json_escape handles backslash"
-BAD="${WORK}/meet/personal/bad name'"; mkdir -p "${BAD}"; : > "${BAD}/far_remote.wav"
-export TEST_LOG="${WORK}/t5.log"; : > "${TEST_LOG}"
-OUT="$("${EARSHOT}" offload "${BAD}" --poll 1 2>&1)"; RC=$?
-check "unsafe name rejected" "unsafe" "$OUT"
-[ "$RC" -ne 0 ] && ok "unsafe name exits non-zero" || fail "unsafe name exits non-zero"
-
+echo "[edges] json_escape handles backslash"
 # extract json_escape from the script and exercise it
 eval "$(sed -n '/^json_escape()/,/^}/p' "${EARSHOT}")"
 ESC="$(json_escape 'a "quote" and \ backslash')"
@@ -276,6 +259,11 @@ OUT="$(printf '{"t": "%s"}' "${ESC}" | python3 -c 'import json,sys; print(json.l
 check "json_escape round-trips through a JSON parser" 'a "quote" and \ backslash' "$OUT"
 
 echo "[edges] rec -c works on a pre-context config via built-in defaults"
+OLDCONF="${WORK}/old.conf"
+cat > "${OLDCONF}" <<EOF
+EARSHOT_SPARK_HOST="dgx"
+earshot_load_profile() { MIC_NAME="x"; }
+EOF
 printf '\n' > "${WORK}/tty-empty"
 OUT="$(EARSHOT_CONF="${OLDCONF}" EARSHOT_TTY="${WORK}/tty-empty" \
        "${EARSHOT}" rec -c business -t x 2>&1 </dev/null)"; RC=$?
@@ -290,37 +278,10 @@ OUT="$(EARSHOT_CONF="${WORK}/does-not-exist.conf" EARSHOT_TTY="${WORK}/tty-empty
        "${EARSHOT}" rec -p obsbot -t x -o "${WORK}/noconf" 2>&1 </dev/null || true)"
 check_not "no conf-missing error" "no earshot.conf found" "$OUT"
 check "built-in obsbot profile resolves" "near 'OBSBOT Meet Microphone'" "$OUT"
-OUT="$(EARSHOT_CONF="${WORK}/does-not-exist.conf" "${EARSHOT}" speakers -c personal list 2>&1)"
-check "built-in personal context library" "speakers-personal.json" "$OUT"
-
-# ==========================================================================
-echo "[process] local pipeline chains transcribe -> diarize -> summarize"
-FV="${WORK}/fakevenv"; mkdir -p "${FV}/bin"
-cat > "${FV}/bin/python" <<'EOF'
-#!/bin/sh
-# fake venv python: log tool invocations, succeed on import checks
-for a in "$@"; do case "$a" in *.py) echo "PY:$(basename "$a") $*";; esac; done
-exit 0
-EOF
-chmod +x "${FV}/bin/python"
-OUT="$(EARSHOT_VENV="${FV}" "${EARSHOT}" process "${M}" --summarize \
-      --tx-args "--model small" --sum-args "--backend vllm --model x" 2>&1)"; RC=$?
-[ "$RC" -eq 0 ] && ok "process exits 0" || fail "process exits 0 ($OUT)"
-check "transcribe ran with args" "PY:transcribe.py" "$OUT"
-check "tx-args passed" "--model small" "$OUT"
-check "diarize ran" "PY:diarize.py" "$OUT"
-check "summarize ran with args" "--backend vllm" "$OUT"
-# order: transcribe before diarize before summarize
-T=$(printf '%s\n' "$OUT" | grep -n "PY:transcribe.py" | head -1 | cut -d: -f1)
-D=$(printf '%s\n' "$OUT" | grep -n "PY:diarize.py" | head -1 | cut -d: -f1)
-S=$(printf '%s\n' "$OUT" | grep -n "PY:summarize.py" | head -1 | cut -d: -f1)
-[ "$T" -lt "$D" ] && [ "$D" -lt "$S" ] && ok "pipeline order correct" || fail "pipeline order correct"
 
 # ==========================================================================
 echo "[dispatch] every python subcommand reaches its tool (not bash breakage)"
-OUT="$("${EARSHOT}" timing /nonexistent 2>&1)";    check "timing dispatches" "transcript.json not found" "$OUT"
-OUT="$("${EARSHOT}" attribute /nonexistent 2>&1)"; check "attribute dispatches" "transcript.json not found" "$OUT"
-OUT="$("${EARSHOT}" speakers list 2>&1)";          check "speakers dispatches" "speakers" "$OUT"
+OUT="$("${EARSHOT}" transcribe -h 2>&1)";          check "transcribe -h reaches the tool" "earmark" "$OUT"
 OUT="$("${EARSHOT}" summarize 2>&1)";              check "summarize dispatches" "meeting directory" "$OUT"
 OUT="$("${EARSHOT}" list --all 2>&1)";             check "list dispatches over roots" "2026-07-01_120000_test" "$OUT"
 OUT="$("${EARSHOT}" grep nothingmatches 2>&1)";    check "grep dispatches" "no matches" "$OUT"
@@ -365,16 +326,8 @@ check "shows the meeting length" "01:00:00" "$OUT"
 check_not "skips transcribed meetings" "2026-10-01_090000_done" "$OUT"
 check_not "skips empty audio" "2026-10-03_090000_empty" "$OUT"
 check_not "skips a recording in progress" "2026-10-04_090000_live" "$OUT"
-FV2="${WORK}/fakevenv2"; mkdir -p "${FV2}/bin"
-cat > "${FV2}/bin/python" <<'EOF'
-#!/bin/sh
-# meetings.py runs for real (it builds the backlog); pipeline tools are logged
-case "$1" in *meetings.py) exec python3 "$@" ;; esac
-for a in "$@"; do case "$a" in *.py) echo "PY:$(basename "$a") $*";; esac; done
-exit 0
-EOF
-chmod +x "${FV2}/bin/python"
-OUT="$(EARSHOT_VENV="${FV2}" "${EARSHOT}" pending --process -y 2>&1)"; RC=$?
+export EARSHOT_EARMARK_URL="http://127.0.0.1:1"   # no tunnel in pending tests
+OUT="$(EARSHOT_PYTHON="${FP}" "${EARSHOT}" pending --process -y 2>&1)"; RC=$?
 [ "$RC" -eq 0 ] && ok "pending --process -y exits 0" || fail "pending --process -y exits 0 ($OUT)"
 check "walks meeting 1 of 2" "[1/2] 2026-10-02_090000_todo" "$OUT"
 check "shows length and size (MB) per meeting" "[1/2] 2026-10-02_090000_todo  01:00:00 (0 MB)" "$OUT"
@@ -383,13 +336,13 @@ check "runs the pipeline on each" "PY:transcribe.py" "$OUT"
 check "summary counts both" "2 transcribed, 0 deleted, 0 ignored, 0 failed" "$OUT"
 # interactive: answers are read in order from one open terminal
 printf 'x\nq\n' > "${WORK}/tty-q"
-OUT="$(EARSHOT_TTY="${WORK}/tty-q" EARSHOT_VENV="${FV2}" "${EARSHOT}" pending --process 2>&1)"
-check "offers transcribe / delete / ignore" "[t]ranscribe (process) / [d]elete recording / [i]gnore / [q]uit" "$OUT"
+OUT="$(EARSHOT_TTY="${WORK}/tty-q" EARSHOT_PYTHON="${FP}" "${EARSHOT}" pending --process 2>&1)"
+check "offers transcribe / delete / ignore" "[t]ranscribe (offload) / [d]elete recording / [i]gnore / [q]uit" "$OUT"
 check "re-asks on an unknown answer" "answer t, d, i, or q" "$OUT"
 check_not "quit runs nothing" "PY:transcribe.py" "$OUT"
 # delete needs a second yes; declining keeps it, then ignore the next one
 printf 'd\nn\ni\n' > "${WORK}/tty-dn"
-OUT="$(EARSHOT_TTY="${WORK}/tty-dn" EARSHOT_VENV="${FV2}" "${EARSHOT}" pending --process 2>&1)"
+OUT="$(EARSHOT_TTY="${WORK}/tty-dn" EARSHOT_PYTHON="${FP}" "${EARSHOT}" pending --process 2>&1)"
 check "delete asks for confirmation" "permanently delete 2026-10-02_090000_todo" "$OUT"
 check "declined delete keeps the meeting" "kept (not deleted)" "$OUT"
 [ -d "${PB}/2026-10-02_090000_todo" ] && ok "declined delete left the folder" || fail "declined delete left the folder"
@@ -402,18 +355,19 @@ OUT="$("${EARSHOT}" pending --all 2>&1)"
 check "--all shows ignored meetings" "2026-09-01_090000_crashed" "$OUT"
 # confirmed delete removes the folder; the ignored one is not offered
 printf 'd\ny\n' > "${WORK}/tty-dy"
-OUT="$(EARSHOT_TTY="${WORK}/tty-dy" EARSHOT_VENV="${FV2}" "${EARSHOT}" pending --process 2>&1)"
+OUT="$(EARSHOT_TTY="${WORK}/tty-dy" EARSHOT_PYTHON="${FP}" "${EARSHOT}" pending --process 2>&1)"
 check "only the non-ignored meeting is walked" "[1/1] 2026-10-02_090000_todo" "$OUT"
 [ ! -e "${PB}/2026-10-02_090000_todo" ] && ok "confirmed delete removed the folder" || fail "confirmed delete removed the folder"
 check "summary counts the delete" "0 transcribed, 1 deleted, 0 ignored, 0 failed" "$OUT"
-OUT="$(EARSHOT_TTY="${WORK}/no-such-tty" EARSHOT_VENV="${FV2}" "${EARSHOT}" pending --offload 2>&1)"; RC=$?
+OUT="$(EARSHOT_TTY="${WORK}/no-such-tty" EARSHOT_PYTHON="${FP}" "${EARSHOT}" pending --offload 2>&1)"; RC=$?
 check "nothing left to walk" "nothing to offload" "$OUT"
 mk 2026-10-05_090000_more; echo '{}' > "${PB}/2026-10-05_090000_more/meeting.json"
-OUT="$(EARSHOT_TTY="${WORK}/no-such-tty" EARSHOT_VENV="${FV2}" "${EARSHOT}" pending --offload 2>&1)"; RC=$?
+OUT="$(EARSHOT_TTY="${WORK}/no-such-tty" EARSHOT_PYTHON="${FP}" "${EARSHOT}" pending --offload 2>&1)"; RC=$?
 [ "$RC" -ne 0 ] && ok "no terminal and no -y refuses" || fail "no terminal and no -y refuses"
 check "explains -y" "rerun with -y" "$OUT"
 
 # ==========================================================================
+unset EARSHOT_EARMARK_URL
 echo
 echo "bash tests: ${PASS} passed, ${FAIL} failed"
 [ "${FAIL}" -eq 0 ]

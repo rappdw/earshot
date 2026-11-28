@@ -2,8 +2,11 @@
 """earshot summarization - turn a transcript into structured meeting notes.
 
 Swappable backend, local by default:
-  - ollama (default): fully local. Talks to a local Ollama server over HTTP.
-    Nothing leaves the machine.
+  - earmark (default): earmark's /v1/summaries on the DGX Spark, which runs a
+    local model server (loopback or private network only). The transcript
+    goes over the same SSH tunnel as transcription; bin/earshot opens it.
+  - ollama, vllm/openai: a model server you run yourself (stays local if its
+    URL is local).
   - claude (opt-in): sends the transcript to Anthropic's API. This is the ONE
     step that takes text off-box, so it is off by default and prints a loud
     warning. Use it only for non-sensitive meetings.
@@ -11,17 +14,23 @@ Swappable backend, local by default:
 Reads transcript.md (preferred, has speaker labels) or transcript.json from the
 meeting dir and writes notes.md.
 
-Stdlib only (urllib) so it runs without the venv. Ollama must be running
-locally; the Claude backend needs ANTHROPIC_API_KEY in the environment.
+Stdlib only. The Claude backend needs ANTHROPIC_API_KEY in the environment.
 """
 
 import argparse
+import hashlib
 import json
 import os
 import sys
+import time
 import datetime as dt
 import urllib.request
 import urllib.error
+
+import earmark
+
+STATE_FILE = ".earmark-summary.json"
+POLL_RETRIES = 30
 
 
 SYSTEM_PROMPT = (
@@ -139,6 +148,151 @@ def summarize_openai(transcript, args):
     return text
 
 
+def _log(msg):
+    print(f"earshot-summarize: {msg}", file=sys.stderr, flush=True)
+
+
+def _summary_key(transcript, instructions):
+    h = hashlib.sha256()
+    h.update(instructions.encode("utf-8"))
+    h.update(b"\0")
+    h.update(transcript.encode("utf-8"))
+    return h.hexdigest()[:16]
+
+
+def _load_state(outdir):
+    try:
+        with open(os.path.join(outdir, STATE_FILE), "r", encoding="utf-8") as fh:
+            st = json.load(fh)
+        return st if isinstance(st, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _save_state(outdir, state):
+    path = os.path.join(outdir, STATE_FILE)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(state, fh)
+    os.replace(tmp, path)
+
+
+def _clear_state(outdir):
+    try:
+        os.remove(os.path.join(outdir, STATE_FILE))
+    except FileNotFoundError:
+        pass
+
+
+# earmark contract section 8: failure texts a client may act on
+_FAIL_HINTS = (
+    ("the transcript and instructions do not fit the model's context",
+     "the meeting is too long for the model's context on the Spark; raise the "
+     "model server's context size (earmark docs/deploy.md section 21) or use a "
+     "larger-context model"),
+    ("the summary was cut off",
+     "the model hit earmark's output-token limit; raise it on the Spark"),
+    ("summaries are not configured",
+     "set EARMARK_LLM_BACKEND, EARMARK_LLM_BASE_URL and EARMARK_LLM_MODEL in "
+     "earmark's .env on the Spark"),
+)
+
+
+def _fail_hint(error):
+    for prefix, hint in _FAIL_HINTS:
+        if prefix in (error or ""):
+            return hint
+    return ""
+
+
+def _wait_job(client, job_id, poll):
+    """Poll until terminal. None means earmark no longer knows the job."""
+    last, misses, t0 = None, 0, time.monotonic()
+    while True:
+        try:
+            v = client.job(job_id)
+            misses = 0
+        except earmark.EarmarkError as e:
+            if e.status in (404, 410):
+                return None
+            if e.status in (None, 502, 503, 504) and misses < POLL_RETRIES:
+                misses += 1
+                if misses == 1:
+                    _log(f"earmark not answering ({e}); retrying")
+                time.sleep(poll)
+                continue
+            raise
+        status = v.get("status") or "?"
+        if status != last:
+            el = int(time.monotonic() - t0)
+            _log(f"summary {status}  [{el // 60:02d}:{el % 60:02d}]")
+            last = status
+        if status in earmark.TERMINAL:
+            return v
+        time.sleep(poll)
+
+
+def summarize_earmark(transcript, args, outdir):
+    """earmark /v1/summaries. Returns (text, model). The job id is saved in
+    outdir/.earmark-summary.json so an interrupted run resumes; the job is
+    deleted on earmark once notes.md is written (unless --keep-remote)."""
+    url = args.url or os.environ.get("EARSHOT_EARMARK_URL")
+    client = earmark.Client(url, os.environ.get("EARSHOT_EARMARK_TOKEN"))
+    if not client.wait_healthy(args.wait):
+        sys.exit(f"error: earmark is not answering at {url} (is it running on the Spark?)")
+    if len(SYSTEM_PROMPT) > earmark.INSTRUCTIONS_MAX_CHARS:
+        sys.exit("error: summary instructions exceed earmark's 20000-character cap")
+    if args.model:
+        _log("note: --model is ignored with the earmark backend (the Spark's "
+             "EARMARK_LLM_MODEL picks the model)")
+    key = _summary_key(transcript, SYSTEM_PROMPT)
+
+    for _attempt in range(3):
+        st = _load_state(outdir)
+        job_id = st.get("job_id") if st.get("key") == key else None
+        if job_id:
+            _log(f"resuming earmark job {job_id}")
+        else:
+            try:
+                job_id = client.submit_summary(transcript, SYSTEM_PROMPT)
+            except earmark.EarmarkError as e:
+                hint = _fail_hint(str(e))
+                sys.exit(f"error: earmark refused the summary: {e}"
+                         + (f"\n  {hint}" if hint else ""))
+            _save_state(outdir, {"key": key, "job_id": job_id})
+            _log(f"submitted to earmark as job {job_id} ({len(transcript)} chars)")
+        try:
+            view = _wait_job(client, job_id, args.poll)
+        except KeyboardInterrupt:
+            _log(f"interrupted; job {job_id} keeps running on earmark. Rerun to collect.")
+            sys.exit(130)
+        if view is None:
+            _log(f"earmark lost job {job_id}; submitting again")
+            _clear_state(outdir)
+            continue
+        if view.get("status") != "done":
+            _clear_state(outdir)
+            err = view.get("error") or view.get("status")
+            hint = _fail_hint(err)
+            sys.exit(f"error: earmark summary {view.get('status')}: {err}"
+                     + (f"\n  {hint}" if hint else ""))
+        try:
+            out = client.summary(job_id)
+        except earmark.EarmarkError as e:
+            if e.status in (404, 410):
+                _log(f"earmark no longer has job {job_id}'s summary; submitting again")
+                _clear_state(outdir)
+                continue
+            raise
+        for w in out.get("warnings") or []:
+            _log(f"earmark warning: {w}")
+        text = (out.get("text") or "").strip()
+        if not text:
+            sys.exit("error: earmark returned an empty summary")
+        return text, out.get("model") or "earmark", job_id
+    sys.exit("error: earmark kept losing the summary job; giving up")
+
+
 def summarize_claude(transcript, args):
     api_key = os.environ.get("ANTHROPIC_API_KEY")
     if not api_key:
@@ -146,9 +300,9 @@ def summarize_claude(transcript, args):
     print("=" * 70, file=sys.stderr)
     print("earshot-summarize: WARNING - the claude backend sends this transcript",
           file=sys.stderr)
-    print("  to Anthropic. Text LEAVES this machine. Use the default 'ollama'",
+    print("  to Anthropic. Text LEAVES this machine. Use the default 'earmark'",
           file=sys.stderr)
-    print("  backend to keep everything local.", file=sys.stderr)
+    print("  backend to keep everything on your hardware.", file=sys.stderr)
     print("=" * 70, file=sys.stderr)
     print(f"earshot-summarize: claude model={args.model}", file=sys.stderr)
     payload = {
@@ -172,13 +326,14 @@ def summarize_claude(transcript, args):
     return text
 
 
-def main():
+def main(argv=None):
     ap = argparse.ArgumentParser(description="Summarize a meeting transcript into notes.md.")
     ap.add_argument("meeting_dir", nargs="?", help="meeting folder with transcript.md/json")
     ap.add_argument("--transcript", help="override path to the transcript file")
-    ap.add_argument("--backend", default=os.environ.get("EARSHOT_SUMMARY_BACKEND", "ollama"),
-                    choices=["ollama", "vllm", "openai", "claude"],
-                    help="ollama (local default) | vllm/openai (OpenAI-compatible server) | claude (opt-in)")
+    ap.add_argument("--backend", default=os.environ.get("EARSHOT_SUMMARY_BACKEND") or "earmark",
+                    choices=["earmark", "ollama", "vllm", "openai", "claude"],
+                    help="earmark (default, model on the Spark) | ollama | "
+                         "vllm/openai (OpenAI-compatible server) | claude (opt-in, leaves your hardware)")
     ap.add_argument("--model", help="override the model for the chosen backend")
     ap.add_argument("--ollama-url", dest="ollama_url",
                     default=os.environ.get("EARSHOT_OLLAMA_URL", "http://localhost:11434"))
@@ -187,13 +342,22 @@ def main():
                     help="OpenAI-compatible base URL (vllm/openai backends), incl. /v1")
     ap.add_argument("--max-tokens", dest="max_tokens", type=int,
                     default=int(os.environ.get("EARSHOT_SUMMARY_MAX_TOKENS", "4096")))
-    args = ap.parse_args()
+    ap.add_argument("--url", help="earmark base URL (default EARSHOT_EARMARK_URL; "
+                                  "`earshot summarize` opens an SSH tunnel)")
+    ap.add_argument("--keep-remote", dest="keep_remote", action="store_true",
+                    help="earmark: leave the job on earmark after fetching")
+    ap.add_argument("--poll", type=float,
+                    default=float(os.environ.get("EARSHOT_POLL_SECS") or 10),
+                    help="earmark: seconds between status checks")
+    ap.add_argument("--wait", type=float, default=20,
+                    help="earmark: seconds to wait for the tunnel to answer")
+    args = ap.parse_args(argv)
 
     if not args.meeting_dir and not args.transcript:
         sys.exit("error: pass a meeting directory or --transcript PATH")
 
-    # resolve default model per backend if not overridden
-    if not args.model:
+    # resolve default model per backend if not overridden (earmark: the Spark picks)
+    if not args.model and args.backend != "earmark":
         if args.backend == "claude":
             args.model = os.environ.get("EARSHOT_CLAUDE_MODEL", "claude-opus-4-8")
         elif args.backend in ("vllm", "openai"):
@@ -204,24 +368,36 @@ def main():
             args.model = os.environ.get("EARSHOT_OLLAMA_MODEL", "llama3.1")
 
     transcript = read_transcript(args.meeting_dir, args.transcript)
-    warn = length_warning(transcript, args.backend)
-    if warn:
-        print(f"earshot-summarize: {warn}", file=sys.stderr)
+    outdir = args.meeting_dir or os.path.dirname(os.path.abspath(args.transcript))
+    if args.backend != "earmark":   # earmark fails loudly instead of truncating
+        warn = length_warning(transcript, args.backend)
+        if warn:
+            print(f"earshot-summarize: {warn}", file=sys.stderr)
 
-    if args.backend == "claude":
+    job_id = None
+    if args.backend == "earmark":
+        notes, args.model, job_id = summarize_earmark(transcript, args, outdir)
+    elif args.backend == "claude":
         notes = summarize_claude(transcript, args)
     elif args.backend in ("vllm", "openai"):
         notes = summarize_openai(transcript, args)
     else:
         notes = summarize_ollama(transcript, args)
 
-    outdir = args.meeting_dir or os.path.dirname(os.path.abspath(args.transcript))
     npath = os.path.join(outdir, "notes.md")
     stamp = dt.datetime.now().astimezone().isoformat(timespec="seconds")
     with open(npath, "w", encoding="utf-8") as fh:
         fh.write(notes.rstrip() + "\n\n")
         fh.write(f"---\n_generated by earshot ({args.backend}/{args.model}) {stamp}_\n")
     print(f"earshot-summarize: wrote {npath}", file=sys.stderr)
+    if job_id:
+        _clear_state(outdir)
+        if not args.keep_remote:
+            try:
+                earmark.Client(args.url or os.environ.get("EARSHOT_EARMARK_URL"),
+                               os.environ.get("EARSHOT_EARMARK_TOKEN")).delete(job_id)
+            except earmark.EarmarkError as e:
+                _log(f"note: could not delete job {job_id} on earmark: {e}")
 
 
 if __name__ == "__main__":

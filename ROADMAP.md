@@ -35,5 +35,6 @@ cmd_record/cmd_offload out of bin/earshot when the next big feature lands.
 earshot keeps capture and meeting logic; earmark (on the Spark) runs the
 models. Removed: the local Whisper path and venv, the CUDA container
 (`docker/`), the tmux/rsync offload runner, and diarization with its speaker
-library (`diarize`, `attribute`, `enroll`, `speakers`, `timing`). Next:
-summaries on earmark's `/v1/summaries`.
+library (`diarize`, `attribute`, `enroll`, `speakers`, `timing`).
+Summaries moved to earmark's `/v1/summaries` (contract 1.1, earmark step 37)
+and became the default backend; ollama, vllm and claude remain as options.

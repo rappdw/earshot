@@ -237,6 +237,21 @@ OUT="$(FAKEPY_RC=1 EARSHOT_PYTHON="${FP}" EARSHOT_EARMARK_URL=http://x:1 "${EARS
 [ "$RC" -ne 0 ] && ok "failed transcribe fails offload" || fail "failed transcribe fails offload"
 check_not "no summarize after a failed transcribe" "PY:summarize.py" "$OUT"
 
+echo "[summarize] the earmark default gets a tunnel; other backends don't"
+export TEST_LOG="${WORK}/t4.log"; : > "${TEST_LOG}"
+OUT="$(EARSHOT_PYTHON="${FP}" EARSHOT_EARMARK_TOKEN=tok123 "${EARSHOT}" summarize "${M}" 2>&1)"; RC=$?
+[ "$RC" -eq 0 ] && ok "summarize exits 0" || fail "summarize exits 0 ($OUT)"
+check "earmark summarize opens the tunnel" ":127.0.0.1:8787 dgx" "$(cat "${TEST_LOG}")"
+check "summarize gets the tunnel URL and token" "TOK=tok123" "$(grep 'PY:summarize.py' <<<"$OUT")"
+: > "${TEST_LOG}"
+OUT="$(EARSHOT_PYTHON="${FP}" "${EARSHOT}" summarize "${M}" --backend vllm 2>&1)"
+check "vllm backend runs the tool" "PY:summarize.py" "$OUT"
+check_not "no tunnel for a non-earmark backend" "SSH|" "$(cat "${TEST_LOG}")"
+OUT="$(EARSHOT_PYTHON="${FP}" EARSHOT_SUMMARY_BACKEND=ollama "${EARSHOT}" summarize "${M}" 2>&1)"
+check_not "no tunnel when the conf picks ollama" "SSH|" "$(cat "${TEST_LOG}")"
+OUT="$(EARSHOT_PYTHON="${FP}" EARSHOT_EARMARK_URL=http://x:1 "${EARSHOT}" offload "${M}" --summarize --keep-remote 2>&1)"
+check "--keep-remote reaches summarize" "summarize.py ${M} --keep-remote" "$OUT"
+
 echo "[flags] -c without a value errors clearly"
 OUT="$("${EARSHOT}" offload "${M}" -c 2>&1)"; RC=$?
 check "clear missing-value error" "requires a value" "$OUT"

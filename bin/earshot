@@ -10,7 +10,7 @@
 #   earshot devices             list current audio input devices and indices
 #   earshot transcribe DIR ...  transcribe a meeting on earmark (SSH tunnel)
 #   earshot offload DIR ...     transcribe [+ --summarize]; resumable (alias: process)
-#   earshot summarize DIR ...   write notes.md (local Ollama; --backend claude opt-in)
+#   earshot summarize DIR ...   write notes.md (on earmark; --backend claude opt-in)
 #   earshot list                pipeline status of recent meetings (ls)
 #   earshot grep PATTERN        search all transcripts (speaker + timestamp)
 #   earshot clean [--apply]     compress/purge old meeting audio (dry-run default)
@@ -308,8 +308,14 @@ cmd_transcribe() {
   case " $* " in
     *" -h "*|*" --help "*) exec "${TOOL_PY}" "${TOOL_SCRIPT}" "$@" ;;
   esac
-  export EARSHOT_PROMPT_FILE EARSHOT_MY_NAME EARSHOT_LANGUAGE EARSHOT_EARMARK_TOKEN \
-         EARSHOT_EARMARK_PROMPT_MAX EARSHOT_POLL_SECS
+  export EARSHOT_PROMPT_FILE EARSHOT_MY_NAME EARSHOT_LANGUAGE \
+         EARSHOT_EARMARK_PROMPT_MAX
+  run_with_earmark "$@"
+}
+
+# run_with_earmark ARGS...: run TOOL_SCRIPT with a tunnel to earmark open.
+run_with_earmark() {
+  export EARSHOT_EARMARK_TOKEN EARSHOT_POLL_SECS
   earmark_open
   # no exec: this shell has to outlive the tool to close the tunnel
   trap 'earmark_close' EXIT
@@ -322,12 +328,26 @@ cmd_transcribe() {
 }
 
 # Loads config and exports the summary settings so summarize.py picks them up.
+# The earmark backend (the default) gets a tunnel; the others don't need one.
 cmd_summarize() {
   load_config
   export EARSHOT_SUMMARY_BACKEND EARSHOT_OLLAMA_URL EARSHOT_OLLAMA_MODEL \
          EARSHOT_OPENAI_URL EARSHOT_OPENAI_MODEL EARSHOT_OPENAI_API_KEY \
          EARSHOT_CLAUDE_MODEL EARSHOT_SUMMARY_MAX_TOKENS
-  run_tool summarize.py "$@"
+  resolve_tool summarize.py
+  local backend="${EARSHOT_SUMMARY_BACKEND:-earmark}" a prev="" help=0
+  for a in "$@"; do
+    case "$a" in
+      --backend=*) backend="${a#--backend=}" ;;
+      -h|--help) help=1 ;;
+    esac
+    [ "${prev}" = "--backend" ] && backend="$a"
+    prev="$a"
+  done
+  if [ "${help}" -eq 1 ] || [ "${backend}" != "earmark" ] || [ "$#" -eq 0 ]; then
+    exec "${TOOL_PY}" "${TOOL_SCRIPT}" "$@"
+  fi
+  run_with_earmark "$@"
 }
 
 cmd_devices() {
@@ -337,14 +357,14 @@ cmd_devices() {
 # offload: the whole pipeline for one meeting. Transcribe on earmark (resumes
 # a job already in flight), then optionally summarize. `process` is an alias.
 cmd_offload() {
-  local DO_SUM=0 TX_ARGS="" SUM_ARGS="" DIR="" TXF=()
+  local DO_SUM=0 TX_ARGS="" SUM_ARGS="" DIR="" TXF=() SMF=()
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --summarize)   DO_SUM=1; shift ;;
       --transcribe)  shift ;;                  # always on; kept for old scripts
       --collect)     shift ;;                  # resuming is automatic now
       --force)       TXF+=(--force); shift ;;
-      --keep-remote) TXF+=(--keep-remote); shift ;;
+      --keep-remote) TXF+=(--keep-remote); SMF+=(--keep-remote); shift ;;
       --host)        need_val "$1" "${2:-}"; export EARSHOT_EARMARK_HOST="$2"; shift 2 ;;
       -c|--context)  need_val "$1" "${2:-}"; shift 2 ;;   # contexts only route recordings
       --tx-args)     need_val "$1" "${2:-}"; TX_ARGS="$2"; shift 2 ;;
@@ -358,7 +378,7 @@ cmd_offload() {
         echo "Transcribes the meeting on earmark (DGX Spark, over an SSH tunnel),"
         echo "writes transcript.json/.md, and deletes earmark's copy."
         echo "Ctrl-C is safe: the jobs keep running; rerun to collect."
-        echo "  --summarize    also write notes.md (earshot summarize)"
+        echo "  --summarize    also write notes.md (earshot summarize, on earmark by default)"
         echo "  --force        upload again instead of resuming a saved job"
         echo "  --keep-remote  leave the jobs on earmark after fetching"
         exit 0 ;;
@@ -377,7 +397,7 @@ cmd_offload() {
   fi
   if [ "${DO_SUM}" -eq 1 ]; then
     # shellcheck disable=SC2086
-    if ! "$0" summarize "${DIR}" ${SUM_ARGS}; then
+    if ! "$0" summarize "${DIR}" ${SMF[@]+"${SMF[@]}"} ${SUM_ARGS}; then
       notify "earshot" "FAILED (summarize): ${name}"; exit 1
     fi
   fi

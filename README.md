@@ -47,7 +47,7 @@ your mic ───────────────────────�
                                  │
                   transcript.json  +  transcript.md
                                  │
-                 summarize (local Ollama)  ─► notes.md
+             summarize (earmark, local model on the Spark)  ─► notes.md
 ```
 
 ## Requirements
@@ -59,9 +59,9 @@ your mic ───────────────────────�
 - `python3` (the system one is fine; every tool is stdlib only).
 - earmark running on your Spark (step 36 or later, for the `/v1` API), SSH
   access to the Spark, and earmark's API token.
-- For summarization: an [Ollama](https://ollama.com/) (or other
-  OpenAI-compatible) server with a model pulled. Optional; only needed for
-  `summarize`.
+- For summarization: earmark step 37 or later, with a model server
+  configured on the Spark (earmark's `EARMARK_LLM_*` settings). Optional;
+  only needed for `summarize`.
 
 ## Install
 
@@ -120,7 +120,7 @@ earshot rec -t "Standup" -d 30        # stop after 30 minutes (prompted if omitt
 earshot rec --in-person -t "1:1 Sam"  # in-person meeting: mic only, no BlackHole
 earshot transcribe DIR                # earmark -> transcript.json + .md
 earshot offload DIR --summarize       # transcribe, then write notes.md
-earshot summarize DIR                 # write notes.md (local Ollama by default)
+earshot summarize DIR                 # write notes.md (on earmark by default)
 earshot list                          # pipeline status of recent meetings
 earshot pending                       # meetings with audio but no transcript yet
 earshot pending --offload             # work through that backlog one at a time
@@ -244,17 +244,26 @@ earshot rec -c personal     # -> EARSHOT_OUT_ROOT_PERSONAL
 Decisions, Action Items, Open Questions, and Notable Details.
 
 ```bash
-earshot summarize DIR                      # Ollama (default), nothing leaves your hardware
-earshot summarize DIR --model qwen2.5:14b  # any model you have pulled
+earshot summarize DIR                      # earmark (default): local model on the Spark
+earshot summarize DIR --keep-remote        # leave the job on earmark after fetching
+earshot summarize DIR --backend ollama     # an Ollama server you run yourself
 earshot summarize DIR --backend vllm       # any OpenAI-compatible server
 earshot summarize DIR --backend claude     # opt-in; sends the transcript to Anthropic
 ```
 
-Point `EARSHOT_OLLAMA_URL` / `EARSHOT_OLLAMA_MODEL` at a server you run. The
-`claude` backend is the one step that sends text off-box: it's off by default,
-prints a loud warning, and needs `ANTHROPIC_API_KEY`. Don't use it for
-sensitive meetings. Summarization on earmark (a local model on the Spark, like
-transcription) is planned as earmark's `/v1/summaries`.
+The default sends the transcript over the same SSH tunnel as transcription to
+earmark's `/v1/summaries`, which runs the operator's model server on the Spark
+(earmark accepts only loopback or private addresses for it). earmark deletes
+the transcript once the job ends, and earshot deletes the job once `notes.md`
+is written. The model is whatever `EARMARK_LLM_MODEL` names on the Spark, so
+`--model` applies only to the other backends. earmark never truncates: a
+meeting longer than the model's context fails with a message saying so, and
+the fix is a larger context on the Spark. An interrupted run resumes the same
+job.
+
+The `claude` backend is the one step that sends text off your hardware: it's
+off by default, prints a loud warning, and needs `ANTHROPIC_API_KEY`. Don't
+use it for sensitive meetings.
 
 ## Configuration
 
@@ -308,7 +317,6 @@ Skills:
 
 ## Roadmap
 
-- Summaries on earmark (`/v1/summaries`, a local model on the Spark).
 - iPhone capture (record on the phone, ingest on the Mac).
 - Convenience: auto-detect call start, hotkey trigger, calendar-based titling.
 

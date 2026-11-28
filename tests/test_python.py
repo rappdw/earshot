@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Unit tests for earshot's Python tools (stdlib only: python3 -m unittest)."""
 
+import contextlib
 import http.server
+import io
 import json
 import os
 import re
@@ -242,12 +244,16 @@ class FakeEarmark:
     TOKEN = "tok-test"
 
     def __init__(self, transcripts=None, fail=None, lose_once=None,
-                 gone_once=None, flaky_polls=0):
+                 gone_once=None, flaky_polls=0, summary_error=None,
+                 summaries_off=False):
         self.transcripts = transcripts or {}   # upload filename -> segments
         self.fail = fail or set()              # filenames whose job fails
         self.lose_once = set(lose_once or ())  # filenames 404'd on first poll
         self.gone_once = set(gone_once or ())  # filenames whose transcript 410s once
         self.flaky_polls = flaky_polls         # leading polls answered 503
+        self.summary_error = summary_error     # a summary job fails with this
+        self.summaries_off = summaries_off     # POST /v1/summaries -> 503
+        self.summary_requests = []
         self.jobs = {}
         self.uploads = []
         self.deleted = []
@@ -277,7 +283,7 @@ class FakeEarmark:
                     return self._send(200, {"ok": True})
                 if not self._authed():
                     return
-                m = re.match(r"^/v1/jobs/(\w+)(/transcript)?$", self.path)
+                m = re.match(r"^/v1/jobs/(\w+)(/transcript|/summary)?$", self.path)
                 job = fake.jobs.get(m.group(1)) if m else None
                 if job is None:
                     return self._send(404, {"detail": "unknown job"})
@@ -296,9 +302,19 @@ class FakeEarmark:
                     if job["polls"] == 1:
                         return self._send(200, {"id": m.group(1), "status": "running",
                                                 "stage": "transcribe"})
-                    status = "failed" if job["name"] in fake.fail else "done"
-                    return self._send(200, {"id": m.group(1), "status": status,
-                                            "error": "boom" if status == "failed" else None})
+                    if job.get("kind") == "summary":
+                        err = fake.summary_error
+                    else:
+                        err = "boom" if job["name"] in fake.fail else None
+                    return self._send(200, {"job_id": m.group(1), "kind": job.get("kind", "transcription"),
+                                            "status": "failed" if err else "done",
+                                            "error": err})
+                if m.group(2) == "/summary":
+                    if job.get("kind") != "summary":
+                        return self._send(409, {"detail": "this job is a transcription"})
+                    return self._send(200, {"job_id": m.group(1), "model": "fake-llm",
+                                            "text": "## Summary\n\nIt went fine.\n",
+                                            "warnings": []})
                 if job["name"] in fake.gone_once:
                     fake.gone_once.discard(job["name"])
                     return self._send(410, {"detail": "the transcript of this job is gone; send the audio again"})
@@ -311,6 +327,16 @@ class FakeEarmark:
                     return
                 n = int(self.headers.get("content-length", 0))
                 raw = self.rfile.read(n)
+                if self.path == "/v1/summaries":
+                    if fake.summaries_off:
+                        return self._send(503, {"detail": "summaries are not configured on this server (EARMARK_LLM_BACKEND)"})
+                    if self.headers.get("content-type") != "application/json":
+                        return self._send(415, {"detail": "send JSON"})
+                    body = json.loads(raw)
+                    fake.summary_requests.append(body)
+                    job_id = "s%02d" % (len(fake.jobs) + 1)
+                    fake.jobs[job_id] = {"name": "summary", "kind": "summary", "polls": 0}
+                    return self._send(202, {"job_id": job_id, "status": "queued"})
                 fields = dict(re.findall(
                     rb'name="(\w+)"\r\n\r\n(.*?)\r\n--', raw, re.S))
                 name = re.search(rb'filename="([^"]+)"', raw).group(1).decode()
@@ -516,6 +542,79 @@ class TestTranscribeRoundTrip(unittest.TestCase):
                 self._run(fake, d, "--channels", "far", "--prompt", "term " * 500,
                           env={"EARSHOT_EARMARK_PROMPT_MAX": "50"})
                 self.assertLessEqual(len(fake.uploads[0]["fields"]["initial_prompt"]), 50)
+        finally:
+            fake.close()
+
+
+class TestSummarizeEarmark(unittest.TestCase):
+    def _meeting(self, d):
+        with open(os.path.join(d, "transcript.md"), "w") as fh:
+            fh.write("[00:00:01] **Dan:** we ship on Friday\n")
+
+    def _run(self, fake, d, *extra):
+        env = {"EARSHOT_EARMARK_TOKEN": FakeEarmark.TOKEN, "EARSHOT_SUMMARY_BACKEND": ""}
+        with mock.patch.dict(os.environ, env):
+            summarize.main([d, "--url", fake.url, "--poll", "0.01", "--wait", "2", *extra])
+
+    def test_default_backend_summarizes_on_earmark_and_deletes(self):
+        fake = FakeEarmark()
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                self._meeting(d)
+                self._run(fake, d)
+                notes = open(os.path.join(d, "notes.md")).read()
+                self.assertIn("It went fine.", notes)
+                self.assertIn("earmark/fake-llm", notes)
+                req = fake.summary_requests[0]
+                self.assertEqual(set(req), {"transcript", "instructions"})
+                self.assertIn("ship on Friday", req["transcript"])
+                self.assertEqual(req["instructions"], summarize.SYSTEM_PROMPT)
+                self.assertEqual(fake.deleted, ["s01"])
+                self.assertFalse(os.path.exists(os.path.join(d, summarize.STATE_FILE)))
+        finally:
+            fake.close()
+
+    def test_keep_remote_and_resume(self):
+        fake = FakeEarmark()
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                self._meeting(d)
+                job = fake.jobs["s09"] = {"name": "summary", "kind": "summary", "polls": 0}
+                transcript = summarize.read_transcript(d, None)
+                summarize._save_state(d, {"key": summarize._summary_key(
+                    transcript, summarize.SYSTEM_PROMPT), "job_id": "s09"})
+                self._run(fake, d, "--keep-remote")
+                self.assertEqual(fake.summary_requests, [])   # resumed, not resubmitted
+                self.assertGreater(job["polls"], 0)
+                self.assertEqual(fake.deleted, [])
+        finally:
+            fake.close()
+
+    def test_context_overflow_fails_loudly_with_a_hint(self):
+        fake = FakeEarmark(summary_error="the transcript and instructions do not fit "
+                                         "the model's context (12000 tokens)")
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                self._meeting(d)
+                with self.assertRaises(SystemExit) as cm, \
+                     contextlib.redirect_stderr(io.StringIO()):
+                    self._run(fake, d)
+                self.assertIn("context", str(cm.exception.code))
+                self.assertIn("deploy.md", str(cm.exception.code))
+                self.assertFalse(os.path.exists(os.path.join(d, "notes.md")))
+                self.assertFalse(os.path.exists(os.path.join(d, summarize.STATE_FILE)))
+        finally:
+            fake.close()
+
+    def test_not_configured_names_the_setting(self):
+        fake = FakeEarmark(summaries_off=True)
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                self._meeting(d)
+                with self.assertRaises(SystemExit) as cm, \
+                     contextlib.redirect_stderr(io.StringIO()):
+                    self._run(fake, d)
+                self.assertIn("EARMARK_LLM_BACKEND", str(cm.exception.code))
         finally:
             fake.close()
 

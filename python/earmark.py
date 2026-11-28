@@ -10,6 +10,9 @@ logic. This module is the whole wire protocol, stdlib only:
   GET    /v1/jobs/{id}/transcript     -> {job_id, language, duration_s,
                                           segments: [{start, end, text}], warnings}
                                          404 unknown, 409 not ready, 410 deleted
+  POST   /v1/summaries               JSON {transcript, instructions}
+                                      -> 202 {"job_id", "status"}   (contract 1.1)
+  GET    /v1/jobs/{id}/summary        -> {job_id, model, text, warnings}
   DELETE /v1/jobs/{id}                purge the cached transcript and inputs
 
 The base URL is normally a loopback port that `earshot` forwards to the Spark
@@ -17,7 +20,9 @@ over SSH (bin/earshot opens the tunnel), so nothing listens on the LAN. The
 bearer token comes from the environment, never argv, so it can't show in ps.
 
 Jobs created through /v1 have no delivery stage on earmark's side: no email,
-no push notification. Audio and transcripts stay on the operator's hardware.
+no push notification. Audio and transcripts stay on the operator's hardware;
+summaries run on a model server earmark only accepts on loopback or a private
+network.
 """
 
 import http.client
@@ -30,6 +35,10 @@ import uuid
 # earmark contract/api-v1.md section 2: at most 1000 characters after
 # surrounding whitespace is stripped (longer is a 422).
 PROMPT_MAX_CHARS = 1000
+
+# contract section 3: instructions are capped; the transcript cap is the
+# server's EARMARK_LLM_MAX_TRANSCRIPT_CHARS (400000 by default), named in its 422.
+INSTRUCTIONS_MAX_CHARS = 20000
 
 TERMINAL = ("done", "failed", "skipped")
 
@@ -198,6 +207,20 @@ class Client:
             return js["job_id"]
         except (ValueError, KeyError, TypeError) as e:
             raise EarmarkError("earmark accepted the upload but returned no job_id") from e
+
+    def submit_summary(self, transcript, instructions):
+        """Queue a summary on earmark's local model; return the job id."""
+        body = json.dumps({"transcript": transcript,
+                           "instructions": instructions}).encode("utf-8")
+        js = self._request("POST", "/v1/summaries", body=body,
+                           headers={"Content-Type": "application/json"},
+                           ok=(200, 201, 202))
+        if not isinstance(js, dict) or not js.get("job_id"):
+            raise EarmarkError("earmark accepted the summary but returned no job_id")
+        return js["job_id"]
+
+    def summary(self, job_id):
+        return self._request("GET", f"/v1/jobs/{job_id}/summary")
 
     def job(self, job_id):
         return self._request("GET", f"/v1/jobs/{job_id}")

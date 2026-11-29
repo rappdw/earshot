@@ -37,6 +37,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import unicodedata
 
 import earmark
 
@@ -150,7 +151,11 @@ def resolve_inputs(args):
 
 
 def _norm_text(t):
-    return re.sub(r"[^a-z0-9 ]+", " ", (t or "").lower()).strip()
+    """Compare-form of a segment's text: NFKC, casefold, every run of
+    characters that aren't letters or digits (any script) becomes one space,
+    stripped. Unicode-aware so non-English bleed is caught too."""
+    t = unicodedata.normalize("NFKC", t or "").casefold()
+    return " ".join("".join(c if c.isalnum() else " " for c in t).split())
 
 
 def harmonize_channels(segments, ratio=0.8, min_overlap=0.5):
@@ -167,10 +172,13 @@ def harmonize_channels(segments, ratio=0.8, min_overlap=0.5):
     speech (you talking over someone) survives. Returns (segments, dropped)."""
     far = sorted((s for s in segments
                   if s.get("channel") == "far" and s.get("start") is not None),
-                 key=lambda s: float(s["start"]))
+                 key=lambda s: (float(s["start"]), float(s.get("end") or s["start"])))
     if not far:
         return segments, 0
     starts = [float(s["start"]) for s in far]
+    # look back exactly as far as the longest far segment: every far segment
+    # that can overlap is visited, and the scan stays linear in practice
+    longest = max(float(f.get("end") or f["start"]) - float(f["start"]) for f in far)
     kept, dropped = [], 0
     for s in segments:
         if s.get("channel") != "near" or not (s.get("text") or "").strip():
@@ -178,11 +186,13 @@ def harmonize_channels(segments, ratio=0.8, min_overlap=0.5):
             continue
         ns = float(s.get("start") or 0.0)
         ne = float(s.get("end") or ns)
-        dur = max(ne - ns, 1e-6)
-        # far segments are short; a bounded look-back finds every overlap
+        dur = ne - ns
+        if dur <= 0:            # no duration, no overlap fraction: keep it
+            kept.append(s)
+            continue
         i = bisect.bisect_left(starts, ne) - 1
         texts, ov_total = [], 0.0
-        while i >= 0 and starts[i] > ns - 60.0:
+        while i >= 0 and starts[i] >= ns - longest:
             f = far[i]
             fs = float(f["start"])
             fe = float(f.get("end") or fs)
@@ -195,7 +205,7 @@ def harmonize_channels(segments, ratio=0.8, min_overlap=0.5):
             kept.append(s)
             continue
         a = _norm_text(s.get("text"))
-        b = _norm_text(" ".join(reversed(texts)))
+        b = " ".join(t for t in (_norm_text(x) for x in reversed(texts)) if t)
         if a and b and (a in b or difflib.SequenceMatcher(None, a, b).ratio() >= ratio):
             dropped += 1
             continue

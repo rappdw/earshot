@@ -194,6 +194,20 @@ class TestTranscribe(unittest.TestCase):
         self.assertEqual(dropped, 0)
         self.assertEqual(len(kept), 2)
 
+    def test_harmonize_fixture_cases(self):
+        # shared with earmark (/v1/calls): tests/fixtures/harmonize.json
+        path = os.path.join(os.path.dirname(__file__), "fixtures", "harmonize.json")
+        with open(path, encoding="utf-8") as fh:
+            fx = json.load(fh)
+        for case in fx["cases"]:
+            with self.subTest(case["name"]):
+                segs = [dict(s, _i=i) for i, s in enumerate(case["segments"])]
+                kept, dropped = transcribe.harmonize_channels(
+                    segs, ratio=fx["rule"]["ratio"], min_overlap=fx["rule"]["min_overlap"])
+                gone = sorted(set(range(len(segs))) - {s["_i"] for s in kept})
+                self.assertEqual(gone, case["dropped"])
+                self.assertEqual(dropped, len(case["dropped"]))
+
     def test_harmonize_noop_without_far(self):
         segs = [{"channel": "near", "speaker": "Dan", "start": 1.0, "end": 2.0,
                  "text": "hello"}]

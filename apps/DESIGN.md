@@ -141,6 +141,13 @@ behaviour until the CLI is retired.
   `https`, or that carries a user, password, query or fragment.
 - earmark never truncates a summary input. A transcript too long for the
   model fails with a message the app shows as is, with a hint.
+- A summary failure is recognised by earmark's text, as `_fail_hint` in
+  `python/summarize.py` does: the contract's section 8 prefixes are matched as
+  case-sensitive substrings, and a 503 on `POST /v1/summaries` means
+  "summaries are not set up" only when its `detail` says summaries are not
+  configured (any other 503 is transient). The default instructions are
+  `SYSTEM_PROMPT` from `python/summarize.py`, kept equal by a check in
+  `make lint`.
 
 ### 4.2 Meeting folder
 

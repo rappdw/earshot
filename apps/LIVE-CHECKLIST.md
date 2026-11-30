@@ -13,3 +13,12 @@ Each item is an action and the expected result.
       (for example from the first app build that uploads). → earmark answers
       202 with a `job_id`; the job view, the JSON transcript and `DELETE` all
       succeed, and the transcript text matches the audio.
+
+## Step 03: earmark client: summaries
+
+- [ ] Ask for a summary of a real transcript through the client. → earmark
+      answers 202 with a `job_id`, then the summary fetch returns 200 with
+      `model`, `text` and `warnings`; `text` reads as meeting notes.
+- [ ] With summaries switched off on the Spark (`EARMARK_LLM_BACKEND=none`),
+      ask for a summary. → the app says summaries are not set up on earmark
+      (a 503 mapped to `.summariesNotConfigured`), with no retry loop.

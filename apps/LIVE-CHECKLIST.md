@@ -53,9 +53,10 @@ Each item is an action and the expected result.
 
 ## Step 18: Mac capture spike (gate G3)
 
-One sitting of about 30 minutes, on your Mac with macOS 26, using the
-built-in speakers (not headphones) in a quiet room. Each item is an action
-and the expected result.
+One sitting of about 30 minutes, on your Mac with macOS 26, in a quiet room.
+Record from the selected input, and play through speakers the mic can hear
+(not headphones), except in the AirPods run. Each item is an action and the
+expected result.
 
 Setup
 - [ ] Do the step 10 setup if you have not (`apps/local.xcconfig`), then run
@@ -63,12 +64,20 @@ Setup
       EarshotMac scheme and My Mac, and press Cmd-R. → The earshot window
       opens.
 - [ ] Choose Debug > Capture Spike (Option-Command-R). → A "Capture Spike"
-      window shows your mic and output device.
+      window shows a Near input picker set to your system default input, and
+      the output device.
+- [ ] Open the Near input picker, then plug in or unplug a USB audio device
+      (or connect AirPods). → The list gains or loses it within a few
+      seconds, without changing your choice.
+- [ ] Choose a device in the picker, unplug it, and press Start. → Start
+      refuses with "The input ... is not connected", and nothing records.
+      Plug it back in.
 
 Call, combined
-- [ ] Mode Call, Clocking Combined, press Start. Allow the microphone prompt,
-      then the system audio recording prompt (answer within a minute). → The
-      state reads Recording and the time counts up.
+- [ ] Mode Call, Clocking Combined, Near input your USB webcam mic, Pings
+      played on. Press Start. Allow the microphone prompt, then the system
+      audio recording prompt (answer within a minute). → The state reads
+      Recording and the time counts up.
 - [ ] Play a video with speech in Safari for 20 seconds. → The Far meter
       moves with the video.
 - [ ] Pause the video and talk for 10 seconds. → The Near meter moves and
@@ -90,8 +99,19 @@ Call, separate
 - [ ] Repeat the Call items with Clocking Separate. → RESULT: PASS.
 
 In-person
-- [ ] Mode In-person, Start, talk for 20 seconds, Stop. → RESULT: PASS, and
-      the folder holds only `far_remote.flac`, with your voice.
+- [ ] Mode In-person, Room input your USB webcam mic, Start, talk for 20
+      seconds, Stop. → RESULT: PASS, the report's "room input" line names
+      that mic, and the folder holds only `far_remote.flac`, with your voice.
+
+AirPods (no pings)
+- [ ] Connect AirPods as the output. Mode Call, Clocking Combined, Near
+      input AirPods, Pings played off. Start, play a video for 20 seconds,
+      pause it, talk for 10 seconds, Stop. → The only problem line is
+      "alignment was not measured" (expected for this run only). "near
+      input" and "aggregate clock" name the AirPods, and "output" names
+      them too. `afplay near_me.flac` has only your voice, and
+      `afplay far_remote.flac` has the video. If Start fails or Near is
+      silent, repeat with Clocking Separate and report both.
 
 Long run
 - [ ] Mode Call with the clocking that passed (Combined if both did). Start,
@@ -112,7 +132,9 @@ report into your reply. Replace any personal name in a device name with
 "Alex". Say which item failed and what you saw, with a screenshot of any
 macOS prompt or error. Also give the System Settings > Privacy & Security
 state for Microphone and for Screen & System Audio Recording (the "System
-Audio Recording Only" list), and the result of the optional item.
+Audio Recording Only" list), and the result of the optional item. Every
+report's header names the input, the output and, for Combined, the
+aggregate clock; check that they are the devices you chose.
 - [ ] (Also from step 18's verifier.) Close the Capture Spike window while a
       recording is running. → note whether the capture keeps running with no
       window; step 19 must stop it. If the app crashes the moment you press

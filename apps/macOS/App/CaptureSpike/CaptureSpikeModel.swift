@@ -22,8 +22,12 @@ final class CaptureSpikeModel {
     private(set) var nearLevel = AudioLevel.silent
     private(set) var farLevel = AudioLevel.silent
     private(set) var bufferLevels: [AudioLevel] = []
-    private(set) var inputName = "unknown"
-    private(set) var outputName = "unknown"
+    private(set) var inputEntries: [InputDeviceEntry] = []
+    /// Bound to the picker. Never changed automatically once set.
+    var selectedInputUID: String?
+    private(set) var outputName = "none"
+    /// Call mode only: whether the operator plays pings. Off skips the alignment probe.
+    var pingsPlayed = true
     private(set) var microphonePermission = "unknown"
     private(set) var toneOn = false
     private(set) var toneIntervals: [ClosedRange<Double>] = []
@@ -33,6 +37,12 @@ final class CaptureSpikeModel {
     @ObservationIgnored private var captureFolder: URL?
     @ObservationIgnored private var toneStart: Double?
     @ObservationIgnored private let tone = TestTonePlayer()
+    @ObservationIgnored private var devices: [AudioDeviceInfo] = []
+    @ObservationIgnored private var defaultInputUID: String?
+    @ObservationIgnored private var lastKnownInputNames: [String: String] = [:]
+    @ObservationIgnored private var observer: AudioDeviceObserver?
+
+    var selectedInputName: String? { selectedInputUID.flatMap { lastKnownInputNames[$0] } }
 
     var canChangeSettings: Bool {
         switch state {
@@ -52,16 +62,28 @@ final class CaptureSpikeModel {
 
     func appear() {
         tone.prepare()
+        if observer == nil {
+            observer = AudioDeviceObserver { [weak self] in self?.refreshDevices() }
+        }
         refreshDevices()
     }
 
     func disappear() {
         tone.stop()
         toneOn = false
+        observer?.invalidate()
+        observer = nil
     }
 
     func refreshDevices() {
-        inputName = CoreAudioHAL.defaultInputDevice().flatMap { try? CoreAudioHAL.deviceName($0) } ?? "none"
+        devices = CoreAudioHAL.allDevices()
+        defaultInputUID = CoreAudioHAL.defaultInputDevice().flatMap { try? CoreAudioHAL.deviceUID($0) }
+        let pickable = InputDeviceChoice.pickable(devices)
+        for device in pickable { lastKnownInputNames[device.uid] = device.name }
+        selectedInputUID = InputDeviceChoice.reconcile(current: selectedInputUID, pickable: pickable,
+                                                       defaultUID: defaultInputUID)
+        inputEntries = InputDeviceChoice.entries(pickable: pickable, selection: selectedInputUID,
+                                                 defaultUID: defaultInputUID, lastKnownName: selectedInputName)
         outputName = CoreAudioHAL.defaultOutputDevice().flatMap { try? CoreAudioHAL.deviceName($0) } ?? "none"
         switch AVCaptureDevice.authorizationStatus(for: .audio) {
         case .authorized: microphonePermission = "allowed"
@@ -84,7 +106,8 @@ final class CaptureSpikeModel {
         toneStart = nil
         toneOn = false
         elapsedSeconds = 0
-        let configuration = AudioCapture.Configuration(mode: mode, clocking: clocking)
+        let configuration = AudioCapture.Configuration(
+            mode: mode, clocking: clocking, inputUID: selectedInputUID, inputName: selectedInputName)
         Task { @MainActor in
             await self.runStart(configuration)
         }
@@ -113,6 +136,7 @@ final class CaptureSpikeModel {
             state = .recording(since: Date())
         } catch {
             state = .failed(Self.describe(error))
+            refreshDevices()
         }
     }
 
@@ -142,20 +166,24 @@ final class CaptureSpikeModel {
         let isCall = mode == .call
         let clockingName: String? = isCall ? clocking.rawValue : nil
         let intervals = toneIntervals
-        let header: [(String, String)] = [
+        let measureAlignment = !isCall || pingsPlayed
+        let mode = self.mode
+        let clocking = self.clocking
+        let baseHeader: [(String, String)] = [
             ("app", AppInfo.version()),
             ("macOS", ProcessInfo.processInfo.operatingSystemVersionString),
-            ("mic", inputName),
-            ("output", outputName),
         ]
         Task { @MainActor in
             do {
                 let result = try await Task.detached(priority: .userInitiated) { () throws -> CaptureAnalysisResult in
                     let output = try capture.stop()
+                    let header = baseHeader
+                        + output.devices.lines(mode: mode, clocking: clocking).map { ($0.key, $0.value) }
                     return try CaptureAnalysis.analyze(
                         folder: output.folder, isCall: isCall, clocking: clockingName,
                         toneIntervals: intervals, header: header,
-                        diagnostics: output.diagnostics.map { ($0.key, $0.value) })
+                        diagnostics: output.diagnostics.map { ($0.key, $0.value) },
+                        measureAlignment: measureAlignment)
                 }.value
                 self.state = .finished(result, folder: folder)
             } catch {
@@ -166,6 +194,7 @@ final class CaptureSpikeModel {
     }
 
     nonisolated private static func describe(_ error: Error) -> String {
+        if let selection = error as? InputSelectionError { return selection.description }
         if let known = error as? AudioCaptureError { return known.description }
         if let hal = error as? HALError { return hal.description }
         if let file = error as? ChannelFileError { return file.description }

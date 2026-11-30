@@ -7,7 +7,7 @@ import os
 enum AudioCaptureError: Error, Equatable, CustomStringConvertible {
     case alreadyRunning, notRunning
     case microphoneNotAuthorized
-    case noDefaultInputDevice, noDefaultOutputDevice
+    case noDefaultOutputDevice
     case tapCreationFailed(OSStatus)
     case aggregateCreationFailed(OSStatus)
     /// The permission probe failed.
@@ -24,7 +24,6 @@ enum AudioCaptureError: Error, Equatable, CustomStringConvertible {
         case .notRunning: return "No recording is running."
         case .microphoneNotAuthorized:
             return "The microphone is not allowed. Allow it for earshot in System Settings, Privacy and Security, Microphone."
-        case .noDefaultInputDevice: return "There is no default microphone."
         case .noDefaultOutputDevice: return "There is no default output device."
         case .tapCreationFailed(let status): return "macOS refused to create the system audio tap (status \(status))."
         case .aggregateCreationFailed(let status): return "macOS refused to create the capture device (status \(status))."
@@ -204,6 +203,10 @@ final class AudioCapture: @unchecked Sendable {
         var mode: CaptureMode
         /// Ignored for .inPerson.
         var clocking: CaptureClocking
+        /// The picker's selection (a device UID).
+        var inputUID: String?
+        /// For the refusal message only.
+        var inputName: String?
     }
 
     struct Output: Sendable {
@@ -212,6 +215,7 @@ final class AudioCapture: @unchecked Sendable {
         let files: [MeetingChannel: URL]
         /// Host-time ns of "time 0" of the files.
         let referenceNanos: UInt64
+        let devices: CaptureDevices
         let diagnostics: [CaptureSpikeReport.Line]
     }
 
@@ -231,6 +235,7 @@ final class AudioCapture: @unchecked Sendable {
         var rates = Rates()
         var micName = ""
         var outputName = ""
+        var clockName: String?
         var aggregateBuffers = "n/a"
         var excludedProcessObjects = 0
         var referenceNanos: UInt64 = 0
@@ -304,16 +309,20 @@ final class AudioCapture: @unchecked Sendable {
         guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else {
             throw AudioCaptureError.microphoneNotAuthorized
         }
-        guard let micDevice = CoreAudioHAL.defaultInputDevice() else { throw AudioCaptureError.noDefaultInputDevice }
-        guard let micUID = try? CoreAudioHAL.deviceUID(micDevice) else { throw AudioCaptureError.noDefaultInputDevice }
+        // The chosen input is looked up again now, before any tap, aggregate or file exists.
+        let devices = CoreAudioHAL.allDevices()
+        let input = try InputDeviceChoice.resolve(uid: configuration.inputUID, name: configuration.inputName,
+                                                  in: devices)
+        let micDevice = AudioObjectID(input.objectID)
+        let micUID = input.uid
 
         let session = Session(folder: folder, queue: writerQueue)
-        session.micName = (try? CoreAudioHAL.deviceName(micDevice)) ?? "unknown"
+        session.micName = input.name
         session.outputName = CoreAudioHAL.defaultOutputDevice().flatMap { try? CoreAudioHAL.deviceName($0) } ?? "none"
         published.withLock { $0 = PublishedLevels() }
 
         do {
-            let plans = try setUpSources(session: session, micDevice: micDevice, micUID: micUID)
+            let plans = try setUpSources(session: session, micDevice: micDevice, micUID: micUID, devices: devices)
             try startSources(session: session, plans: plans)
         } catch {
             _ = session.shutdown(deleteFiles: true)
@@ -324,7 +333,8 @@ final class AudioCapture: @unchecked Sendable {
     }
 
     /// Steps 2 to 7 of the plan: devices, tap, formats and files.
-    private func setUpSources(session: Session, micDevice: AudioObjectID, micUID: String) throws -> [Plan] {
+    private func setUpSources(session: Session, micDevice: AudioObjectID, micUID: String,
+                              devices: [AudioDeviceInfo]) throws -> [Plan] {
         let mode = configuration.mode
         let isCall = mode == .call
         var pending: [(processor: SourceProcessor, device: AudioObjectID, routes: [SourceProcessor.Route])] = []
@@ -354,6 +364,8 @@ final class AudioCapture: @unchecked Sendable {
             case .combined:
                 let tap = try SystemAudioTap(layout: .withMicrophone(uid: micUID), excluding: own)
                 session.tap = tap
+                session.clockName = CaptureDevices.clockName(
+                    mainSubDeviceUID: CoreAudioHAL.mainSubDeviceUID(tap.aggregateID), devices: devices)
                 let processor = try makeSource(device: tap.aggregateID)
                 guard tap.probePermission() else { throw AudioCaptureError.systemAudioNotAuthorized }
                 let micFormats = try Self.validatedFormats(micDevice)
@@ -444,8 +456,9 @@ final class AudioCapture: @unchecked Sendable {
 
         let diagnostics = makeDiagnostics(session: current, snapshots: snapshots, overloads: overloads)
         Self.logger.info("capture stopped, overloads \(overloads)")
+        let devices = CaptureDevices(input: current.micName, output: current.outputName, clock: current.clockName)
         return Output(folder: current.folder, files: current.urls, referenceNanos: current.referenceNanos,
-                      diagnostics: diagnostics)
+                      devices: devices, diagnostics: diagnostics)
     }
 
     private func makeDiagnostics(session: Session, snapshots: [SourceProcessor.Snapshot],
@@ -455,8 +468,6 @@ final class AudioCapture: @unchecked Sendable {
         let isCall = configuration.mode == .call
         var out: [CaptureSpikeReport.Line] = []
         out.append(line("clocking", isCall ? configuration.clocking.rawValue : "n/a"))
-        out.append(line("mic", session.micName))
-        out.append(line("output device", session.outputName))
         out.append(line("device rate near", rate(session.rates.near)))
         out.append(line("device rate far", rate(session.rates.far)))
         out.append(line("aggregate input buffers", session.aggregateBuffers))

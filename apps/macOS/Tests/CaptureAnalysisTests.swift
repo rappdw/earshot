@@ -63,4 +63,16 @@ import Testing
         #expect(result.problems.contains("near_me.flac is missing"), "problems \(result.problems)")
         #expect(result.reportText.contains("missing: near_me.flac"), "\(result.reportText)")
     }
+
+    @Test func alignmentCanBeSkipped() throws {
+        let folder = try ChannelFileWriterTests.temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try writeCall(nearDelay: 0.040, into: folder)
+        let result = try CaptureAnalysis.analyze(
+            folder: folder, isCall: true, clocking: "combined", toneIntervals: [],
+            header: [("app", "test")], diagnostics: [("overloads", "0")], measureAlignment: false)
+        #expect(result.problems == ["alignment was not measured"], "\(result.problems)\n\(result.reportText)")
+        #expect(result.offsetsMs.isEmpty, "offsets \(result.offsetsMs)")
+        #expect(result.reportText.contains("problem: alignment was not measured"), "\(result.reportText)")
+    }
 }

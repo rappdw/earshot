@@ -110,3 +110,16 @@ Audio Recording Only" list), and the result of the optional item.
       window; step 19 must stop it. If the app crashes the moment you press
       Start in Call mode, report it: it points at an over-release in
       `SystemAudioTap.probePermission`.
+
+## Gates G1 and G2: earmark 1.2 and 1.3 on the Spark
+
+- [ ] Rebuild earmark on the Spark (schema 8). → `GET /healthz` answers
+      `{"status": "ok"}` without a token, and `GET /v1/whoami` with the
+      operator token answers `{"label": "operator", "api_version": "1.3"}`.
+- [ ] Send a real two-channel call to `POST /v1/calls`. → the job finishes,
+      the transcript has `channel` on each segment, and `harmonize.dropped`
+      is plausible for a call without headphones.
+- [ ] `earmark token add <label>` on the Spark, then `whoami` with that
+      token. → it answers the label; a `GET /jobs` with it is 403, and the
+      operator token gets 404 on that person's job ids.
+- [ ] `earmark token revoke <label>`. → the token gets 401 everywhere.

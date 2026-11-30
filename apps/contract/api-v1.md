@@ -3,7 +3,8 @@
 This file is the contract of earmark's `/v1` API, which programs on the operator's hardware
 use to have audio transcribed without any mail or push: upload audio, fetch the transcript
 by job id, delete it. Version 1.1 (step 37, 2026-11-28) added summaries on the operator's
-local model, additively. It was written in step 36 (2026-11-28) for earshot, the operator's
+local model, additively. Version 1.2 (step 39, 2026-11-30) added two-channel calls and `whoami`,
+additively. Version 1.3 (step 40, 2026-11-30) added a token for each person, additively. It was written in step 36 (2026-11-28) for earshot, the operator's
 meeting transcriber, which lives outside this repo. The text between the two markers below is
 the contract; a test pins it by hash. `/v1` changes only additively (new optional fields, new
 routes, new values of an informational field). A breaking change is `/v2`, with its own file.
@@ -14,9 +15,12 @@ routes, new values of an informational field). A breaking change is `/v2`, with 
 
 This is version 1 of the API, under the path prefix `/v1`.
 
-- **Authentication.** Every request carries `Authorization: Bearer <token>`. Without it, or
-  with a wrong token, the answer is 401 with `WWW-Authenticate: Bearer realm="earmark"`, and
-  the body is not read.
+- **Authentication.** Every request carries `Authorization: Bearer <token>`. The token is the
+  server's own or a person's (section 17). A revoked token is refused like a wrong one.
+  Without it, or with a wrong token, the answer is 401 with `WWW-Authenticate: Bearer realm="earmark"`, and
+  the body is not read. `GET /healthz`, outside `/v1`, is the one route that needs no token,
+  and it stays that way: it answers `{"status": "ok"}` and nothing else. `GET /v1/whoami`
+  (section 16) checks a token without creating anything.
 - **Reaching the service.** It listens on loopback. A program on another machine reaches it
   over an SSH tunnel to `127.0.0.1:8787`, or through the operator's TLS proxy.
 - **Bodies.** Request and response bodies are UTF-8. Every error is
@@ -46,11 +50,13 @@ Any other field, `to` and `title` included, is a 422. The size cap is the server
 it.
 
 The answer is 202 `{"job_id", "status"}` with `Location: /v1/jobs/<job_id>`. A request
-identical to one that is queued, running, or done within the server's dedupe window (600 s
-unless the operator changed it) returns that job's id instead of a new one. Identical means
-the same audio bytes, the same `initial_prompt` and the same `language`. A job that was
+identical to one **of the same token holder's** that is queued, running, or done within the
+server's dedupe window (600 s unless the operator changed it) returns that job's id instead of
+a new one. Identical means the same audio bytes, the same `initial_prompt` and the same
+`language`. A job that was
 deleted is never returned. Sending the same request again after the window makes a new job,
-which reuses the cached transcript when the audio and options match.
+which reuses the cached transcript when the audio and options match and the token holder is
+the same.
 
 The file's name is used to check that it is audio and is not stored.
 
@@ -73,9 +79,9 @@ Both are non-blank strings, and any other field is a 422. Neither is stripped or
 - **Off.** When the operator has not configured a model server (`EARMARK_LLM_BACKEND`), the
   answer is 503 and the body is not read.
 - **The answer** is 202 `{"job_id", "status"}` with `Location: /v1/jobs/<job_id>`. A request
-  identical to one that is queued, running, or done within the server's dedupe window (600 s
-  unless the operator changed it) returns that job's id instead of a new one. Identical means
-  the same transcript and the same instructions. A job that failed or was deleted is never
+  identical to one of the same token holder's that is queued, running, or done within the
+  server's dedupe window (600 s unless the operator changed it) returns that job's id instead
+  of a new one. Identical means the same transcript and the same instructions. A job that failed or was deleted is never
   returned.
 - **The input is deleted when the job ends.** The transcript and instructions wait on the
   service's disk only while the job is queued or running.
@@ -101,16 +107,17 @@ Answers 200 with the job:
 | Field | Meaning |
 |---|---|
 | `job_id` | The id. |
-| `kind` | `transcription` or `summary`. New values may be added; a client must not assume only two. |
+| `kind` | `transcription`, `summary` or `call`. New values may be added; a client must not assume only these. |
 | `status` | `queued`, `running`, `done`, `failed` or `skipped`. |
 | `stage` | Where the job is or stopped: informational, `null` or a string; new values may be added. A summary job's stage is `summarize`. |
 | `error` | Why a job failed or was skipped, or `null`. |
 | `created_at`, `updated_at` | ISO 8601 times, UTC. |
-| `language` | The requested language until the job is done, then the transcript's language; `null` while the language is detected and unknown. Always `null` for a summary. |
-| `duration_s` | The audio's length in seconds once the job is done, else `null`. Always `null` for a summary. |
+| `language` | For a transcription, the requested language until the job is done, then the transcript's language; `null` while the language is detected and unknown. For a call, the requested language when one was given; otherwise, once the job is done, the detected language when every channel in which speech was found agrees, else `null`. Always `null` for a summary. |
+| `duration_s` | The audio's length in seconds once the job is done, else `null`. For a call, the longer of its channels. Always `null` for a summary. |
 | `purged_at` | When the job was deleted, else `null`. |
 
-The answer is 404 for an id this API did not create, and the response carries
+The answer is 404 for an id this API did not create, or one created with another person's
+token (section 17), and the response carries
 `Cache-Control: no-store`. A job that fails for a transient reason is retried by the service
 with a delay; its `status` goes back to `queued` between attempts.
 
@@ -127,7 +134,7 @@ with a delay; its `status` goes back to `queued` between attempts.
 Other states: 404 for an unknown job; 409 when the job is queued, running, failed or
 skipped; 410 when it was deleted or its transcript is gone; 500 when the stored transcript
 cannot be read. A summary job answers 409 here, naming the summary route. Section 10 lists the
-`detail` of each.
+`detail` of each. A call's transcript adds to this shape (section 15).
 
 ## 7. GET /v1/jobs/{job_id}/summary
 
@@ -140,7 +147,7 @@ deleted. The body is `{"job_id", "model", "text", "warnings"}`:
 - `warnings` is a list of strings.
 
 Other states: 404 for an unknown job; 409 when the job is queued, running, failed or skipped,
-or is a transcription job; 410 when it was deleted or its summary is gone; 500 when the stored
+or is a transcription or a call job; 410 when it was deleted or its summary is gone; 500 when the stored
 summary cannot be read. Section 10 lists the `detail` of each.
 
 ## 8. When a summary job fails
@@ -164,16 +171,26 @@ Deletes a finished job's data: the transcript files, any staged upload, and the 
 `initial_prompt`. It answers 200 with the job as `GET` shows it, now with `purged_at` set.
 A repeated `DELETE` answers 200 with the same job, so a client can retry after a lost answer.
 
-- **Shared transcripts.** The transcript is shared by every job with the same audio, the same
+- **Shared transcripts.** The transcript is shared by every job of the same token holder with
+  the same audio, the same
   `initial_prompt` and the same `language`. Deleting one deletes the transcript for all of
   them, and every finished job that shared it becomes deleted too. A job of that kind that is
   still queued or running is left alone; if it had already found the transcript it finishes
   and its transcript is then 410, otherwise it makes its own.
+- **Calls.** Deleting a call deletes the transcript of each of its channels (one per
+  channel's audio with the call's `initial_prompt` and `language`), both staged files and the
+  stored `initial_prompt`. The rule above applies to each channel: every finished job, a
+  transcription or another call, that shares either transcript is deleted too, and so, in
+  turn, is every finished job sharing a transcript of those. A queued or running call is
+  refused with 409.
+- **Other people.** A job is never shared with another token holder's, and deleting one never
+  touches another person's job.
 - **Active jobs.** A queued or running job is refused with 409. There is no cancel.
 - **Summaries.** A summary job's summary file and any input left are removed. A summary is
   never shared between jobs, so deleting one deletes only that job.
 - **What remains.** The job's row: its id, status, stage, error, times, language, duration,
-  `purged_at`, and a hash of the audio.
+  `purged_at`, for a call its channels' peaks, skip reasons, languages and durations, and a
+  hash of the audio (of each channel's audio for a call).
 - **Not shredding.** Files are unlinked and the database overwrites freed space, but
   filesystem blocks and backups of the server's data directory are outside earmark's reach.
 
@@ -183,8 +200,9 @@ Every error is `{"detail": "<message>"}`. Text in angle brackets varies.
 
 | Status | `detail` | When |
 |---|---|---|
-| 401 | `missing or invalid API token` | Any route, no or wrong token |
-| 404 | `job not found` | Unknown job, or a job this API did not create |
+| 401 | `missing or invalid API token` | Any route, no, wrong or revoked token |
+| 403 | `this token may use only the /v1 API` | A person's token on any route outside /v1 except /healthz |
+| 404 | `job not found` | Unknown job, a job this API did not create, or another token holder's job |
 | 409 | `this job has no transcript yet; it is <status>` | Transcript of a queued or running job |
 | 409 | `this job has no transcript yet; it is <status> (stage: <stage>)` | The same, once a stage is set |
 | 409 | `this job has no transcript; it failed` | Transcript of a failed job |
@@ -196,18 +214,23 @@ Every error is `{"detail": "<message>"}`. Text in angle brackets varies.
 | 409 | `this job has no summary; it was skipped` | Summary of a skipped job |
 | 409 | `this job is a transcription; fetch its transcript from /v1/jobs/{job_id}/transcript` | The summary route on a transcription job |
 | 409 | `this job is a summary; fetch it from /v1/jobs/{job_id}/summary` | The transcript route on a summary job |
+| 409 | `this job is a call; fetch its transcript from /v1/jobs/{job_id}/transcript` | The summary route on a call job |
 | 410 | `this job was deleted; its transcript is gone` | Transcript of a deleted job |
 | 410 | `the transcript of this job is gone; send the audio again` | Its files are missing |
 | 410 | `this job was deleted; its summary is gone` | Summary of a deleted job |
 | 410 | `the summary of this job is gone; send the transcript again` | Its file is missing |
-| 413 | `the upload is larger than the <limit> limit (EARMARK_MAX_UPLOAD_MB)` | The file is over the cap |
+| 413 | `the upload is larger than the <limit> limit (EARMARK_MAX_UPLOAD_MB)` | A file is over the cap (each file of a call) |
 | 413 | `the request body is larger than <limit>, the most a transcript at the server's cap can take (EARMARK_LLM_MAX_TRANSCRIPT_CHARS)` | A summary body over 12 times the caps |
 | 415 | `send a multipart form (Content-Type: multipart/form-data) with the audio in a field named 'file'` | Not multipart |
+| 415 | `send a multipart form (Content-Type: multipart/form-data) with the audio in fields named 'near' and 'far'` | A call that is not multipart |
 | 415 | `send JSON (Content-Type: application/json) with the fields transcript and instructions` | A summary request that is not JSON |
 | 415 | `the file does not look like audio: send it with an audio content type such as audio/mpeg, or a file name ending in an audio extension such as .mp3 or .m4a` | Not audio |
 | 422 | `unknown field '<name>' (allowed: file, initial_prompt, language)` | Any other field of a transcription |
 | 422 | `unknown field '<name>' (allowed: transcript, instructions)` | Any other field of a summary |
+| 422 | `unknown field '<name>' (allowed: near, far, initial_prompt, language, harmonize)` | Any other field of a call |
 | 422 | `the form must have exactly one file field named 'file'` | No file, or two |
+| 422 | `the form must have exactly one file field named '<name>'` | A call without `near` or `far`, or with two of one |
+| 422 | `harmonize must be 'true' or 'false'` | Any other value of `harmonize` |
 | 422 | `the uploaded file is empty` | An empty file |
 | 422 | `the multipart form is malformed` | A body that does not parse |
 | 422 | `the multipart form has no boundary` | No boundary in the content type |
@@ -254,7 +277,8 @@ tr tt uk ur uz vi yi yo zh yue
 ## 12. Examples
 
 Each block up to `DELETE` is the exact response of a job of 64 bytes of audio uploaded as
-`meeting.flac` with `language=en` and no prompt. The summary examples follow them.
+`meeting.flac` with `language=en` and no prompt. The summary examples follow them, and the call
+examples follow those.
 
 `POST /v1/transcriptions`, 202:
 
@@ -404,10 +428,244 @@ the instructions `Summarise the decisions as a Markdown list.`, 202:
 }
 ```
 
-## 13. Revisions
+The call examples are of two 1-second 16 kHz mono WAV files, `near` peaking at -6.0 dBFS and
+`far` at -12.0 dBFS, sent with `language=en`.
+
+`POST /v1/calls`, 202:
+
+<!-- api-v1-example:call-accepted -->
+
+```json
+{ "job_id": "5c8d2b7a1e3f4a6b9c0d2e4f6a8b1c3d", "status": "queued" }
+```
+
+`GET /v1/jobs/{job_id}` of the call once done:
+
+<!-- api-v1-example:call-job-done -->
+
+```json
+{
+  "job_id": "5c8d2b7a1e3f4a6b9c0d2e4f6a8b1c3d",
+  "kind": "call",
+  "status": "done",
+  "stage": "transcribe",
+  "error": null,
+  "created_at": "2026-11-30T09:00:00Z",
+  "updated_at": "2026-11-30T09:20:05Z",
+  "language": "en",
+  "duration_s": 12.0,
+  "purged_at": null
+}
+```
+
+`GET /v1/jobs/{job_id}/transcript?format=json` of the call:
+
+<!-- api-v1-example:call-transcript-json -->
+
+```json
+{
+  "job_id": "5c8d2b7a1e3f4a6b9c0d2e4f6a8b1c3d",
+  "language": "en",
+  "duration_s": 12.0,
+  "segments": [
+    { "start": 0.0, "end": 4.0, "text": "Good morning, everyone.", "channel": "near" },
+    { "start": 4.2, "end": 8.5, "text": "So the migration lands on Friday.", "channel": "far" },
+    { "start": 8.6, "end": 12.0, "text": "Great, see you then.", "channel": "far" }
+  ],
+  "warnings": [],
+  "channels": {
+    "near": {
+      "status": "transcribed",
+      "reason": null,
+      "language": "en",
+      "duration_s": 8.4,
+      "peak_dbfs": -6.0
+    },
+    "far": {
+      "status": "transcribed",
+      "reason": null,
+      "language": "en",
+      "duration_s": 12.0,
+      "peak_dbfs": -12.0
+    }
+  },
+  "harmonize": { "enabled": true, "dropped": 1 }
+}
+```
+
+`GET /v1/jobs/{job_id}/transcript?format=text` of the call:
+
+<!-- api-v1-example:call-transcript-text -->
+
+```text
+[00:00:00] near: Good morning, everyone.
+[00:00:04] far: So the migration lands on Friday.
+[00:00:08] far: Great, see you then.
+```
+
+`GET /v1/whoami`:
+
+<!-- api-v1-example:whoami -->
+
+```json
+{ "label": "operator", "api_version": "1.3" }
+```
+
+`GET /v1/whoami` with a person's token labelled `alex`:
+
+<!-- api-v1-example:whoami-person -->
+
+```json
+{ "label": "alex", "api_version": "1.3" }
+```
+
+`GET /jobs` with a person's token, 403:
+
+<!-- api-v1-example:forbidden -->
+
+```json
+{ "detail": "this token may use only the /v1 API" }
+```
+
+## 13. POST /v1/calls
+
+Uploads the two channels of one call recording and queues one job of kind `call` that
+transcribes both. The body is `multipart/form-data` only; anything else is 415.
+
+| Field | Required | Meaning |
+|---|---|---|
+| `near` | yes, exactly one | The operator's own microphone: one audio file, checked as `file` is in section 2. |
+| `far` | yes, exactly one | The call's audio, everyone else: one audio file, checked the same way. |
+| `initial_prompt` | no | As in section 2, applied to both channels. |
+| `language` | no | As in section 2, applied to both channels. |
+| `harmonize` | no | `true` or `false`, in any case. Absent means `true`. Section 14. |
+
+Any other field is a 422, and so is a missing or repeated `near` or `far`. The size cap
+`EARMARK_MAX_UPLOAD_MB` applies to each file. Neither file's name is stored.
+
+The answer is 202 `{"job_id", "status"}` with `Location: /v1/jobs/<job_id>`. A request
+identical to one that is queued, running, or done within the dedupe window returns that
+job's id. Identical means the same `near` bytes, the same `far` bytes, and the same
+`initial_prompt`, `language` and `harmonize`; the same two files swapped are another
+request. A job that was deleted is never returned.
+
+The job transcribes the channels one after the other, each on its own with its own detected
+language, unless the silence skip (section 14) leaves one out. Each channel's transcript is
+the one `POST /v1/transcriptions` makes of that audio with the same `initial_prompt` and
+`language`, and is shared with such jobs and with other calls (section 9). A request after
+the window reuses them. A file that cannot be decoded fails the job, whichever channel it
+is. A channel in which no speech is found contributes no segments and a warning; when no
+channel has speech, the job fails.
+
+## 14. The silence skip and harmonize
+
+**The silence skip.** Before transcribing, the server measures each channel's peak level
+over its first 300 s as decoded for transcription (16 kHz mono), in dBFS rounded to one
+decimal.
+
+- A channel whose peak is at or below **-70.0 dBFS** is skipped, but only when the other
+  channel's peak is above that. When both are at or below it, both are transcribed.
+- A skipped channel is not transcribed and contributes no segments. Its `reason` reads
+  `silent (peak -91.0 dB)`, with its peak to one decimal, or `silent (no signal)` when
+  every sample is zero.
+- `peak_dbfs` is the rounded peak, or `null` when every sample is zero.
+
+**Harmonize.** Without headphones the microphone also hears the remote people, so their
+words are transcribed on both channels, the `near` copy wrongly as the operator's. With
+`harmonize` on, the server drops each `near` segment that duplicates overlapping `far`
+speech, and keeps the `far` copy. It never drops a `far` segment.
+
+1. **What is compared.** The `far` segments, ordered by `start`, then `end`. (earmark's
+   segments always have both; the shared rule ignores a `far` segment without `start` and
+   reads a missing `end` as `start`.)
+2. **Always kept.** A `near` segment with blank text, and one with `end <= start`; neither
+   is compared.
+3. **Overlap.** Segments that only touch do not overlap. A `near` segment's overlap
+   fraction is the sum of its intersections with every `far` segment that overlaps it,
+   divided by its duration, capped at 1.0. Below 0.5 the segment is kept.
+4. **Normalization**, of each text on its own: Unicode NFKC, then Python's
+   `str.casefold()`, then every character for which `str.isalnum()` is false becomes a
+   space, then the words are joined with single spaces.
+5. **The match.** A is the `near` text, normalized. B is the overlapping `far` texts in
+   time order, each normalized, blanks dropped, joined with single spaces. The segment is
+   dropped when A and B are both non-empty and A is a substring of B, or Python's
+   `difflib.SequenceMatcher(None, A, B).ratio()` is at least 0.8.
+
+The 16 cases in earmark's `tests/fixtures/calls/harmonize.json` (sha256
+`cb48664528fca496e508ee32fa6029d16e72a9f6c3cb10056646e5a037829eb5`) are the rule's
+examples; earmark and earshot both test against them. With `harmonize` off nothing is
+dropped. Harmonize never re-transcribes: it is applied to the two channel transcripts each
+time the transcript is fetched.
+
+## 15. A call's transcript
+
+`GET /v1/jobs/{job_id}/transcript` of a call job answers in the states of section 6.
+
+- `json`: section 6's shape, with these additions:
+  - **`channel`** on each segment, `near` or `far`.
+  - **`channels`**: `{"near": {…}, "far": {…}}`, each
+    `{"status", "reason", "language", "duration_s", "peak_dbfs"}`.
+    - `status` is `transcribed` or `skipped`.
+    - `reason` is `null` or the skip reason.
+    - `language` is the channel's language, or `null` when the channel was skipped or had
+      no speech.
+    - `duration_s` is the channel's length in seconds, or `null` when it was skipped or had
+      no speech.
+    - `peak_dbfs` is as in section 14.
+  - **`harmonize`**: `{"enabled", "dropped"}`, whether harmonize was on and how many `near`
+    segments it dropped. The dropped segments are not listed.
+- **Segments.** Both channels' segments are one list, sorted by `start`, then `end`, then
+  `near` before `far`. `start` never decreases and `end >= start`. earmark adds no speaker
+  labels.
+- **The other fields.** `language` and `duration_s` are as `GET /v1/jobs/{job_id}` shows
+  them. `warnings` holds the channels' warnings, `near`'s first, each once, and
+  `no speech found on the <channel> channel` for a channel in which no speech was found.
+- **`text`:** one line per segment, `[HH:MM:SS] near: text` or `[HH:MM:SS] far: text`.
+
+A transcription job's transcript is unchanged.
+
+## 16. GET /v1/whoami
+
+Answers 200 `{"label", "api_version"}` with `Cache-Control: no-store`, or 401 for a
+missing or wrong token (section 1). It creates nothing and touches no job, so a client can
+call it to check its token.
+
+- `label` names the holder of the token: `operator` for the server's token, otherwise the
+  label the operator gave the person's token (1 to 32 characters of `a-z`, `0-9` and `-`). A
+  client must not assume either.
+- `api_version` is this contract's version as a string, `"1.3"`. A client may compare it to
+  decide whether a route exists.
+
+## 17. Tokens for each person
+
+- **Issuing.** The operator can give each person a token of their own. A client treats it as
+  an opaque bearer token: the same header, the same 401.
+- **Ownership.** Every job belongs to the token holder whose token created it. With any other
+  token (the server's own included), `GET /v1/jobs/{id}`, its transcript, its summary and
+  `DELETE` answer 404 `job not found`, exactly as for an id that does not exist.
+- **Dedupe and caches.** Dedupe (sections 2, 3 and 13) and shared transcripts (section 9)
+  apply within one token holder's jobs. Two people sending the same audio each get their own
+  job, and each is transcribed. Neither can tell, from any answer or its timing, whether the
+  other sent it.
+- **Rotation.** A rotated token stops working at once. The new token sees the same jobs.
+- **Revocation.** A revoked token is 401 `missing or invalid API token`. Its jobs are then
+  deleted, finished jobs as `DELETE` deletes them and queued ones failed with
+  `the token was revoked`, unless the operator kept them. Either way no token can reach them
+  again.
+- **Scope.** A person's token may use `/v1` only. Every other route except `/healthz`
+  answers 403 `this token may use only the /v1 API`.
+- **`whoami`** answers the token's own label (section 16).
+
+## 18. Revisions
 
 - **1.0** (step 36, 2026-11-28): transcriptions.
 - **1.1** (step 37, 2026-11-28): `kind`, the summary routes, the caps and section 8.
   Additive.
+- **1.2** (step 39, 2026-11-30): two-channel calls (`POST /v1/calls`, the job kind `call`,
+  the silence skip, harmonize, the transcript additions), `GET /v1/whoami`, and the statement
+  that `/healthz` stays unauthenticated. Additive.
+- **1.3** (step 40, 2026-11-30): a token for each person: ownership and the 404 for another
+  holder's job, per-person dedupe and transcripts, rotation and revocation, the 403 outside
+  `/v1`, `whoami`'s label. Additive.
 
 <!-- api-v1:end -->

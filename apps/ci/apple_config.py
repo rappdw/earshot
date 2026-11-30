@@ -1,0 +1,340 @@
+"""Check the Xcode project configuration, and helpers for check-apple.sh.
+
+Run as `python3 -I apps/ci/apple_config.py` with one of:
+  --check [--root DIR]                     scan the tracked configuration
+  --check-manifest FILE --platform P       check a privacy manifest (iOS, macOS)
+  --signed-entitlements FILE --source FILE compare signed entitlements to the file
+  --pick-simulator                         simctl JSON on stdin, prints a UDID
+Exit 0 when fine, 1 with one line per problem on stderr, 2 on bad usage.
+
+--check fails on any iCloud, ubiquity or CloudKit key or API, an entitlement
+outside the per-app allowlist, a Mac app without the sandbox, a wrong privacy
+manifest, a bundle id or team hard-coded in project.yml, and generated paths
+that git does not ignore. The word scan is blunt on purpose: a comment that
+names those services fails too.
+"""
+import argparse
+import json
+import plistlib
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+
+FORBIDDEN_CONFIG_WORDS = re.compile(r"(?i)icloud|ubiquit|cloudkit")
+FORBIDDEN_SWIFT = re.compile(
+    r"\bimport\s+CloudKit\b|\bCK(Container|Database|Record)\b|NSUbiquitous"
+    r"|ubiquityIdentityToken|forUbiquityContainerIdentifier")
+FORBIDDEN_SETTINGS = re.compile(
+    r"\b(ENABLE_APP_SANDBOX|ENABLE_OUTGOING_NETWORK_CONNECTIONS"
+    r"|ENABLE_INCOMING_NETWORK_CONNECTIONS|ENABLE_USER_SELECTED_FILES"
+    r"|ENABLE_RESOURCE_ACCESS_\w+|ENABLE_FILE_ACCESS_\w+|SystemCapabilities)\b"
+    r"|^\s*(entitlements|capabilities|info)\s*:", re.M)
+ALLOWED_ENTITLEMENTS = {
+    "iOS": frozenset(),
+    "macOS": frozenset({
+        "com.apple.security.app-sandbox",
+        "com.apple.security.network.client",
+        "com.apple.security.device.audio-input",
+        "com.apple.security.files.user-selected.read-write",
+    }),
+}
+ENTITLEMENT_FILES = {"iOS": "iOS/Support/EarshotiOS.entitlements",
+                     "macOS": "macOS/Support/EarshotMac.entitlements"}   # relative to apps/
+MANIFESTS = {"iOS": "iOS/App/PrivacyInfo.xcprivacy",
+             "macOS": "macOS/App/PrivacyInfo.xcprivacy"}
+MANIFEST_REASONS = {"iOS": {"C617.1"}, "macOS": {"C617.1", "3B52.1"}}
+IGNORED_PATHS = ["apps/local.xcconfig", "apps/Earshot.xcodeproj/project.pbxproj",
+                 "apps/.tools/xcodegen", "apps/DerivedData/x"]
+SIGNED_EXTRA_ALLOWED = frozenset({"com.apple.security.get-task-allow"})
+
+SANDBOX = "com.apple.security.app-sandbox"
+FILE_TIMESTAMP = "NSPrivacyAccessedAPICategoryFileTimestamp"
+APP_DIRS = ("iOS", "macOS", "Shared")
+CONFIG_SUFFIXES = {".entitlements", ".plist", ".xcprivacy", ".xcconfig", ".yml", ".yaml"}
+SIM_RUNTIME = re.compile(r"^com\.apple\.CoreSimulator\.SimRuntime\.iOS-(\d+)-(\d+)(?:-(\d+))?$")
+
+
+def _files(base: Path, suffixes=None, name=None):
+    if not base.is_dir():
+        return []
+    out = []
+    for p in sorted(base.rglob("*")):
+        if not p.is_file():
+            continue
+        if suffixes is not None and p.suffix not in suffixes:
+            continue
+        if name is not None and p.name != name:
+            continue
+        out.append(p)
+    return out
+
+
+def _read(path: Path) -> str:
+    return path.read_text(encoding="utf-8", errors="replace")
+
+
+def _rel(root: Path, path: Path) -> str:
+    try:
+        return str(path.relative_to(root))
+    except ValueError:
+        return str(path)
+
+
+def _scan(root, path, regex, label, problems):
+    for n, line in enumerate(_read(path).splitlines(), 1):
+        if regex.search(line):
+            problems.append(f"{_rel(root, path)}:{n}: {label}: {line.strip()}")
+
+
+def _load_plist(path: Path, root: Path, problems):
+    try:
+        with path.open("rb") as f:
+            data = plistlib.load(f)
+    except Exception as e:  # plistlib raises several types
+        problems.append(f"{_rel(root, path)}: not a readable plist ({e.__class__.__name__})")
+        return None
+    if not isinstance(data, dict):
+        problems.append(f"{_rel(root, path)}: top level is not a dict")
+        return None
+    return data
+
+
+def check_manifest(data: dict, platform: str) -> list[str]:
+    problems = []
+    if data.get("NSPrivacyTracking") is not False:
+        problems.append("NSPrivacyTracking must be present and false")
+    for key in ("NSPrivacyTrackingDomains", "NSPrivacyCollectedDataTypes"):
+        if data.get(key) != [] or not isinstance(data.get(key), list):
+            problems.append(f"{key} must be present and an empty array")
+    types = data.get("NSPrivacyAccessedAPITypes")
+    if not isinstance(types, list):
+        problems.append("NSPrivacyAccessedAPITypes must be an array")
+        return problems
+    stamps = []
+    for entry in types:
+        if not isinstance(entry, dict):
+            problems.append("NSPrivacyAccessedAPITypes entry is not a dict")
+            continue
+        category = entry.get("NSPrivacyAccessedAPIType")
+        reasons = entry.get("NSPrivacyAccessedAPITypeReasons")
+        if not isinstance(category, str):
+            problems.append("NSPrivacyAccessedAPIType must be a string")
+            continue
+        if (not isinstance(reasons, list) or not reasons
+                or not all(isinstance(r, str) for r in reasons)):
+            problems.append(f"{category}: NSPrivacyAccessedAPITypeReasons must be a non-empty list of strings")
+            continue
+        if category == FILE_TIMESTAMP:
+            stamps.append(set(reasons))
+    if len(stamps) != 1:
+        problems.append(f"exactly one {FILE_TIMESTAMP} entry is required, found {len(stamps)}")
+    elif stamps[0] != MANIFEST_REASONS[platform]:
+        problems.append(
+            f"{FILE_TIMESTAMP} reasons are {sorted(stamps[0])}, expected {sorted(MANIFEST_REASONS[platform])}")
+    return problems
+
+
+def compare_signed(signed: dict, source: dict) -> list[str]:
+    problems = []
+    trimmed = {k: v for k, v in signed.items() if k not in SIGNED_EXTRA_ALLOWED}
+    for key in sorted(source):
+        if key not in trimmed:
+            problems.append(f"signed entitlements lack {key}")
+        elif trimmed[key] != source[key]:
+            problems.append(f"signed entitlement {key} is {trimmed[key]!r}, file has {source[key]!r}")
+    for key in sorted(trimmed):
+        if key not in source:
+            problems.append(f"signed entitlements have extra key {key}")
+    if signed.get(SANDBOX) is not True:
+        problems.append(f"signed entitlements do not set {SANDBOX} to true (app is not sandboxed)")
+    return problems
+
+
+def pick_simulator(simctl: dict) -> str:
+    best = None
+    for runtime, devices in (simctl.get("devices") or {}).items():
+        m = SIM_RUNTIME.match(runtime)
+        if not m:
+            continue
+        version = (int(m.group(1)), int(m.group(2)), int(m.group(3) or 0))
+        if version[0] < 26:
+            continue
+        phones = sorted(
+            (d for d in devices
+             if d.get("isAvailable") is True and str(d.get("name", "")).startswith("iPhone")),
+            key=lambda d: d["name"])
+        if phones and (best is None or version > best[0]):
+            best = (version, phones[0]["udid"])
+    if best is None:
+        raise ValueError("no available iPhone simulator with iOS 26 or later")
+    return best[1]
+
+
+def check_tree(root: Path, use_git: bool = True) -> list[str]:
+    problems: list[str] = []
+    apps = root / "apps"
+    top_configs = [apps / "project.yml", apps / "local.xcconfig.example"]
+    top_configs += sorted(apps.glob("*.xcconfig"))
+    top_configs = [p for p in top_configs if p.is_file()]
+    app_configs = []
+    for d in APP_DIRS:
+        app_configs += _files(apps / d, CONFIG_SUFFIXES)
+
+    # 1. forbidden words
+    for p in top_configs + app_configs:
+        _scan(root, p, FORBIDDEN_CONFIG_WORDS, "forbidden service name", problems)
+    # 2. forbidden Swift APIs
+    swift = []
+    for d in APP_DIRS:
+        swift += _files(apps / d, {".swift"})
+    swift += _files(apps / "EarshotCore" / "Sources", {".swift"})
+    for p in swift:
+        _scan(root, p, FORBIDDEN_SWIFT, "forbidden API", problems)
+    # 3. forbidden settings
+    for p in top_configs:
+        _scan(root, p, FORBIDDEN_SETTINGS, "entitlement-generating setting or key", problems)
+
+    # 4. entitlements
+    found = set()
+    for d in APP_DIRS:
+        found |= {_rel(apps, p) for p in _files(apps / d, {".entitlements"})}
+    expected = set(ENTITLEMENT_FILES.values())
+    for extra in sorted(found - expected):
+        problems.append(f"apps/{extra}: unexpected entitlements file")
+    project_yml = _read(apps / "project.yml") if (apps / "project.yml").is_file() else ""
+    if not project_yml:
+        problems.append("apps/project.yml: missing")
+    for platform, rel in ENTITLEMENT_FILES.items():
+        path = apps / rel
+        if not path.is_file():
+            problems.append(f"apps/{rel}: missing")
+            continue
+        data = _load_plist(path, root, problems)
+        if data is not None:
+            for key, value in data.items():
+                if key not in ALLOWED_ENTITLEMENTS[platform]:
+                    problems.append(f"apps/{rel}: entitlement {key} is not allowed for {platform}")
+                elif value is not True:
+                    problems.append(f"apps/{rel}: entitlement {key} must be true")
+            if platform == "macOS" and data.get(SANDBOX) is not True:
+                problems.append(f"apps/{rel}: {SANDBOX} must be true (the Mac app must be sandboxed)")
+        if not re.search(r"^\s*CODE_SIGN_ENTITLEMENTS:\s*" + re.escape(rel) + r"\s*$", project_yml, re.M):
+            problems.append(f"apps/project.yml: CODE_SIGN_ENTITLEMENTS does not point at {rel}")
+
+    # 5. privacy manifests
+    found = set()
+    for d in APP_DIRS:
+        found |= {_rel(apps, p) for p in _files(apps / d, name="PrivacyInfo.xcprivacy")}
+    for extra in sorted(found - set(MANIFESTS.values())):
+        problems.append(f"apps/{extra}: unexpected privacy manifest")
+    for platform, rel in MANIFESTS.items():
+        path = apps / rel
+        if not path.is_file():
+            problems.append(f"apps/{rel}: missing privacy manifest")
+            continue
+        data = _load_plist(path, root, problems)
+        if data is not None:
+            problems += [f"apps/{rel}: {m}" for m in check_manifest(data, platform)]
+
+    # 6. local config
+    xc = apps / "Earshot.xcconfig"
+    if not xc.is_file():
+        problems.append("apps/Earshot.xcconfig: missing")
+    else:
+        lines = [l.strip() for l in _read(xc).splitlines()
+                 if l.strip() and not l.strip().startswith("//")]
+        if not lines or lines[-1] != '#include? "local.xcconfig"':
+            problems.append('apps/Earshot.xcconfig: last line must be #include? "local.xcconfig"')
+        else:
+            before = "\n".join(lines[:-1])
+            for key in ("EARSHOT_BUNDLE_ID_PREFIX", "DEVELOPMENT_TEAM"):
+                if not re.search(r"^" + key + r"\s*=", before, re.M):
+                    problems.append(f"apps/Earshot.xcconfig: {key} must be set before the include")
+    ex = apps / "local.xcconfig.example"
+    if not ex.is_file():
+        problems.append("apps/local.xcconfig.example: missing")
+    else:
+        text = _read(ex)
+        for key in ("EARSHOT_BUNDLE_ID_PREFIX", "DEVELOPMENT_TEAM"):
+            if not re.search(r"^" + key + r"\s*=", text, re.M):
+                problems.append(f"apps/local.xcconfig.example: {key} is not assigned")
+    for n, line in enumerate(project_yml.splitlines(), 1):
+        if "DEVELOPMENT_TEAM" in line or "bundleIdPrefix" in line:
+            problems.append(f"apps/project.yml:{n}: team and bundle prefix belong in the xcconfig files")
+        m = re.match(r"^\s*PRODUCT_BUNDLE_IDENTIFIER:\s*(\S+)", line)
+        if m and not m.group(1).startswith("$(EARSHOT_BUNDLE_ID_PREFIX)."):
+            problems.append(f"apps/project.yml:{n}: bundle id must start with $(EARSHOT_BUNDLE_ID_PREFIX).")
+
+    # 7. ignored paths
+    if use_git and (root / ".git").exists():
+        for path in IGNORED_PATHS:
+            try:
+                r = subprocess.run(["git", "-C", str(root), "check-ignore", "-q", path],
+                                   capture_output=True)
+            except FileNotFoundError:
+                problems.append("git not found, cannot check ignored paths")
+                break
+            if r.returncode != 0:
+                problems.append(f"{path}: git does not ignore it")
+    return problems
+
+
+def _report(problems) -> int:
+    for p in problems:
+        print(p, file=sys.stderr)
+    return 1 if problems else 0
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--check", action="store_true")
+    ap.add_argument("--root", type=Path, default=ROOT)
+    ap.add_argument("--check-manifest", metavar="FILE", type=Path)
+    ap.add_argument("--platform", choices=["iOS", "macOS"])
+    ap.add_argument("--signed-entitlements", metavar="FILE", type=Path)
+    ap.add_argument("--source", type=Path)
+    ap.add_argument("--pick-simulator", action="store_true")
+    try:
+        args = ap.parse_args(argv)
+    except SystemExit as e:
+        return 2 if e.code else 0
+    modes = [args.check, args.check_manifest is not None,
+             args.signed_entitlements is not None, args.pick_simulator]
+    if sum(modes) != 1:
+        print("usage: give exactly one of --check, --check-manifest, --signed-entitlements, --pick-simulator",
+              file=sys.stderr)
+        return 2
+    if args.check:
+        return _report(check_tree(args.root))
+    if args.check_manifest is not None:
+        if args.platform is None:
+            print("--check-manifest needs --platform", file=sys.stderr)
+            return 2
+        problems: list[str] = []
+        data = _load_plist(args.check_manifest, args.check_manifest.parent, problems)
+        if data is not None:
+            problems += check_manifest(data, args.platform)
+        return _report(problems)
+    if args.signed_entitlements is not None:
+        if args.source is None:
+            print("--signed-entitlements needs --source", file=sys.stderr)
+            return 2
+        problems = []
+        signed = _load_plist(args.signed_entitlements, Path("."), problems)
+        source = _load_plist(args.source, Path("."), problems)
+        if signed is not None and source is not None:
+            problems += compare_signed(signed, source)
+        return _report(problems)
+    try:
+        print(pick_simulator(json.load(sys.stdin)))
+    except (ValueError, json.JSONDecodeError) as e:
+        print(f"pick-simulator: {e}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

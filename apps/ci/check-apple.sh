@@ -1,18 +1,123 @@
 #!/usr/bin/env bash
 # Generate the Xcode project and build and test both apps. Runs only on a Mac
 # with Xcode (CI's macOS runner, or the operator's machine); the sandbox
-# cannot run it. Skips cleanly until apps/project.yml exists. Step 10 of
-# apps/PLAN.md fills in the build.
+# cannot run it. --generate-only installs XcodeGen if needed, generates
+# apps/Earshot.xcodeproj and stops. Skips cleanly until apps/project.yml
+# exists. See apps/README.md and step 10 of apps/PLAN.md.
 set -euo pipefail
+
+XCODEGEN_VERSION="2.46.0"
+XCODEGEN_SHA256="4d9e34b62172d645eed6457cac13fc222569974098ef4ee9c3368bedf0196806"
+XCODEGEN_URL="https://github.com/yonaskolb/XcodeGen/releases/download/${XCODEGEN_VERSION}/xcodegen.zip"
+
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-# Compile and test the shared package with Xcode's toolchain.
-if [ -f "${ROOT}/apps/EarshotCore/Package.swift" ]; then
-  swift --version
-  swift test --package-path "${ROOT}/apps/EarshotCore"
+APPS="${ROOT}/apps"
+
+GENERATE_ONLY=0
+case "${1:-}" in
+  "") ;;
+  --generate-only) GENERATE_ONLY=1 ;;
+  *) echo "usage: check-apple.sh [--generate-only]" >&2; exit 2 ;;
+esac
+if [ "$#" -gt 1 ]; then
+  echo "usage: check-apple.sh [--generate-only]" >&2
+  exit 2
 fi
-if [ ! -f "${ROOT}/apps/project.yml" ]; then
+
+# Compile and test the shared package with Xcode's toolchain.
+if [ "${GENERATE_ONLY}" -eq 0 ] && [ -f "${APPS}/EarshotCore/Package.swift" ]; then
+  swift --version
+  swift test --package-path "${APPS}/EarshotCore"
+fi
+if [ ! -f "${APPS}/project.yml" ]; then
   echo "check-apple: no apps/project.yml yet, nothing to build"
   exit 0
 fi
-echo "check-apple: apps/project.yml exists but this script does not build it yet" >&2
-exit 1
+if [ "$(uname -s)" != "Darwin" ]; then
+  echo "check-apple: needs a Mac with Xcode" >&2
+  exit 1
+fi
+
+TMP=""
+cleanup() {
+  if [ -n "${TMP}" ]; then
+    rm -rf "${TMP}"
+  fi
+}
+trap cleanup EXIT
+TMP="$(mktemp -d)"
+
+# XcodeGen: one on the PATH (the spec's minimumXcodeGenVersion rejects an old
+# one), else the pinned release, checked against its digest before unzipping.
+if command -v xcodegen >/dev/null 2>&1; then
+  XCODEGEN="$(command -v xcodegen)"
+else
+  TOOLS="${APPS}/.tools/xcodegen-${XCODEGEN_VERSION}"
+  XCODEGEN="${TOOLS}/xcodegen/bin/xcodegen"
+  if [ ! -x "${XCODEGEN}" ]; then
+    echo "check-apple: downloading XcodeGen ${XCODEGEN_VERSION}"
+    curl -fsSL --retry 3 -o "${TMP}/xcodegen.zip" "${XCODEGEN_URL}"
+    ACTUAL="$(shasum -a 256 "${TMP}/xcodegen.zip" | awk '{print $1}')"
+    if [ "${ACTUAL}" != "${XCODEGEN_SHA256}" ]; then
+      echo "check-apple: XcodeGen checksum mismatch" >&2
+      echo "  expected ${XCODEGEN_SHA256}" >&2
+      echo "  actual   ${ACTUAL}" >&2
+      exit 1
+    fi
+    echo "check-apple: XcodeGen checksum OK"
+    mkdir -p "${TOOLS}"
+    unzip -q "${TMP}/xcodegen.zip" -d "${TOOLS}"
+  fi
+fi
+
+echo "check-apple: generating the project"
+"${XCODEGEN}" generate --spec "${APPS}/project.yml" --quiet
+if [ "${GENERATE_ONLY}" -eq 1 ]; then
+  echo "check-apple: generated ${APPS}/Earshot.xcodeproj"
+  exit 0
+fi
+
+xcodebuild -version
+DERIVED="${EARSHOT_DERIVED_DATA:-${APPS}/DerivedData}"
+COMMON=(-project "${APPS}/Earshot.xcodeproj" -derivedDataPath "${DERIVED}" -quiet)
+
+UDID="$(xcrun simctl list --json devices available | python3 -I "${APPS}/ci/apple_config.py" --pick-simulator)"
+
+echo "check-apple: testing EarshotiOS on simulator ${UDID}"
+xcodebuild test -scheme EarshotiOS -destination "id=${UDID}" "${COMMON[@]}" CODE_SIGNING_ALLOWED=NO
+
+echo "check-apple: testing EarshotMac"
+xcodebuild test -scheme EarshotMac -destination 'platform=macOS' "${COMMON[@]}" CODE_SIGNING_ALLOWED=NO
+
+echo "check-apple: building EarshotiOS for a device (Release, unsigned)"
+xcodebuild build -scheme EarshotiOS -configuration Release -destination 'generic/platform=iOS' \
+  "${COMMON[@]}" CODE_SIGNING_ALLOWED=NO
+
+echo "check-apple: building EarshotMac (Release, ad-hoc signed)"
+xcodebuild build -scheme EarshotMac -configuration Release -destination 'generic/platform=macOS' \
+  "${COMMON[@]}" CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= \
+  PROVISIONING_PROFILE_SPECIFIER= CODE_SIGNING_REQUIRED=YES CODE_SIGNING_ALLOWED=YES
+
+MAC_APP="${DERIVED}/Build/Products/Release/EarshotMac.app"
+echo "check-apple: checking the signed Mac entitlements"
+codesign --verify --strict "${MAC_APP}"
+codesign -d --entitlements - --xml "${MAC_APP}" | plutil -convert xml1 -o "${TMP}/signed.plist" -
+python3 -I "${APPS}/ci/apple_config.py" --signed-entitlements "${TMP}/signed.plist" \
+  --source "${APPS}/macOS/Support/EarshotMac.entitlements"
+
+echo "check-apple: checking the bundled privacy manifests"
+python3 -I "${APPS}/ci/apple_config.py" \
+  --check-manifest "${DERIVED}/Build/Products/Release-iphoneos/EarshotiOS.app/PrivacyInfo.xcprivacy" \
+  --platform iOS
+python3 -I "${APPS}/ci/apple_config.py" \
+  --check-manifest "${MAC_APP}/Contents/Resources/PrivacyInfo.xcprivacy" --platform macOS
+
+if [ "${CI:-}" = "true" ]; then
+  STATUS="$(git -C "${ROOT}" status --porcelain)"
+  if [ -n "${STATUS}" ]; then
+    echo "${STATUS}"
+    echo "check-apple: the build wrote tracked or unignored files" >&2
+    exit 1
+  fi
+fi
+echo "check-apple: OK"

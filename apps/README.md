@@ -1,0 +1,59 @@
+# earshot apps
+
+## What is here
+
+Two SwiftUI apps: `EarshotiOS` (iPhone, iOS 26) and `EarshotMac` (macOS 26).
+Both link the local Swift package `EarshotCore` and compile the shared code in
+`Shared/Sources`. `project.yml` describes them for XcodeGen. The generated
+`Earshot.xcodeproj` is ignored by git and is never edited or committed.
+
+## Requirements
+
+macOS 26 and Xcode 26, opened once so it finishes its first-run setup. To run
+on a device or ship to TestFlight, follow `APPLE-SETUP.md`.
+
+## One-time local config
+
+```
+cp apps/local.xcconfig.example apps/local.xcconfig
+```
+
+Set `EARSHOT_BUNDLE_ID_PREFIX` to a reverse-DNS prefix you own and
+`DEVELOPMENT_TEAM` to your team ID. The file is ignored by git. Without it the
+project still builds unsigned, with the `com.example` placeholder prefix.
+
+## Generate
+
+```
+make apple-project
+```
+
+This installs a pinned, checksum-verified XcodeGen under `apps/.tools/` when
+none is on your PATH, then writes `apps/Earshot.xcodeproj`. Open that project.
+Regenerate after any change to `project.yml` and after adding or removing
+files.
+
+## Run
+
+Pick the `EarshotMac` scheme with My Mac, or `EarshotiOS` with a simulator or
+your iPhone, and press Cmd-R. Cmd-U runs that app's tests.
+
+## Check everything as CI does
+
+```
+make check-apple
+```
+
+It runs the EarshotCore tests, both apps' tests, a Release build of each app,
+and checks the signed Mac entitlements and the privacy manifests.
+
+## Rules
+
+- Entitlements change only in the `Support/*.entitlements` files and in the
+  allowlist in `apps/ci/apple_config.py`, together. `make check` enforces this.
+- Nothing may name or use the Apple cloud sync services. The check scans for
+  their names, so even a comment that mentions them fails.
+- Do not put a bundle id or team in `project.yml`. They come from the xcconfig
+  files.
+
+See `DESIGN.md` section 5 for the privacy rules behind these.

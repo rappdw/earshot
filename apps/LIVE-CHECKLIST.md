@@ -28,3 +28,17 @@ Each item is an action and the expected result.
 - [ ] On an iPhone build (steps 11 and 13), write a meeting file through
       `AtomicFile` into a meeting folder. → the renamed file is still excluded
       from backup and has the folder's data protection class.
+
+## Step 10: Xcode project skeleton
+
+- [ ] Copy `apps/local.xcconfig.example` to `apps/local.xcconfig`, set your
+      bundle id prefix and team, run `make apple-project` and open the
+      project. → EarshotMac's Signing & Capabilities shows your team, App
+      Sandbox with Outgoing Connections, Audio Input and User Selected File
+      read/write, and no iCloud capability.
+- [ ] Run EarshotMac on My Mac. → a window titled "earshot" shows
+      "Version 0.1.0 (1)", "Not set up yet." and "Contexts: business,
+      personal"; Activity Monitor's Sandbox column reads "Yes".
+- [ ] Run EarshotiOS on the iPhone. → it installs under your team, shows the
+      same screen, and is labelled "earshot" under the icon.
+- [ ] On the Mac, run `make check-apple`. → it ends with `check-apple: OK`.

@@ -25,7 +25,7 @@ the planner's job, written to `apps/steps/NN-<slug>.md`.
 | 15 | iPhone library, reading and summaries | 03, 06, 14 | todo |
 | 16 | iPhone sharing and audio retention | 07, 09, 15 | todo |
 | 17 | iPhone milestone: release runbook and device checklist | 16 | todo |
-| 18 | Mac capture spike | 10 | todo |
+| 18 | Mac capture spike | 10 | done |
 | 19 | Mac recorder | 05, 12, 18, G3 | todo |
 | 20 | Mac transcription pipeline | 04, 08, 19 | todo |
 | 21 | Mac library window | 03, 06, 20 | todo |

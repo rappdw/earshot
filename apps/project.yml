@@ -1,0 +1,70 @@
+name: Earshot
+options:
+  minimumXcodeGenVersion: 2.46.0
+  createIntermediateGroups: true
+  deploymentTarget:
+    iOS: "26.0"
+    macOS: "26.0"
+configFiles:
+  Debug: Earshot.xcconfig
+  Release: Earshot.xcconfig
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    CODE_SIGN_STYLE: Automatic
+    GENERATE_INFOPLIST_FILE: YES
+    INFOPLIST_KEY_CFBundleDisplayName: earshot
+packages:
+  EarshotCore:
+    path: EarshotCore
+targets:
+  EarshotiOS:
+    type: application
+    platform: iOS
+    sources: [iOS/App, Shared/Sources]
+    dependencies:
+      - package: EarshotCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(EARSHOT_BUNDLE_ID_PREFIX).earshot.ios
+        CODE_SIGN_ENTITLEMENTS: iOS/Support/EarshotiOS.entitlements
+        INFOPLIST_FILE: iOS/Support/Info.plist
+        TARGETED_DEVICE_FAMILY: "1"
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+    scheme:
+      testTargets: [EarshotiOSTests]
+  EarshotiOSTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [iOS/Tests, Shared/Tests]
+    dependencies:
+      - target: EarshotiOS
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(EARSHOT_BUNDLE_ID_PREFIX).earshot.ios.tests
+  EarshotMac:
+    type: application
+    platform: macOS
+    sources: [macOS/App, Shared/Sources]
+    dependencies:
+      - package: EarshotCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(EARSHOT_BUNDLE_ID_PREFIX).earshot.mac
+        CODE_SIGN_ENTITLEMENTS: macOS/Support/EarshotMac.entitlements
+        INFOPLIST_FILE: macOS/Support/Info.plist
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.productivity
+    scheme:
+      testTargets: [EarshotMacTests]
+  EarshotMacTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources: [macOS/Tests, Shared/Tests]
+    dependencies:
+      - target: EarshotMac
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(EARSHOT_BUNDLE_ID_PREFIX).earshot.mac.tests

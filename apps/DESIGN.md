@@ -84,8 +84,19 @@ apps/
   macOS/           The Mac app: capture, menu bar, library window.
   project.yml      XcodeGen project description. The .xcodeproj is generated,
                    never committed.
+  Earshot.xcconfig Tracked build settings: placeholder bundle id prefix and
+                   team, then an optional include of local.xcconfig.
+  local.xcconfig   Untracked: the operator's bundle id prefix and team.
+                   local.xcconfig.example is the tracked template.
   contract/        earmark's API contract, vendored for reference.
 ```
+
+`Shared/`, `iOS/` and `macOS/` each keep app code and test code in separate
+folders (`Shared/Sources` and `Shared/Tests`; `iOS/App`, `iOS/Support` and
+`iOS/Tests`; the same for `macOS/`). Entitlements live only in the tracked
+`.entitlements` files under `Support/`, never in build settings, and
+`apps/ci/apple_config.py` (run by `make check`) holds the allowlist of keys
+each app may have.
 
 - **EarshotCore** owns: the earmark client, the job runner, the meeting folder
   format, library queries (list, pending, search), the meeting bundle,

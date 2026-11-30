@@ -35,6 +35,8 @@ apps/*.xcodeproj/
 apps/**/.build/
 apps/**/DerivedData/
 apps/local.xcconfig
+apps/.tools/
+apps/**/.swiftpm/
 
 # Local Claude Code settings
 .claude/settings.local.json

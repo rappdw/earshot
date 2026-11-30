@@ -1,0 +1,315 @@
+"""Tests for apple_config.py. Synthetic trees and dicts only: no network, no sleeps."""
+import json
+import plistlib
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+import apple_config as ac
+
+HERE = Path(__file__).resolve().parent
+
+PROJECT_YML = """name: Earshot
+targets:
+  EarshotiOS:
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(EARSHOT_BUNDLE_ID_PREFIX).earshot.ios
+        CODE_SIGN_ENTITLEMENTS: iOS/Support/EarshotiOS.entitlements
+  EarshotMac:
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(EARSHOT_BUNDLE_ID_PREFIX).earshot.mac
+        CODE_SIGN_ENTITLEMENTS: macOS/Support/EarshotMac.entitlements
+"""
+XCCONFIG = ('EARSHOT_BUNDLE_ID_PREFIX = com.example\nDEVELOPMENT_TEAM =\n'
+            '#include? "local.xcconfig"\n')
+EXAMPLE = "EARSHOT_BUNDLE_ID_PREFIX = com.example\nDEVELOPMENT_TEAM = ABCDE12345\n"
+MAC_KEYS = sorted(ac.ALLOWED_ENTITLEMENTS["macOS"])
+
+
+def manifest(reasons):
+    return {
+        "NSPrivacyTracking": False,
+        "NSPrivacyTrackingDomains": [],
+        "NSPrivacyCollectedDataTypes": [],
+        "NSPrivacyAccessedAPITypes": [{
+            "NSPrivacyAccessedAPIType": ac.FILE_TIMESTAMP,
+            "NSPrivacyAccessedAPITypeReasons": list(reasons),
+        }],
+    }
+
+
+def put(path: Path, text: str):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+
+
+def put_plist(path: Path, data: dict):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("wb") as f:
+        plistlib.dump(data, f)
+
+
+def make_tree(tmp) -> Path:
+    root = Path(tmp)
+    apps = root / "apps"
+    put(apps / "project.yml", PROJECT_YML)
+    put(apps / "Earshot.xcconfig", XCCONFIG)
+    put(apps / "local.xcconfig.example", EXAMPLE)
+    put_plist(apps / ac.ENTITLEMENT_FILES["iOS"], {})
+    put_plist(apps / ac.ENTITLEMENT_FILES["macOS"], {k: True for k in MAC_KEYS})
+    put_plist(apps / ac.MANIFESTS["iOS"], manifest(["C617.1"]))
+    put_plist(apps / ac.MANIFESTS["macOS"], manifest(["C617.1", "3B52.1"]))
+    put_plist(apps / "iOS/Support/Info.plist", {"ITSAppUsesNonExemptEncryption": False})
+    put(apps / "Shared/Sources/A.swift", "import Foundation\n")
+    put(apps / "EarshotCore/Sources/EarshotCore/B.swift", "import Foundation\n")
+    return root
+
+
+class TreeTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = make_tree(self._tmp.name)
+        self.apps = self.root / "apps"
+
+    def problems(self):
+        return ac.check_tree(self.root, use_git=False)
+
+    def assertProblem(self, *needles):
+        found = self.problems()
+        self.assertTrue(
+            any(all(n in p for n in needles) for p in found),
+            f"no problem mentioning {needles}: {found}")
+
+    def mac_entitlements(self, mutate):
+        path = self.apps / ac.ENTITLEMENT_FILES["macOS"]
+        with path.open("rb") as f:
+            data = plistlib.load(f)
+        mutate(data)
+        put_plist(path, data)
+
+    def manifest_edit(self, platform, mutate):
+        path = self.apps / ac.MANIFESTS[platform]
+        with path.open("rb") as f:
+            data = plistlib.load(f)
+        mutate(data)
+        put_plist(path, data)
+
+    def append(self, rel, text):
+        p = self.apps / rel
+        p.write_text(p.read_text() + text)
+
+    def test_valid_tree_passes(self):
+        self.assertEqual(self.problems(), [])
+
+    def test_repository_tree_passes(self):
+        self.assertEqual(ac.check_tree(ac.ROOT), [])
+
+    def test_icloud_entitlement_fails(self):
+        self.mac_entitlements(lambda d: d.update({"com.apple.developer.icloud-services": ["CloudKit"]}))
+        self.assertProblem("EarshotMac.entitlements")
+
+    def test_ubiquity_entitlement_fails(self):
+        put_plist(self.apps / ac.ENTITLEMENT_FILES["iOS"],
+                  {"com.apple.developer.ubiquity-kvstore-identifier": "x"})
+        self.assertProblem("EarshotiOS.entitlements", "ubiquity")
+
+    def test_cloudkit_in_project_yml_fails(self):
+        self.append("project.yml", "# CloudKit\n")
+        self.assertProblem("project.yml")
+
+    def test_icloud_in_xcconfig_fails(self):
+        self.append("Earshot.xcconfig", "// iCloud\n")
+        self.assertProblem("Earshot.xcconfig")
+
+    def test_ubiquitous_container_in_info_plist_fails(self):
+        put_plist(self.apps / "iOS/Support/Info.plist", {"NSUbiquitousContainers": {}})
+        self.assertProblem("iOS/Support/Info.plist")
+
+    def test_cloudkit_import_fails(self):
+        put(self.apps / "Shared/Sources/A.swift", "import CloudKit\n")
+        self.assertProblem("A.swift")
+
+    def test_ubiquity_api_in_core_fails(self):
+        put(self.apps / "EarshotCore/Sources/EarshotCore/B.swift",
+            "let s = NSUbiquitousKeyValueStore.default\n")
+        self.assertProblem("B.swift")
+
+    def test_unlisted_entitlement_fails(self):
+        self.mac_entitlements(lambda d: d.update({"com.apple.security.files.downloads.read-write": True}))
+        self.assertProblem("files.downloads.read-write")
+
+    def test_entitlement_false_value_fails(self):
+        self.mac_entitlements(lambda d: d.update({"com.apple.security.network.client": False}))
+        self.assertProblem("network.client", "true")
+
+    def test_ios_entitlement_fails(self):
+        put_plist(self.apps / ac.ENTITLEMENT_FILES["iOS"], {"com.apple.security.network.client": True})
+        self.assertProblem("EarshotiOS.entitlements", "network.client")
+
+    def test_mac_without_sandbox_fails(self):
+        self.mac_entitlements(lambda d: d.pop("com.apple.security.app-sandbox"))
+        self.assertProblem("app-sandbox")
+
+    def test_extra_entitlements_file_fails(self):
+        put_plist(self.apps / "Shared/Extra.entitlements", {})
+        self.assertProblem("Extra.entitlements")
+
+    def test_entitlements_not_wired_fails(self):
+        text = "\n".join(l for l in PROJECT_YML.splitlines() if "EarshotMac.entitlements" not in l)
+        put(self.apps / "project.yml", text + "\n")
+        self.assertProblem("CODE_SIGN_ENTITLEMENTS", "EarshotMac.entitlements")
+
+    def test_sandbox_build_setting_fails(self):
+        self.append("project.yml", "        ENABLE_APP_SANDBOX: YES\n")
+        self.assertProblem("project.yml", "ENABLE_APP_SANDBOX")
+
+    def test_xcodegen_entitlements_key_fails(self):
+        self.append("project.yml", "    entitlements:\n      path: x\n")
+        self.assertProblem("project.yml", "entitlements:")
+
+    def test_missing_manifest_fails(self):
+        (self.apps / ac.MANIFESTS["macOS"]).unlink()
+        self.assertProblem("macOS/App/PrivacyInfo.xcprivacy", "missing")
+
+    def test_tracking_true_fails(self):
+        self.manifest_edit("iOS", lambda d: d.update({"NSPrivacyTracking": True}))
+        self.assertProblem("iOS/App/PrivacyInfo.xcprivacy", "NSPrivacyTracking")
+
+    def test_collected_data_fails(self):
+        self.manifest_edit("macOS", lambda d: d.update({"NSPrivacyCollectedDataTypes": [{"x": 1}]}))
+        self.assertProblem("macOS/App/PrivacyInfo.xcprivacy", "NSPrivacyCollectedDataTypes")
+
+    def test_tracking_domain_fails(self):
+        self.manifest_edit("iOS", lambda d: d.update({"NSPrivacyTrackingDomains": ["a.example.invalid"]}))
+        self.assertProblem("iOS/App/PrivacyInfo.xcprivacy", "NSPrivacyTrackingDomains")
+
+    def test_missing_tracking_key_fails(self):
+        self.manifest_edit("iOS", lambda d: d.pop("NSPrivacyTracking"))
+        self.assertProblem("iOS/App/PrivacyInfo.xcprivacy", "NSPrivacyTracking")
+
+    def test_wrong_timestamp_reasons_fails(self):
+        self.manifest_edit("iOS", lambda d: d["NSPrivacyAccessedAPITypes"][0][
+            "NSPrivacyAccessedAPITypeReasons"].append("3B52.1"))
+        self.assertProblem("iOS/App/PrivacyInfo.xcprivacy", "reasons")
+
+    def test_team_in_project_yml_fails(self):
+        self.append("project.yml", "        DEVELOPMENT_TEAM: ABCDE12345\n")
+        self.assertProblem("project.yml", "team")
+
+    def test_literal_bundle_id_fails(self):
+        put(self.apps / "project.yml", PROJECT_YML.replace(
+            "$(EARSHOT_BUNDLE_ID_PREFIX).earshot.ios", "com.example.earshot.ios"))
+        self.assertProblem("project.yml", "bundle id")
+
+    def test_include_not_last_fails(self):
+        self.append("Earshot.xcconfig", "OTHER = 1\n")
+        self.assertProblem("Earshot.xcconfig", "include")
+
+    def test_example_missing_key_fails(self):
+        put(self.apps / "local.xcconfig.example", "EARSHOT_BUNDLE_ID_PREFIX = com.example\n")
+        self.assertProblem("local.xcconfig.example", "DEVELOPMENT_TEAM")
+
+    @unittest.skipUnless(shutil.which("git"), "git not installed")
+    def test_unignored_generated_project_fails(self):
+        subprocess.run(["git", "init", "-q", str(self.root)], check=True)
+        put(self.root / ".gitignore", "")
+        found = ac.check_tree(self.root, use_git=True)
+        self.assertTrue(any("apps/Earshot.xcodeproj/project.pbxproj" in p for p in found), found)
+
+
+class SignedTests(unittest.TestCase):
+    def source(self):
+        return {k: True for k in MAC_KEYS}
+
+    def test_signed_matches_source(self):
+        self.assertEqual(ac.compare_signed(self.source(), self.source()), [])
+
+    def test_signed_ignores_get_task_allow(self):
+        signed = self.source()
+        signed["com.apple.security.get-task-allow"] = True
+        self.assertEqual(ac.compare_signed(signed, self.source()), [])
+
+    def test_signed_extra_key_fails(self):
+        signed = self.source()
+        signed["com.apple.security.files.downloads.read-write"] = True
+        problems = ac.compare_signed(signed, self.source())
+        self.assertTrue(any("downloads.read-write" in p for p in problems), problems)
+
+    def test_signed_missing_key_fails(self):
+        signed = self.source()
+        del signed["com.apple.security.device.audio-input"]
+        problems = ac.compare_signed(signed, self.source())
+        self.assertTrue(any("audio-input" in p for p in problems), problems)
+
+    def test_signed_without_sandbox_fails(self):
+        source = self.source()
+        del source[ac.SANDBOX]
+        problems = ac.compare_signed(dict(source), source)
+        self.assertTrue(any("sandbox" in p for p in problems), problems)
+
+
+def sim(name, udid, available=True):
+    return {"name": name, "udid": udid, "isAvailable": available, "state": "Shutdown"}
+
+
+RT = "com.apple.CoreSimulator.SimRuntime."
+
+
+class PickTests(unittest.TestCase):
+    def test_pick_latest_ios_runtime(self):
+        data = {"devices": {
+            RT + "iOS-26-2": [sim("iPhone 17", "OLD")],
+            RT + "iOS-26-5": [sim("iPhone 17 Pro", "B"), sim("iPhone 17", "A")],
+        }}
+        self.assertEqual(ac.pick_simulator(data), "A")
+
+    def test_pick_skips_unavailable_and_ipad(self):
+        data = {"devices": {
+            RT + "iOS-26-2": [sim("iPhone 17", "GOOD")],
+            RT + "iOS-26-5": [sim("iPad Pro", "PAD"), sim("iPhone 17", "GONE", False)],
+        }}
+        self.assertEqual(ac.pick_simulator(data), "GOOD")
+
+    def test_pick_ignores_old_and_other_platforms(self):
+        data = {"devices": {
+            RT + "iOS-18-0": [sim("iPhone 16", "X")],
+            RT + "watchOS-26-0": [sim("iPhone-like", "Y")],
+        }}
+        with self.assertRaises(ValueError):
+            ac.pick_simulator(data)
+
+
+class CliTests(unittest.TestCase):
+    def run_cli(self, *args):
+        return subprocess.run([sys.executable, "-I", str(HERE / "apple_config.py"), *args],
+                              capture_output=True, text=True)
+
+    def test_cli_check_manifest_exit_codes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            good = Path(tmp) / "good.xcprivacy"
+            bad = Path(tmp) / "bad.xcprivacy"
+            put_plist(good, manifest(["C617.1"]))
+            tracking = manifest(["C617.1"])
+            tracking["NSPrivacyTracking"] = True
+            put_plist(bad, tracking)
+            self.assertEqual(self.run_cli("--check-manifest", str(good), "--platform", "iOS").returncode, 0)
+            self.assertEqual(self.run_cli("--check-manifest", str(bad), "--platform", "iOS").returncode, 1)
+
+    def test_cli_usage_error_exits_2(self):
+        self.assertEqual(self.run_cli().returncode, 2)
+
+    def test_cli_pick_simulator_reads_stdin(self):
+        data = {"devices": {RT + "iOS-26-5": [sim("iPhone 17", "U1")]}}
+        r = subprocess.run([sys.executable, "-I", str(HERE / "apple_config.py"), "--pick-simulator"],
+                           input=json.dumps(data), capture_output=True, text=True)
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, "U1"))
+
+
+if __name__ == "__main__":
+    unittest.main()

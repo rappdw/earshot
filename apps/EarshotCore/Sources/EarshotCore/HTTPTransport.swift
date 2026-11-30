@@ -8,7 +8,8 @@ public enum HTTPMethod: String, Sendable, Equatable {
 }
 
 /// HTTP header fields, in the order they were set. Lookup by name ignores case.
-public struct HTTPHeaders: Sendable, Equatable, Sequence, ExpressibleByDictionaryLiteral {
+public struct HTTPHeaders: Sendable, Equatable, Sequence, ExpressibleByDictionaryLiteral,
+                           CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
     public private(set) var fields: [(name: String, value: String)]
 
     public init() { fields = [] }
@@ -36,6 +37,24 @@ public struct HTTPHeaders: Sendable, Equatable, Sequence, ExpressibleByDictionar
     }
 
     public var isEmpty: Bool { fields.isEmpty }
+
+    private static func shown(_ name: String, _ value: String) -> String {
+        let lower = name.lowercased()
+        return lower == "authorization" || lower == "proxy-authorization" ? "[redacted]" : value
+    }
+
+    /// `[Name: value, ...]` in field order. Authorization and
+    /// Proxy-Authorization values are shown as `[redacted]`.
+    public var description: String {
+        "[" + fields.map { "\($0.name): \(Self.shown($0.name, $0.value))" }.joined(separator: ", ") + "]"
+    }
+
+    public var debugDescription: String { description }
+
+    public var customMirror: Mirror {
+        Mirror(self, children: fields.map { (label: Optional($0.name), value: Self.shown($0.name, $0.value) as Any) },
+               displayStyle: .struct)
+    }
 
     public func makeIterator() -> IndexingIterator<[(name: String, value: String)]> {
         fields.makeIterator()

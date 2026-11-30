@@ -133,7 +133,12 @@ behaviour until the CLI is retired.
 - A client ignores unknown fields, treats `kind` and `stage` as informational,
   and deletes its job on earmark once the results are stored on the device.
 - The glossary is sent as `initial_prompt`, trimmed to 1000 characters keeping
-  the tail, because Whisper reads the end of the prompt.
+  the tail, because Whisper reads the end of the prompt. Characters are
+  Unicode code points and whitespace is Python's `str.isspace`, because that is
+  how `trim_prompt` in `python/earmark.py` and earmark itself count.
+- A job id from earmark is checked (letters, digits, `-` and `_` only) before
+  it is put into a URL path. The client refuses a base URL that is not
+  `https`, or that carries a user, password, query or fragment.
 - earmark never truncates a summary input. A transcript too long for the
   model fails with a message the app shows as is, with a hint.
 

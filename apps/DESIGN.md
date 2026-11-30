@@ -1,0 +1,234 @@
+# earshot apps: design
+
+The design for earshot's native Mac and iPhone apps. `apps/PLAN.md` is the build
+plan that `/step` runs; this file is what every step is built against.
+
+Section 2 holds the operator's decisions. No agent may change those. A planner
+that needs one changed stops and asks. Everything else here is a contract that a
+planner may revise, listing each revision under Deviations in its step plan.
+
+## 1. Context
+
+earshot today is a command-line tool on the Mac (bash plus stdlib Python). It
+records a meeting, sends the audio to earmark on the operator's DGX Spark for
+transcription and summaries, and files the results under `~/Notes/meetings`.
+earmark runs every model; earshot is a thin front end.
+
+The apps replace the command-line tool:
+
+- **iPhone app.** Records a room on the phone's mic, uploads to earmark, shows
+  the transcript and the summary, and shares them to a Mac.
+- **Mac app.** A menu-bar recorder plus a library window. Records a call (the
+  mic and all system audio, as two channels) or a room, sends to earmark, and
+  browses, searches and summarizes meetings. It fully replaces the CLI.
+
+Both are for the operator and a few family members, who share the operator's
+earmark.
+
+## 2. The operator's decisions (2026-11-29)
+
+1. **Nothing leaves user-owned hardware.** Audio, transcripts and notes go only
+   to the configured earmark and stay on the device otherwise. No iCloud
+   (Drive, CloudKit, Keychain sync, backup), no analytics, no crash reporting,
+   no third-party service. Apple receives the app binary through TestFlight
+   and nothing else.
+2. **Audience.** The operator plus a few family members, personal use. They
+   share the operator's earmark and reach it over the operator's WireGuard.
+3. **Per-person tokens.** Each person has their own earmark token, issued and
+   revocable by the operator. A job can be read or deleted only with the token
+   that created it. This is an earmark change (gate G2).
+4. **One private URL.** Both apps reach earmark at one HTTPS URL over WireGuard
+   or the LAN. No SSH tunnel. On the iPhone, WireGuard's on-demand VPN brings
+   the tunnel up; the app has no VPN code.
+5. **Token handling.** A first-run setup screen asks for the URL and the token
+   and checks them against earmark. The token is stored in the Keychain,
+   device-only, and read from there when needed.
+6. **Distribution.** TestFlight for both apps, so the Mac app is sandboxed.
+   Paid Apple developer program.
+7. **Minimum OS.** iOS 26 and macOS 26.
+8. **Mac app shape.** A menu-bar recorder with a visible recording indicator,
+   plus a library window.
+9. **Mac capture.** All system audio, natively (no BlackHole), plus the mic.
+10. **Mac storage.** A meetings folder chosen during setup, defaulting to
+    `~/Notes/meetings`, in today's per-meeting layout.
+11. **Carried over from the CLI.** Recording (call and in-person), glossary,
+    language, transcription, summaries, browse, search, contexts (business and
+    personal), the pending backlog. **Dropped:** auto-stop on silence, the
+    planned-duration limit, audio cleanup (`earshot clean`), diarization.
+12. **Two-channel merge on earmark.** Call recordings go to `POST /v1/calls`
+    (earmark contract 1.2, gate G1), which merges the channels and removes
+    speaker bleed. The apps do not merge.
+13. **iPhone upload.** Automatic when a recording stops, on any network.
+14. **iPhone audio retention.** Audio is deleted from the phone after a set
+    number of days (default 14, changeable). Transcripts and notes stay.
+15. **Summaries.** Only when the user taps Summarize.
+16. **Sharing from the iPhone.** The share action offers a meeting bundle that
+    the Mac app imports, or plain Markdown. AirDrop is the intended path.
+17. **Repo and build.** The apps live in `apps/` in this repo. Verified steps
+    land on the `apps` branch through pull requests with CI required, and
+    `apps` merges to `main` at milestones, by the operator.
+18. **Full replacement.** The CLI is retired once the Mac app passes its
+    milestone check (gate G5).
+
+## 3. Architecture
+
+Three layers. Logic lives as low as it can.
+
+```
+apps/
+  EarshotCore/     Swift package, Foundation only. Builds and tests on Linux
+                   (Swift 6.0) and on Apple platforms. All logic lives here.
+  Shared/          Apple-only code both apps use: URLSession transport,
+                   Keychain, setup and settings views.
+  iOS/             The iPhone app: recording, screens, share sheet.
+  macOS/           The Mac app: capture, menu bar, library window.
+  project.yml      XcodeGen project description. The .xcodeproj is generated,
+                   never committed.
+  contract/        earmark's API contract, vendored for reference.
+```
+
+- **EarshotCore** owns: the earmark client, the job runner, the meeting folder
+  format, library queries (list, pending, search), the meeting bundle,
+  settings and retention rules. It reaches the network only through an
+  `HTTPTransport` protocol and time only through an injected clock, so every
+  test runs without a socket or a sleep.
+- **The thin-shell rule.** App-layer code (Shared, iOS, macOS) holds views,
+  platform APIs and wiring. A branch or a loop that decides behaviour belongs
+  in EarshotCore, where a test can reach it. The reason is practical: the
+  sandbox that plans, builds and verifies each step can compile and test only
+  EarshotCore.
+- **No third-party dependencies** in any layer. Apple frameworks and
+  Foundation only.
+
+## 4. Contracts
+
+### 4.1 earmark
+
+`apps/contract/api-v1.md` is earmark's contract (version 1.1). The Python client
+in `python/earmark.py` and `python/summarize.py` is the working reference for
+behaviour until the CLI is retired.
+
+- Transcription: `POST /v1/transcriptions` (multipart: `file`,
+  `initial_prompt`, `language`), `GET /v1/jobs/{id}`,
+  `GET /v1/jobs/{id}/transcript`, `DELETE /v1/jobs/{id}`.
+- Summary: `POST /v1/summaries` (JSON: `transcript`, `instructions`),
+  `GET /v1/jobs/{id}/summary`.
+- Calls (contract 1.2, gate G1): `POST /v1/calls` (multipart: `near`, `far`,
+  `initial_prompt`, `language`, `harmonize`). The transcript adds a `channel`
+  per segment, a `channels` block and a `harmonize` block.
+  `tests/fixtures/harmonize.json` is the fixture both projects share for the
+  bleed-removal rule; it is pinned by hash in earmark's tests and changes only
+  in agreement with earmark.
+- A client ignores unknown fields, treats `kind` and `stage` as informational,
+  and deletes its job on earmark once the results are stored on the device.
+- The glossary is sent as `initial_prompt`, trimmed to 1000 characters keeping
+  the tail, because Whisper reads the end of the prompt.
+- earmark never truncates a summary input. A transcript too long for the
+  model fails with a message the app shows as is, with a hint.
+
+### 4.2 Meeting folder
+
+One folder per meeting, named `YYYY-MM-DD_HHMMSS[_slug]`, under a context root
+(`business/` or `personal/`) on the Mac, or in the app container on the iPhone.
+Same files as the CLI writes today, so the existing archive and the thinkkit
+skills keep working:
+
+| File | Content |
+|---|---|
+| `meeting.json` | Title, mode (`call` or `in-person`), start time, duration, device names, files. The CLI's fields are kept; new fields are additive. |
+| `near_me.flac` | The recorder's mic (calls only). |
+| `far_remote.flac` | The call audio, or the room in an in-person recording. |
+| `transcript.json` | `schema: 1`, as `python/transcribe.py` writes it. |
+| `transcript.md` | One `**[HH:MM:SS] SPEAKER:** text` paragraph per segment. |
+| `notes.md` | The summary, with the generated-by footer. |
+| `.earmark.json`, `.earmark-summary.json` | Job state, so an interrupted run resumes. |
+| `.earshot-ignore` | Marks a recording the user chose to leave untranscribed. |
+
+Speaker labels: the near channel is the user's name from settings, or `YOU`;
+the far channel of a call is `REMOTE`; an in-person recording is `ROOM`. Every
+iPhone recording is in-person.
+
+The apps read `.wav` as well as `.flac`, because the existing archive has both.
+
+### 4.3 Audio
+
+Recordings are stored and uploaded as 16 kHz mono FLAC, one file per channel:
+lossless at the rate Whisper uses, about 115 MB per hour per channel.
+
+### 4.4 Meeting bundle
+
+A single file with the extension `.earshotmeeting`: a standard ZIP archive with
+stored (uncompressed) entries, holding one meeting folder's files. Audio is
+optional. EarshotCore writes and reads it in pure Swift. An import validates
+the archive (no path that leaves the meeting folder, known file names only,
+size limits) before writing anything.
+
+### 4.5 Settings
+
+- **In the Keychain:** the token. Device-only, not synchronizable, readable
+  after first unlock so a background upload can finish on a locked phone.
+- **In app preferences:** the earmark URL, the user's name, the glossary, the
+  language, the default context, audio retention days, and on the Mac a
+  security-scoped bookmark for the meetings folder.
+- The URL must be `https`. The setup check calls earmark before saving.
+
+## 5. Privacy and security rules
+
+Every step is held to these. The verifier checks them.
+
+1. No network destination other than the configured earmark URL. No analytics,
+   crash reporting, telemetry or remote configuration.
+2. No iCloud: no ubiquity or CloudKit entitlement or API, no synchronizable
+   Keychain item. On the iPhone, every meeting file is excluded from backup and
+   protected until first unlock or stronger.
+3. The token exists only in the Keychain and in memory. Never in a file,
+   preferences, a log line, an error message or a test fixture that looks real.
+4. No transcript text, summary text or audio content in a log line.
+5. Text from earmark (transcripts, summaries, error details) is untrusted. It
+   is shown as text and never interpreted as a link target, HTML or a command.
+6. No live identifiers in the repo: no real hostname, address, token or
+   person's name. Use `earmark.example.invalid`, `192.0.2.x` and `Alex`.
+7. No third-party dependency.
+
+## 6. How steps are verified
+
+| What | Where it is proven |
+|---|---|
+| EarshotCore | `make check` in the sandbox (the verifier runs it) and CI on Linux. |
+| That both apps compile, and their simulator tests | CI on a macOS runner (`make check-apple`). Not runnable in the sandbox. |
+| Recording, system-audio capture, Keychain on a device, background upload, AirDrop, TestFlight | A real device, by the operator, from `apps/LIVE-CHECKLIST.md` at the milestone gates. |
+
+A step whose behaviour needs a device still merges on the verifier's PASS and
+green CI. The verifier lists what it could not check as UNVERIFIED, and the
+orchestrator adds those items to `apps/LIVE-CHECKLIST.md`.
+
+`.github/workflows/` is read-only in the sandbox. The workflows only call
+`make` targets, so steps change the Makefile and never a workflow file.
+`apps/ci/ci.yml` is the source for `.github/workflows/ci.yml`; the operator
+copies it into place from the Mac when it changes.
+
+## 7. Risks and tensions
+
+- **Sandboxed system-audio capture** is the main technical risk. Step 18 is a
+  spike the operator runs on a real Mac (gate G3) before the recorder is built
+  on it.
+- **Family meetings sit on the operator's Spark** while a job runs, and the
+  operator could read them. Accepted for family use. The apps delete each job
+  from earmark once its results are on the device.
+- **No auto-stop.** A forgotten recording runs until stopped. The menu-bar
+  indicator and the iPhone's recording indicator are the safeguards.
+- **Two toolchains.** EarshotCore must compile with Swift 6.0 on Linux and
+  with Xcode 26's compiler. The package's tools version stays at 6.0.
+- **CI is the first compiler the app layer meets.** A red macOS job caused by
+  a step's own diff goes back to the implementer as a failed round.
+
+## 8. Decisions made by the agent, open to revision
+
+These are not the operator's. A planner may change one with a reason.
+
+- XcodeGen generates the Xcode project from `apps/project.yml`.
+- The bundle is a stored ZIP, not a custom container.
+- Tests use Swift Testing; XCTest only where a simulator test needs it.
+- HTTPS only. A private CA is installed on the device per `APPLE-SETUP.md`;
+  the apps do no certificate pinning.
+- 16 kHz mono FLAC is also the archive format, not only the upload format.

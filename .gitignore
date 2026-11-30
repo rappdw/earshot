@@ -26,3 +26,15 @@ earshot.local.conf
 
 # Personal kickoff notes (contain homelab/network details); un-ignore if you want it tracked
 local-notetaker-kickoff-prompt.md
+
+# Sandbox setup for this checkout (sandy project layer); not part of earshot
+.sandy/
+
+# Generated Xcode project and build output
+apps/*.xcodeproj/
+apps/**/.build/
+apps/**/DerivedData/
+apps/local.xcconfig
+
+# Local Claude Code settings
+.claude/settings.local.json

@@ -1,0 +1,650 @@
+# earshot apps: build plan
+
+The plan `/step` runs. The design is `apps/DESIGN.md`; read it first. Each step
+below is a brief: what must be true when the step is done. How to build it is
+the planner's job, written to `apps/steps/NN-<slug>.md`.
+
+## Status
+
+| Step | Title | Depends on | Status |
+|---|---|---|---|
+| 01 | Core package and transport seam | G0 | todo |
+| 02 | earmark client: transcriptions | 01 | todo |
+| 03 | earmark client: summaries | 02 | todo |
+| 04 | Job runner | 02, 03 | todo |
+| 05 | Meeting folder format | 01 | todo |
+| 06 | Library queries: list, pending, search | 05 | todo |
+| 07 | Meeting bundle | 05 | todo |
+| 08 | earmark client: two-channel calls | 04, 05, G1 | todo |
+| 09 | Settings, connection check, retention | 02 | todo |
+| 10 | Xcode project skeleton | 01 | todo |
+| 11 | Apple platform layer: transport, Keychain, file protection | 02, 10 | todo |
+| 12 | Setup and settings screens | 09, 11 | todo |
+| 13 | iPhone recording | 05, 12 | todo |
+| 14 | iPhone upload and transcript | 04, 13 | todo |
+| 15 | iPhone library, reading and summaries | 03, 06, 14 | todo |
+| 16 | iPhone sharing and audio retention | 07, 09, 15 | todo |
+| 17 | iPhone milestone: release runbook and device checklist | 16 | todo |
+| 18 | Mac capture spike | 10 | todo |
+| 19 | Mac recorder | 05, 12, 18, G3 | todo |
+| 20 | Mac transcription pipeline | 04, 08, 19 | todo |
+| 21 | Mac library window | 03, 06, 20 | todo |
+| 22 | Mac pending backlog and bundle import | 07, 21 | todo |
+| 23 | Mac milestone: release runbook and device checklist | 22 | todo |
+| 24 | Family onboarding | 17, 23, G2 | todo |
+| 25 | Retire the command-line tool | 23, G5 | todo |
+
+Status is `todo` or `done`. A step is ready when it is `todo` and everything it
+depends on is `done`. A step inserted later takes a letter suffix (`07a`) so
+existing numbers never move.
+
+## Gates
+
+A gate is something outside the loop: another project's work, or a check only
+the operator can make. Only the operator or the main session flips a gate, and
+never as part of a step.
+
+| Gate | What | Who | Status |
+|---|---|---|---|
+| G0 | Loop setup: `.github/workflows/ci.yml` matches `apps/ci/ci.yml` on `main`, the `apps` branch exists on `origin`, CI is green on it | operator, from the Mac | waiting |
+| G1 | earmark ships `POST /v1/calls` (contract 1.2); `apps/contract/api-v1.md` is replaced with the 1.2 text | earmark, then main session | waiting |
+| G2 | earmark ships per-person tokens | earmark | waiting |
+| G3 | The step 18 spike records system audio and the mic from the sandboxed Mac app on a real Mac | operator | waiting |
+| G4 | The iPhone section of `apps/LIVE-CHECKLIST.md` passes on a TestFlight build | operator | waiting |
+| G5 | The Mac section of `apps/LIVE-CHECKLIST.md` passes on a TestFlight build | operator | waiting |
+
+Status is `waiting` or `done`.
+
+## Loop settings
+
+| Setting | Value |
+|---|---|
+| Integration branch | `apps` |
+| Protected branch | `main` (the loop never pushes to it or merges into it) |
+| Gate command | `make check` |
+| CI | required |
+| Failed verify rounds before stopping | 4 |
+
+`CI: required` means a step's pull request is merged only after every workflow
+run for its head commit has passed.
+
+## Host actions
+
+Some things cannot be done from the sandbox. When a step needs one, the loop
+pauses with the pull request open and gives the operator the exact commands.
+
+- **Workflow files.** `.github/workflows/` is read-only in the sandbox.
+  `apps/ci/ci.yml` is the source; when a step changes it, the operator runs,
+  on the Mac, in the repo:
+  `cp apps/ci/ci.yml .github/workflows/ci.yml && git add .github/workflows/ci.yml && git commit -m "ci: sync from apps/ci/ci.yml" && git push`
+- **Anything needing Xcode, a device, signing or TestFlight.** These are
+  written into `apps/LIVE-CHECKLIST.md` and checked at gates G3, G4 and G5.
+
+## Conventions for every step
+
+- **The gate is `make check`** and it must pass with nothing loosened: no
+  skipped, deleted or weakened test, and no existing test edited unless the
+  brief names it.
+- **Every acceptance criterion has a test that would fail if the behaviour
+  were removed.** A test that only exercises a fake proves nothing.
+- **EarshotCore is Foundation only.** It imports Foundation (and
+  FoundationNetworking under `#if canImport`), nothing else. It builds with
+  Swift 6.0 on Linux in Swift 6 language mode. Its tools version stays 6.0.
+- **No third-party dependencies** anywhere.
+- **Tests use no sockets and no sleeps.** The network is reached through
+  `HTTPTransport` and time through an injected clock; tests pass fakes. Shared
+  fakes live in one place in the test target.
+- **The thin-shell rule.** Code under `apps/Shared`, `apps/iOS` and
+  `apps/macOS` holds views, platform APIs and wiring. Behaviour that can be
+  decided without a platform API lives in EarshotCore with a test.
+- **The privacy and security rules** of `apps/DESIGN.md` section 5 hold in
+  every step.
+- **App-layer steps** cannot be compiled in the sandbox. CI's macOS job is
+  their compiler. Each one names, in its plan's Verification section, what the
+  operator must check on a device, and the verifier lists those as UNVERIFIED.
+- **The command-line tool keeps working** until step 25. Files under `bin/`,
+  `python/`, `tests/`, `etc/` and `install.sh` are not touched unless the
+  brief names them.
+- **Stay inside the step.** Leave later steps' work alone even when it would
+  be easy to do now.
+- **Prose** in docs and user-facing strings is direct and plain, with no
+  em-dashes.
+
+---
+
+## Step 01: Core package and transport seam
+
+**Goal.** The shared Swift package exists, builds and tests in the sandbox and
+in CI, and has the two seams every later step uses.
+
+**Build.** `apps/EarshotCore/` (Package.swift, Sources, Tests).
+
+**Acceptance.**
+- `apps/EarshotCore` is a Swift package, tools version 6.0, one library product
+  `EarshotCore`, one test target, no dependencies, Swift 6 language mode.
+- `make check` runs its tests and they pass; with a deliberately failing test
+  `make check` fails.
+- `HTTPTransport`: a protocol for sending one request (method, URL, headers,
+  body as bytes or as a file to stream) and getting back status, headers and
+  body. `Clock`: a protocol for now and for waiting. Both have documented fakes
+  in the test target that record calls and return scripted answers.
+- A typed error for earmark failures carrying the HTTP status (or none when
+  there was no response) and earmark's `detail` text.
+- No Apple-only import in the package. A test or script in the gate fails if a
+  source file under `Sources/EarshotCore` imports anything but Foundation or
+  FoundationNetworking.
+
+## Step 02: earmark client: transcriptions
+
+**Goal.** EarshotCore can submit one audio file for transcription, check the
+job, fetch the transcript and delete the job, per `apps/contract/api-v1.md`
+sections 1, 2, 5, 6, 9 and 10.
+
+**Research.** `python/earmark.py` is the working reference.
+
+**Build.** EarshotCore sources and tests.
+
+**Acceptance.**
+- Submit builds a `multipart/form-data` request with exactly the fields `file`,
+  `initial_prompt` (when given) and `language` (when given), with a correct
+  Content-Length, and can write the body to a file so a platform uploader can
+  stream it. A test parses the produced body.
+- The bearer token is sent on every request and appears in no error text.
+- The glossary is trimmed to 1000 characters after stripping, keeping the tail
+  at a word boundary, matching `trim_prompt` in `python/earmark.py` on the same
+  inputs.
+- Job view, transcript and delete decode the contract's section 12 examples,
+  used as fixtures, and ignore unknown fields. An unknown `kind` or `stage`
+  value decodes without error.
+- Errors map to distinct cases a caller can switch on: 401, 404, 409, 410,
+  413, 415, 422, 503 (with Retry-After) and no response. `detail` is kept.
+- DELETE treats a repeated 200 as success.
+
+## Step 03: earmark client: summaries
+
+**Goal.** EarshotCore can request a summary and fetch it, per contract
+sections 3, 7 and 8.
+
+**Research.** `python/summarize.py` (`summarize_earmark`, `SYSTEM_PROMPT`,
+`_FAIL_HINTS`).
+
+**Build.** EarshotCore sources and tests.
+
+**Acceptance.**
+- Submit sends JSON with exactly `transcript` and `instructions`, unaltered.
+- The default instructions are the same text as `SYSTEM_PROMPT` in
+  `python/summarize.py`. A test in the Python suite or the Swift suite fails if
+  the two drift apart.
+- Instructions over 20000 characters are refused before any request.
+- The summary result exposes `model`, `text` and `warnings`. `text` is carried
+  verbatim.
+- A failed summary job's `error` maps to a typed reason for each section 8
+  prefix (does not fit the context, cut off, not configured), each with a
+  one-line hint for the user, and to a generic reason otherwise.
+- 503 on submit maps to "summaries are not set up on earmark".
+
+## Step 04: Job runner
+
+**Goal.** One resumable state machine drives a job from submit to stored
+result, for transcriptions and summaries, and survives the app being killed at
+any point.
+
+**Research.** `run`, `submit_jobs`, `wait_jobs` and the state file handling in
+`python/transcribe.py`; `summarize_earmark` in `python/summarize.py`.
+
+**Build.** EarshotCore sources and tests.
+
+**Acceptance.**
+- State is a Codable value the caller persists (the `.earmark.json` and
+  `.earmark-summary.json` files of the meeting folder). Reloading a saved
+  state at any phase continues without uploading again.
+- A request key covers the inputs (audio identity, glossary, language, or
+  transcript and instructions). Changed inputs submit a new job.
+- Polling uses the injected clock. No response, 502, 503 and 504 are retried
+  up to a limit; 404 and 410 on the job or its result resubmit, at most three
+  times, then fail.
+- A `failed` or `skipped` job ends with its error and clears its saved id.
+- The remote job is deleted only after the caller confirms the result is
+  stored. A failed delete is reported and does not fail the run.
+- The runner reports progress (phase, status, elapsed) through a callback, and
+  can be cancelled between polls leaving a resumable state.
+- Tests cover every branch above with the fake transport and clock.
+
+## Step 05: Meeting folder format
+
+**Goal.** EarshotCore reads and writes a meeting folder exactly as the CLI
+does, so both can work on the same archive.
+
+**Research.** `cmd_record` in `bin/earshot` (the `meeting.json` it writes);
+`write_outputs`, `resolve_inputs`, `find_audio` and `fmt_ts` in
+`python/transcribe.py`; the notes footer in `python/summarize.py`.
+
+**Build.** EarshotCore sources and tests; fixtures under `tests/fixtures/`;
+`tests/test_python.py` may gain tests that pin the same fixtures.
+
+**Acceptance.**
+- Folder names follow `YYYY-MM-DD_HHMMSS[_slug]`, with the CLI's slug rule.
+- `meeting.json` written by the CLI decodes, and one written by EarshotCore
+  has every field the CLI writes. Unknown fields survive a read and rewrite.
+- `transcript.json` (`schema: 1`) and `transcript.md` produced from a fixed
+  set of segments are byte-identical to what `write_outputs` produces from the
+  same input. The expected files are fixtures, and a Python test produces them
+  from `write_outputs`, so neither side can drift alone.
+- Speaker labels follow DESIGN 4.2: the user's name or `YOU`, `REMOTE`, `ROOM`.
+- `notes.md` is the summary text plus the CLI's footer line format.
+- Audio is found as `.flac` or `.wav`, FLAC first.
+- Every write is atomic (write to a temporary file, then rename).
+- Contexts: a meetings root holds `business/` and `personal/`; a meeting's
+  context is inferred from its path as `infer_context_from_dir` does.
+
+## Step 06: Library queries: list, pending, search
+
+**Goal.** EarshotCore answers the questions the library screens ask.
+
+**Research.** `python/meetings.py` (`list`, `pending`, `grep`), and
+`.earshot-ignore`.
+
+**Build.** EarshotCore sources and tests.
+
+**Acceptance.**
+- List: every meeting under the roots, newest first, with title, date, mode,
+  duration, context, whether it has a transcript and notes, and audio size.
+- Pending: meetings with audio and no transcript, excluding those marked with
+  `.earshot-ignore` unless asked. Marking and unmarking are provided.
+- Search: a case-insensitive query over transcripts and notes, returning the
+  meeting, the matching line, its timestamp and neighbouring lines.
+- A folder that is not a meeting, or has unreadable JSON, is skipped and
+  reported, never fatal.
+- A scan of 2000 synthetic meetings completes within a bound the plan sets.
+
+## Step 07: Meeting bundle
+
+**Goal.** One meeting travels as a single `.earshotmeeting` file and is
+imported safely, per DESIGN 4.4.
+
+**Build.** EarshotCore sources and tests.
+
+**Acceptance.**
+- Export writes a standard ZIP with stored entries holding the meeting's
+  files, with audio included or left out. `unzip -t` accepts it (a test runs
+  it when `unzip` is present), and the reader round-trips it.
+- State files (`.earmark*.json`) and `.earshot-ignore` are never exported.
+- Import refuses, before writing anything: an entry whose path leaves the
+  meeting folder or is absolute, an unknown file name, a duplicate entry, a
+  compressed or encrypted entry, a CRC mismatch, an entry or total size over
+  limits the plan sets, and a missing or undecodable `meeting.json`.
+- Import into a root that already has that meeting neither overwrites nor
+  fails silently: it reports the collision and can import under a new name.
+- The archive is written and read as a stream; a 500 MB audio entry does not
+  need 500 MB of memory.
+
+## Step 08: earmark client: two-channel calls
+
+**Goal.** EarshotCore sends a call's two channels to `POST /v1/calls` and
+stores the merged transcript. Needs gate G1.
+
+**Research.** Contract 1.2 in `apps/contract/api-v1.md`;
+`tests/fixtures/harmonize.json` (earmark runs the rule; the client does not).
+
+**Build.** EarshotCore sources and tests.
+
+**Acceptance.**
+- Submit sends `near`, `far`, and the optional `initial_prompt`, `language`
+  and `harmonize`, as the contract states.
+- The transcript's per-segment `channel`, its `channels` block and its
+  `harmonize` block decode from the contract's examples.
+- Stored `transcript.json` maps near to the user's label and far to `REMOTE`,
+  and its `channels` block records transcribed, skipped (with earmark's
+  reason) and `harmonized_drops`, in the shape `python/transcribe.py` writes.
+- A skipped channel produces a warning the UI can show ("the call channel was
+  silent").
+- The job runner drives a call job with the same resume, retry and delete
+  behaviour as step 04.
+
+## Step 09: Settings, connection check, retention
+
+**Goal.** The rules behind the setup screen and the retention sweep exist and
+are tested.
+
+**Build.** EarshotCore sources and tests.
+
+**Acceptance.**
+- Server URL validation: `https` only, a host, no credentials in the URL, no
+  query or fragment; a trailing slash is normalized.
+- Connection check: `/healthz` answers, then an authenticated request shows
+  the token is accepted. Each failure has its own result: cannot reach, not
+  earmark, TLS failure, token rejected. The plan names the authenticated probe
+  and why it creates nothing on earmark.
+- A settings value (name, glossary, language, default context, retention
+  days defaulting to 14) is Codable, with validation of the language against
+  the contract's section 11 codes.
+- Retention: given meetings and today's date, a pure function returns the
+  audio files to delete: older than N days and transcribed. Untranscribed
+  audio is never returned. Zero days means never delete.
+
+## Step 10: Xcode project skeleton
+
+**Goal.** Both apps exist as empty, sandboxed SwiftUI apps that link
+EarshotCore, and CI builds and tests them.
+
+**Build.** `apps/project.yml`, `apps/iOS/`, `apps/macOS/`, `apps/Shared/`,
+`apps/ci/check-apple.sh`, `.gitignore`, `apps/README.md`.
+
+**Acceptance.**
+- `apps/project.yml` (XcodeGen) defines an iOS 26 app, a macOS 26 app, and a
+  test target for each. The generated project is ignored by git.
+- `apps/ci/check-apple.sh` installs XcodeGen if missing, generates the
+  project, builds both apps without signing, and runs both test targets (the
+  iOS one in a simulator). CI's `apple` job is green on the pull request.
+- The bundle identifier prefix and the development team come from an
+  untracked local config file, with placeholders in a tracked example.
+- Both apps are sandboxed. Entitlements hold only what later steps need and
+  never an iCloud, CloudKit or ubiquity key; a script in `make check` fails if
+  one appears in any entitlements file or in `project.yml`.
+- Each app has a privacy manifest declaring no tracking and no collected data.
+- `apps/README.md` says how to generate, build and run each app on the Mac.
+
+## Step 11: Apple platform layer: transport, Keychain, file protection
+
+**Goal.** The platform pieces both apps share exist behind EarshotCore's seams.
+
+**Build.** `apps/Shared/` and its tests.
+
+**Acceptance.**
+- A URLSession-backed `HTTPTransport` that streams file bodies, with caching
+  and cookies off.
+- A background upload wrapper on iOS that hands a prepared body file to a
+  background URLSession and reports completion to the job runner after a
+  relaunch.
+- A Keychain token store: save, read, replace, delete. The item is
+  device-only (`ThisDeviceOnly`), not synchronizable, readable after first
+  unlock. A simulator test round-trips a token and asserts the attributes.
+- Helpers that mark a file or folder excluded from backup and set its data
+  protection class, with a simulator test that reads the attributes back.
+- No token and no meeting text in any log call. Logging goes through one
+  wrapper that a test can inspect.
+
+## Step 12: Setup and settings screens
+
+**Goal.** A first run asks for the earmark URL and token, proves them, and
+stores them; settings can change them later. Both apps.
+
+**Build.** `apps/Shared/` views and view models, tests.
+
+**Acceptance.**
+- First launch with no stored server shows setup. Save is possible only after
+  the step 09 connection check passes, and each failure shows its own plain
+  message.
+- The token field is a secure field. After saving, the token is only in the
+  Keychain; the settings screen shows that a token is stored, never its value,
+  and offers Replace.
+- Settings edits name, glossary, language, default context and retention
+  days. On the Mac, setup also asks for the meetings folder with an open
+  panel starting at `~/Notes/meetings`, and stores a security-scoped bookmark.
+- A 401 from any later request routes the user back to the token screen.
+- The view models are tested in the simulator with fake transport and a fake
+  token store; decisions they make live in EarshotCore.
+
+## Step 13: iPhone recording
+
+**Goal.** The iPhone records a room to a meeting folder, reliably, for hours,
+with the screen locked.
+
+**Build.** `apps/iOS/`, tests, `apps/LIVE-CHECKLIST.md` items.
+
+**Acceptance.**
+- Record, pause and stop, with a title field, elapsed time and an input level.
+- Audio is written as 16 kHz mono FLAC to `far_remote.flac` in a new meeting
+  folder in the app container, with `meeting.json` (mode `in-person`).
+- Recording continues with the app in the background and the phone locked
+  (audio background mode). An interruption such as a phone call pauses, and
+  recording resumes into the same meeting when it ends.
+- A recording survives the app being killed: what was captured up to that
+  point is a valid file and the meeting appears in the list.
+- The meeting folder is excluded from backup and protected until first
+  unlock.
+- The microphone permission prompt has a plain usage string; denial shows how
+  to enable it.
+- Checklist items cover: a 2-hour locked-screen recording, an interrupting
+  call, low storage.
+
+## Step 14: iPhone upload and transcript
+
+**Goal.** When a recording stops, it uploads on its own and the transcript
+appears.
+
+**Build.** `apps/iOS/`, tests, checklist items.
+
+**Acceptance.**
+- Stopping a recording starts the upload through the background session, on
+  any network, with no further tap.
+- The job runner's state is saved in the meeting folder. Killing the app
+  during upload or polling and reopening it continues the same job.
+- The meeting row shows a plain status: uploading with progress, waiting,
+  transcribing, done, or failed with the reason and a Retry button.
+- When earmark is unreachable, the recording waits and retries when the app
+  is next active; nothing is lost.
+- On success `transcript.json` and `transcript.md` are written with the
+  `ROOM` label, the job is deleted on earmark, and a local notification says
+  the transcript is ready if the user allowed notifications.
+- The transcript screen shows timestamps and text, selectable, as plain text.
+
+## Step 15: iPhone library, reading and summaries
+
+**Goal.** The iPhone lists and searches meetings and makes a summary on
+request.
+
+**Build.** `apps/iOS/`, tests.
+
+**Acceptance.**
+- A list of meetings, newest first, with title, date, duration and status;
+  search across transcripts and notes using EarshotCore's search.
+- Summarize on a transcribed meeting starts a summary job; the row shows its
+  status; the result is written to `notes.md` and shown.
+- A summary failure shows earmark's reason with the step 03 hint.
+- Summary text is rendered as text. Links in it are not tappable.
+- A meeting can be renamed and deleted (with confirmation). Deleting removes
+  its folder and deletes any job still on earmark.
+
+## Step 16: iPhone sharing and audio retention
+
+**Goal.** A meeting leaves the phone only by the user's hand, and old audio
+is cleaned up.
+
+**Build.** `apps/iOS/`, tests, checklist items.
+
+**Acceptance.**
+- Share offers two choices: "Send to earshot on a Mac" (a `.earshotmeeting`
+  bundle, with a switch for including audio) and "Share as text"
+  (`transcript.md` and `notes.md`).
+- The share sheet excludes the activity types that send data to a service
+  (mail, messages, social posting and the like) as far as the system allows;
+  the plan lists exactly which. AirDrop and Save to Files remain.
+- The exported file is written to a temporary location that is itself
+  excluded from backup, and removed after the share completes or is cancelled.
+- On launch and daily while active, the retention rule of step 09 deletes
+  expired audio. The meeting then shows "audio removed"; transcript and notes
+  are unaffected.
+- Checklist items cover AirDrop of a bundle to a Mac and Save to Files.
+
+## Step 17: iPhone milestone: release runbook and device checklist
+
+**Goal.** The operator can put the iPhone app on their phone through
+TestFlight and run every device check.
+
+**Build.** `apps/RELEASE.md`, `apps/LIVE-CHECKLIST.md`, `apps/APPLE-SETUP.md`,
+`README.md`.
+
+**Acceptance.**
+- `apps/RELEASE.md` gives the exact steps to archive the iPhone app, upload
+  it, and install it as an internal tester, including version and build
+  number rules and what Apple receives.
+- The iPhone section of `apps/LIVE-CHECKLIST.md` holds every UNVERIFIED item
+  from steps 11 to 16, each as an action and an expected result, in an order
+  the operator can run in one sitting. Items no longer true are removed.
+- The checklist includes: no traffic to any host but earmark (how to check),
+  and the meeting files absent from an iCloud backup.
+- `README.md` describes the iPhone app and links the runbooks.
+- The step ends by telling the operator that gate G4 is theirs.
+
+## Step 18: Mac capture spike
+
+**Goal.** Learn, on a real Mac, whether the sandboxed app can record all
+system audio and the mic. Gate G3 records the answer.
+
+**Research.** Core Audio process taps (`AudioHardwareCreateProcessTap`,
+aggregate devices) and ScreenCaptureKit audio, their entitlements and usage
+strings, and what the App Sandbox allows. Fetch Apple's documentation; do not
+plan from memory.
+
+**Build.** `apps/macOS/` (a capture component and a debug screen),
+entitlements, `apps/LIVE-CHECKLIST.md`.
+
+**Acceptance.**
+- A capture component with one interface: start (call or in-person), stop,
+  and two output files. The debug screen starts and stops it and shows levels
+  for both channels.
+- Call mode records the mic to `near_me.flac` and all system audio, excluding
+  the app's own output, to `far_remote.flac`, both 16 kHz mono, sample-aligned
+  to within the tolerance the plan sets.
+- The plan states which API it chose and why, and the fallback if the
+  operator's check fails.
+- The app builds sandboxed in CI with the entitlements and usage strings the
+  chosen API needs.
+- The checklist has a G3 section: build and run, play a video, speak, stop,
+  and what the two files must contain; plus what to report back if it fails.
+
+## Step 19: Mac recorder
+
+**Goal.** The menu-bar recorder: start and stop a call or in-person
+recording into the meetings folder. Needs gate G3.
+
+**Build.** `apps/macOS/`, tests, checklist items.
+
+**Acceptance.**
+- A menu-bar item shows idle or recording with elapsed time. Its menu starts
+  a call recording or an in-person recording, with a title field and a
+  context choice defaulting from settings, and stops it.
+- While recording, the menu-bar item is visibly different, and stays so.
+- Stop writes the meeting folder under the chosen context root through the
+  security-scoped bookmark: `near_me.flac` and `far_remote.flac` for a call,
+  `far_remote.flac` alone for in-person, and `meeting.json` with the CLI's
+  fields (stop reason `manual`).
+- Quitting or a crash during recording leaves valid audio files and a
+  meeting the pending backlog finds.
+- The microphone can be chosen in settings and defaults to the system input.
+- A lost bookmark (folder moved or deleted) is detected and sends the user to
+  choose the folder again, with the recording kept in the app container until
+  then.
+
+## Step 20: Mac transcription pipeline
+
+**Goal.** A stopped recording is transcribed without a further click.
+
+**Build.** `apps/macOS/`, tests, checklist items.
+
+**Acceptance.**
+- A call goes to `/v1/calls`, an in-person recording to
+  `/v1/transcriptions`, with the glossary and language from settings.
+- Job state lives in the meeting folder; quitting and reopening resumes.
+- The menu-bar menu and the library show a plain status per meeting, with the
+  failure reason and Retry.
+- Results are written as step 05 and 08 define; the job is deleted on
+  earmark; a notification says the transcript is ready.
+- A skipped channel shows the "call channel was silent" warning on the
+  meeting.
+
+## Step 21: Mac library window
+
+**Goal.** The window where meetings are browsed, searched, read and
+summarized.
+
+**Build.** `apps/macOS/`, tests.
+
+**Acceptance.**
+- A sidebar of contexts, a list of meetings, and a detail view with
+  transcript and notes; search across all meetings.
+- Summarize, rename, delete (with confirmation), Reveal in Finder.
+- "Copy recording pointer" puts the `**Recording**: <folder>/` line on the
+  clipboard, as `earshot rec` prints it today for thinkkit's take-notes.
+- Meetings made by the CLI, with `.wav` audio and older transcripts
+  (including `REMOTE-N` labels), display correctly.
+- Changes made on disk by another program appear without a relaunch.
+- Transcript and summary text is shown as text; nothing in it is executable
+  or a live link.
+
+## Step 22: Mac pending backlog and bundle import
+
+**Goal.** The last two CLI features: the pending walk-through, and receiving
+meetings from the iPhone.
+
+**Build.** `apps/macOS/`, tests, checklist items.
+
+**Acceptance.**
+- A Pending view lists untranscribed recordings with length and size, and
+  offers Transcribe, Delete recording and Ignore for each, as
+  `earshot pending` does. Ignore writes `.earshot-ignore`.
+- A `.wav` recording from the CLI archive is converted to 16 kHz mono FLAC
+  for upload without changing the original.
+- The app registers the `.earshotmeeting` type. Opening one (from AirDrop,
+  Finder or drag and drop) asks for the context, imports it through step 07's
+  validation, and shows the meeting. A collision or an invalid bundle is
+  explained, and nothing is written for an invalid one.
+- Checklist items cover an AirDrop from the iPhone landing in the library.
+
+## Step 23: Mac milestone: release runbook and device checklist
+
+**Goal.** The operator can install the Mac app through TestFlight and run
+every Mac check.
+
+**Build.** `apps/RELEASE.md`, `apps/LIVE-CHECKLIST.md`, `README.md`.
+
+**Acceptance.**
+- `apps/RELEASE.md` covers archiving and uploading the Mac app.
+- The Mac section of the checklist holds every UNVERIFIED item from steps 18
+  to 22, as actions and expected results, including: a real call recorded
+  with both channels, a 2-hour recording, no traffic to any host but earmark,
+  and the existing archive opening unchanged.
+- `README.md` presents the Mac app as the way to use earshot, with the CLI
+  marked as being retired.
+- The step ends by telling the operator that gate G5 is theirs.
+
+## Step 24: Family onboarding
+
+**Goal.** A family member can be set up, and cut off, without touching
+anyone else. Needs gate G2.
+
+**Research.** earmark's per-person token documentation, once G2 is done.
+
+**Build.** `apps/FAMILY-SETUP.md`, `apps/Shared/`, EarshotCore, tests.
+
+**Acceptance.**
+- `apps/FAMILY-SETUP.md` is a runbook for the operator: a WireGuard peer
+  limited to earmark's address, the CA profile, the TestFlight invitation,
+  issuing and revoking a token on the Spark, and what to tell the person.
+- A revoked token sends the user to the token screen with a plain message,
+  and loses no local data.
+- A job the token may not read is treated as lost and never retried forever.
+- The setup screen can take the URL from a link or QR code the operator
+  makes. The token is never in that link.
+
+## Step 25: Retire the command-line tool
+
+**Goal.** The repo is the two apps. Needs gate G5.
+
+**Build.** Removes `bin/`, `python/`, `install.sh`, `etc/`, `tests/` (keeping
+any fixture EarshotCore's tests use, moved under `apps/`); updates
+`README.md`, `ROADMAP.md`, `Makefile`, `apps/ci/ci.yml`,
+`skills/meeting-narrative/SKILL.md`, `.claude-plugin/plugin.json`.
+
+**Acceptance.**
+- No file refers to a removed command or path. `make check` and CI pass with
+  the CLI gone.
+- The fixtures shared with earmark (`harmonize.json`) keep their bytes and
+  their hash; earmark is told the new path.
+- `README.md` documents the apps only, with a short note on moving from the
+  CLI (the archive needs no migration).
+- `apps/ci/ci.yml` drops the CLI jobs; the plan lists the host action to sync
+  the workflow file.
+- The meeting-narrative skill's instructions match what the apps write.
+- The plugin version is bumped; the plan says to what and why.

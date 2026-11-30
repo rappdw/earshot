@@ -1,0 +1,67 @@
+# Source for .github/workflows/ci.yml. That directory is read-only in the
+# build sandbox, so this copy is the one that is edited; the operator copies
+# it into place from the Mac (see apps/PLAN.md, "Host actions").
+# The jobs only call scripts in the repo, so build steps change those scripts
+# and not this file.
+name: ci
+
+on:
+  push:
+    branches: [main, apps]
+  pull_request:
+
+jobs:
+  test:
+    name: tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: python unit tests
+        run: |
+          if [ -d tests ] && ls tests/test_*.py >/dev/null 2>&1; then
+            python3 -m unittest discover -s tests -v
+          else
+            echo "no python tests"
+          fi
+      - name: bash integration tests (stubbed)
+        # On macOS invoke with /bin/bash explicitly: that's bash 3.2, the
+        # oldest environment the command-line tool must support.
+        run: |
+          if [ ! -f tests/test_bash.sh ]; then echo "no bash tests"; exit 0; fi
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            /bin/bash --version | head -1
+            /bin/bash tests/test_bash.sh
+          else
+            bash tests/test_bash.sh
+          fi
+
+  lint:
+    name: lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: lint
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q shellcheck make
+          make lint
+
+  core:
+    name: EarshotCore (linux)
+    runs-on: ubuntu-24.04
+    container: swift:6.0.3
+    steps:
+      - uses: actions/checkout@v5
+      - name: swift test
+        run: bash apps/ci/check-core.sh
+
+  apple:
+    name: apps (macOS, Xcode)
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v5
+      - name: build and test both apps
+        run: bash apps/ci/check-apple.sh

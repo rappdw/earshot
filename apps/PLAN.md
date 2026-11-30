@@ -46,7 +46,7 @@ never as part of a step.
 
 | Gate | What | Who | Status |
 |---|---|---|---|
-| G0 | Loop setup: `.github/workflows/ci.yml` matches `apps/ci/ci.yml` on `main`, the `apps` branch exists on `origin`, CI is green on it | operator, from the Mac | waiting |
+| G0 | Loop setup: `.github/workflows/ci.yml` matches `apps/ci/ci.yml` on `main`, the `apps` branch exists on `origin`, CI is green on it | operator, from the Mac | done |
 | G1 | earmark ships `POST /v1/calls` and `GET /v1/whoami` (contract 1.2, earmark step 39); `apps/contract/api-v1.md` is replaced with the 1.2 text | earmark, then main session | waiting |
 | G2 | earmark ships per-person tokens (contract 1.3, earmark step 40); `apps/contract/api-v1.md` is replaced with the 1.3 text | earmark, then main session | waiting |
 | G3 | The step 18 spike records system audio and the mic from the sandboxed Mac app on a real Mac | operator | waiting |

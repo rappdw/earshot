@@ -5,6 +5,11 @@
 # apps/PLAN.md fills in the build.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+# Compile and test the shared package with Xcode's toolchain.
+if [ -f "${ROOT}/apps/EarshotCore/Package.swift" ]; then
+  swift --version
+  swift test --package-path "${ROOT}/apps/EarshotCore"
+fi
 if [ ! -f "${ROOT}/apps/project.yml" ]; then
   echo "check-apple: no apps/project.yml yet, nothing to build"
   exit 0

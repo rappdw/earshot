@@ -8,7 +8,7 @@ the planner's job, written to `apps/steps/NN-<slug>.md`.
 
 | Step | Title | Depends on | Status |
 |---|---|---|---|
-| 01 | Core package and transport seam | G0 | todo |
+| 01 | Core package and transport seam | G0 | done |
 | 02 | earmark client: transcriptions | 01 | todo |
 | 03 | earmark client: summaries | 02 | todo |
 | 04 | Job runner | 02, 03 | todo |

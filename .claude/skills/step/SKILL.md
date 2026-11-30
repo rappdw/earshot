@@ -44,7 +44,9 @@ Read them at the start of a run; the table wins over the values written here.
 1. The working tree is clean. If there are uncommitted changes you did not expect,
    stop and ask.
 2. `git fetch origin`. Check out `apps`. If `origin` has no `apps` branch yet,
-   create it from `origin/main` and push it (`git push -u origin apps`). If it has
+   create it from `origin/main` and push it (`git push origin apps`; no `-u`,
+   because `.git/config` is read-only in the sandbox, so always name
+   `origin <branch>` explicitly). If it has
    one, fast-forward the local branch to it; if that is not a fast-forward, stop
    and ask.
 3. `gh auth status` succeeds and `gh repo view -R "$REPO"` works. If not, stop and
@@ -103,7 +105,8 @@ from the title.
      `gh pr create -R "$REPO" --base apps --head apps-step-NN-<slug>
      --title "step NN: <Title>"`, with the verifier's report as the body.
    - **Wait for CI** on the pushed commit, unless the plan says `CI: none`. Poll
-     `gh run list -R "$REPO" --commit <sha>` until runs appear, for at most five
+     `gh run list -R "$REPO" --commit <full sha>` (a short SHA matches
+     nothing) until runs appear, for at most five
      minutes. If none appear, stop and tell the user that no workflow ran for the
      commit; do not merge. Then wait for every run, not only one:
      `gh run watch -R "$REPO" <id> --exit-status` for each.

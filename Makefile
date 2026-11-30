@@ -26,4 +26,5 @@ lint:
 	@if ls python/*.py >/dev/null 2>&1; then python3 -m py_compile python/*.py tests/*.py && echo "python compiles"; fi
 	@python3 -I apps/ci/trim_prompt_cases.py --check && echo "trim_prompt table matches python/earmark.py"
 	@python3 -I apps/ci/summary_reference.py --check && echo "summary reference matches python/summarize.py"
+	@python3 -I apps/ci/request_key_cases.py --check && echo "request keys match python/transcribe.py and python/summarize.py"
 	@python3 -c 'import json; [json.load(open(f)) for f in (".claude-plugin/plugin.json", ".claude-plugin/marketplace.json")]; print("manifests OK")'

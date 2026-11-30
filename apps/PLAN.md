@@ -48,7 +48,7 @@ never as part of a step.
 |---|---|---|---|
 | G0 | Loop setup: `.github/workflows/ci.yml` matches `apps/ci/ci.yml` on `main`, the `apps` branch exists on `origin`, CI is green on it | operator, from the Mac | waiting |
 | G1 | earmark ships `POST /v1/calls` (contract 1.2); `apps/contract/api-v1.md` is replaced with the 1.2 text | earmark, then main session | waiting |
-| G2 | earmark ships per-person tokens | earmark | waiting |
+| G2 | earmark ships per-person tokens and `GET /v1/whoami` (contract 1.3, earmark step 40); `apps/contract/api-v1.md` is replaced with the 1.3 text | earmark, then main session | waiting |
 | G3 | The step 18 spike records system audio and the mic from the sandboxed Mac app on a real Mac | operator | waiting |
 | G4 | The iPhone section of `apps/LIVE-CHECKLIST.md` passes on a TestFlight build | operator | waiting |
 | G5 | The Mac section of `apps/LIVE-CHECKLIST.md` passes on a TestFlight build | operator | waiting |
@@ -313,8 +313,11 @@ are tested.
   query or fragment; a trailing slash is normalized.
 - Connection check: `/healthz` answers, then an authenticated request shows
   the token is accepted. Each failure has its own result: cannot reach, not
-  earmark, TLS failure, token rejected. The plan names the authenticated probe
-  and why it creates nothing on earmark.
+  earmark, TLS failure, token rejected. The authenticated request is
+  `GET /v1/whoami`, falling back to `GET /v1/jobs/<random id>` when `whoami`
+  is a 404 (a server older than contract 1.3), as DESIGN 4.1 describes.
+  Neither creates anything on earmark. The result carries the token's label
+  and the server's API version when the server gives them.
 - A settings value (name, glossary, language, default context, retention
   days defaulting to 14) is Codable, with validation of the language against
   the contract's section 11 codes.
@@ -622,9 +625,13 @@ anyone else. Needs gate G2.
 - `apps/FAMILY-SETUP.md` is a runbook for the operator: a WireGuard peer
   limited to earmark's address, the CA profile, the TestFlight invitation,
   issuing and revoking a token on the Spark, and what to tell the person.
-- A revoked token sends the user to the token screen with a plain message,
-  and loses no local data.
-- A job the token may not read is treated as lost and never retried forever.
+- A revoked token (401) sends the user to the token screen with a plain
+  message, and loses no local data. Entering a rotated token resumes work.
+- A job the token may not read (404) is treated as lost and never retried
+  forever.
+- The settings screen shows whose token is stored, from `whoami`'s label.
+- A call recording against a server whose `api_version` is below 1.2 is
+  refused with a plain message before any upload.
 - The setup screen can take the URL from a link or QR code the operator
   makes. The token is never in that link.
 

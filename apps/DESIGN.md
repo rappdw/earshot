@@ -119,6 +119,14 @@ behaviour until the CLI is retired.
   `tests/fixtures/harmonize.json` is the fixture both projects share for the
   bleed-removal rule; it is pinned by hash in earmark's tests and changes only
   in agreement with earmark.
+- Tokens (contract 1.3, gate G2): each person has a token and sees only their
+  own jobs; another person's job answers 404 like an unknown id. A revoked or
+  wrong token answers 401. `GET /v1/whoami` answers
+  `{"label", "api_version"}` and creates nothing: it is the setup screen's
+  check, and `api_version` tells the app whether the server has `/v1/calls`
+  (1.2 or later). Against a server older than 1.3, `whoami` is a 404 and the
+  check falls back to `GET /v1/jobs/<random id>`, where 404 means the token
+  was accepted and 401 that it was not.
 - A client ignores unknown fields, treats `kind` and `stage` as informational,
   and deletes its job on earmark once the results are stored on the device.
 - The glossary is sent as `initial_prompt`, trimmed to 1000 characters keeping

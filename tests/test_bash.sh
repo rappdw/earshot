@@ -181,13 +181,20 @@ FP="${WORK}/fakepy"
 cat > "${FP}" <<'EOF'
 #!/bin/sh
 case "$1" in -c|*meetings.py) exec python3 "$@" ;; esac
+# Like the real tool (which waits for earmark's /healthz), wait for the
+# backgrounded ssh stub to come up before finishing, so earmark_close can't
+# kill it before it has logged its arguments.
+case "${EARSHOT_EARMARK_URL:-}" in
+  http://127.0.0.1:*) n=0
+    while [ ! -s "${WORK_DIR}/tunnel.pid" ] && [ "$n" -lt 100 ]; do sleep 0.05; n=$((n+1)); done ;;
+esac
 for a in "$@"; do case "$a" in *.py) echo "PY:$(basename "$a") $* URL=${EARSHOT_EARMARK_URL:-} TOK=${EARSHOT_EARMARK_TOKEN:-}";; esac; done
 exit "${FAKEPY_RC:-0}"
 EOF
 chmod +x "${FP}"
 
 echo "[transcribe] opens an SSH tunnel to earmark, passes the token, closes the tunnel"
-export TEST_LOG="${WORK}/t1.log"; : > "${TEST_LOG}"
+export TEST_LOG="${WORK}/t1.log"; : > "${TEST_LOG}"; rm -f "${WORK}/tunnel.pid"
 OUT="$(EARSHOT_PYTHON="${FP}" EARSHOT_EARMARK_TOKEN=tok123 "${EARSHOT}" transcribe "${M}" 2>&1)"; RC=$?
 [ "$RC" -eq 0 ] && ok "transcribe exits 0" || fail "transcribe exits 0 ($OUT)"
 LOG="$(cat "${TEST_LOG}")"
@@ -238,7 +245,7 @@ OUT="$(FAKEPY_RC=1 EARSHOT_PYTHON="${FP}" EARSHOT_EARMARK_URL=http://x:1 "${EARS
 check_not "no summarize after a failed transcribe" "PY:summarize.py" "$OUT"
 
 echo "[summarize] the earmark default gets a tunnel; other backends don't"
-export TEST_LOG="${WORK}/t4.log"; : > "${TEST_LOG}"
+export TEST_LOG="${WORK}/t4.log"; : > "${TEST_LOG}"; rm -f "${WORK}/tunnel.pid"
 OUT="$(EARSHOT_PYTHON="${FP}" EARSHOT_EARMARK_TOKEN=tok123 "${EARSHOT}" summarize "${M}" 2>&1)"; RC=$?
 [ "$RC" -eq 0 ] && ok "summarize exits 0" || fail "summarize exits 0 ($OUT)"
 check "earmark summarize opens the tunnel" ":127.0.0.1:8787 dgx" "$(cat "${TEST_LOG}")"

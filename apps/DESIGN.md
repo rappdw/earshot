@@ -244,6 +244,32 @@ size limits) before writing anything.
   security-scoped bookmark for the meetings folder.
 - The URL must be `https`. The setup check calls earmark before saving.
 
+### 4.6 Library queries
+
+The rules of `python/meetings.py`, so the apps and the CLI agree on what is in
+the archive and what is pending:
+
+- **Where.** A meetings folder's own entries, then `business/`, then
+  `personal/`, one level deep each. The context is the folder a meeting was
+  found in (none for one directly in the meetings folder).
+- **A meeting** is a folder holding any of `meeting.json`, `transcript.json`,
+  `far_remote.wav`, `far_remote.flac` as a file. Hidden entries and the
+  `business` and `personal` folders are passed over silently; any other folder
+  is reported as "not a meeting". A `meeting.json` that cannot be read is
+  reported, and the meeting is still listed with what its folder name and
+  files give.
+- **Newest first** by `started_at`, else the date in the folder name; then by
+  folder name, descending.
+- **Pending:** no `transcript.json`, at least one channel audio file
+  (`far_remote` or `near_me`, `.wav` or `.flac`) of 1024 bytes or more, not
+  marked with `.earshot-ignore` (unless asked), and not still recording. A
+  folder is still recording when the app says so, or when it has no
+  `meeting.json` (or one with no `ended_at`) and its newest channel audio was
+  modified less than 600 seconds ago.
+- **Search** is a plain-text, case-insensitive phrase match over each
+  segment of `transcript.json` and each line of `notes.md` (its
+  generated-by footer excluded). Not a regular expression.
+
 ## 5. Privacy and security rules
 
 Every step is held to these. The verifier checks them.

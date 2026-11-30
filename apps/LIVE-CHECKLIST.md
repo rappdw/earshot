@@ -29,6 +29,14 @@ Each item is an action and the expected result.
       `AtomicFile` into a meeting folder. → the renamed file is still excluded
       from backup and has the folder's data protection class.
 
+## Step 06: Library queries
+
+- [ ] (At step 21.) Open the Mac library on your existing `~/Notes/meetings`
+      archive. → every CLI meeting is listed, newest first, within about a
+      second, with titles and lengths.
+- [ ] (At step 15.) The same on the iPhone, including through the chosen
+      folder's bookmark. → similar speed.
+
 ## Step 10: Xcode project skeleton
 
 - [ ] Copy `apps/local.xcconfig.example` to `apps/local.xcconfig`, set your

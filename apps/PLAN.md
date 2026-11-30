@@ -13,7 +13,7 @@ the planner's job, written to `apps/steps/NN-<slug>.md`.
 | 03 | earmark client: summaries | 02 | done |
 | 04 | Job runner | 02, 03 | done |
 | 05 | Meeting folder format | 01 | done |
-| 06 | Library queries: list, pending, search | 05 | todo |
+| 06 | Library queries: list, pending, search | 05 | done |
 | 07 | Meeting bundle | 05 | todo |
 | 08 | earmark client: two-channel calls | 04, 05, G1 | todo |
 | 09 | Settings, connection check, retention | 02 | todo |

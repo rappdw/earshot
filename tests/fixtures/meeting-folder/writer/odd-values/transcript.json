@@ -1,0 +1,111 @@
+{
+  "schema": 1,
+  "title": "",
+  "backend": "earmark",
+  "model": null,
+  "language": "",
+  "languages": {
+    "far": "de",
+    "near": ""
+  },
+  "channels": {
+    "transcribed": [
+      "near",
+      "far"
+    ],
+    "skipped": {
+      "near": "silent (peak -90.0 dB)"
+    },
+    "harmonized_drops": 3,
+    "duration_s": {
+      "far": 12.5
+    }
+  },
+  "warnings": [
+    "far: low confidence",
+    "odd \"quote\" \\ slash /"
+  ],
+  "generated_at": "2026-11-28T14:30:00+01:00",
+  "segments": [
+    {
+      "speaker": "REMOTE",
+      "channel": "far",
+      "start": null,
+      "end": null,
+      "text": "No timing",
+      "words": null
+    },
+    {
+      "speaker": "REMOTE",
+      "channel": "far",
+      "start": -1.5,
+      "end": 0.0,
+      "text": "Negative start",
+      "words": null
+    },
+    {
+      "speaker": "REMOTE",
+      "channel": "far",
+      "start": 0.999,
+      "end": 1.5,
+      "text": "Under a second",
+      "words": null
+    },
+    {
+      "speaker": "REMOTE",
+      "channel": "far",
+      "start": 3599.999,
+      "end": 3600.5,
+      "text": "Just under an hour",
+      "words": null
+    },
+    {
+      "speaker": "REMOTE",
+      "channel": "far",
+      "start": 36000.5,
+      "end": 36001.0,
+      "text": "Ten hours",
+      "words": null
+    },
+    {
+      "speaker": "REMOTE",
+      "channel": "far",
+      "start": 360000.0,
+      "end": 360001.0,
+      "text": "A hundred hours",
+      "words": null
+    },
+    {
+      "speaker": "REMOTE",
+      "channel": "far",
+      "start": 1e-05,
+      "end": 1e+16,
+      "text": "Exponent forms",
+      "words": null
+    },
+    {
+      "speaker": "Alex",
+      "channel": "near",
+      "start": 5.0,
+      "end": 6.0,
+      "text": "quote \" backslash \\ slash / ctrl \u0001 \u001f del  nbsp   sep   nfc é nfd é emoji 😀",
+      "words": null
+    },
+    {
+      "speaker": "Alex",
+      "channel": "near",
+      "start": 7.0,
+      "end": 8.0,
+      "text": "",
+      "words": null
+    },
+    {
+      "speaker": "REMOTE-1",
+      "channel": null,
+      "start": 9.0,
+      "end": 10.0,
+      "text": "No channel",
+      "words": null
+    }
+  ]
+}

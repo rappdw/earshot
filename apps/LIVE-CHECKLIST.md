@@ -22,3 +22,9 @@ Each item is an action and the expected result.
 - [ ] With summaries switched off on the Spark (`EARMARK_LLM_BACKEND=none`),
       ask for a summary. → the app says summaries are not set up on earmark
       (a 503 mapped to `.summariesNotConfigured`), with no retry loop.
+
+## Step 05: Meeting folder format
+
+- [ ] On an iPhone build (steps 11 and 13), write a meeting file through
+      `AtomicFile` into a meeting folder. → the renamed file is still excluded
+      from backup and has the folder's data protection class.

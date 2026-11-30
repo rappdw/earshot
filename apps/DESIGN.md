@@ -181,6 +181,35 @@ the far channel of a call is `REMOTE`; an in-person recording is `ROOM`. Every
 iPhone recording is in-person.
 
 The apps read `.wav` as well as `.flac`, because the existing archive has both.
+A channel's audio is looked up as `.wav` first, then `.flac`, as `find_audio`
+in `python/transcribe.py` does: both exist only when an `earshot clean` was
+interrupted, and then the `.flac` may be incomplete.
+
+Formats, as the CLI writes them (pinned by `tests/fixtures/meeting-folder/`,
+which a Python test and a Swift test both check):
+
+- **Folder name.** `YYYY-MM-DD_HHMMSS` in local time, then `_` and the slug
+  when the title gives one. The slug is the CLI's: ASCII capitals lowercased,
+  each space becomes `-`, and everything but `a-z`, `0-9`, `-` and `_` is
+  dropped. The apps cap the slug at 200 characters, and a new folder whose name
+  is taken gets `-2`, `-3` and so on after the slug (`_2` when there is none).
+- **`meeting.json`.** The CLI's fields in the CLI's order: `title`, `profile`,
+  `mode`, `far_device`, `near_device`, `sample_rate`, `far_channels` and
+  `near_channels` (strings), `started_at` and `ended_at`
+  (`2026-11-28T09:00:00+0100`), `duration_sec` (whole seconds), `stop_reason`,
+  and `files` (`far_remote`, `near_me`, `monitor_stereo`). A field that does
+  not apply is `null`. Reading and rewriting keeps every field, known or not,
+  in its place.
+- **JSON layout.** Python's `json.dump(..., ensure_ascii=False, indent=2)`.
+  `meeting.json` ends with a newline; `transcript.json` does not.
+  `transcript.json`, `transcript.md` and `notes.md` are byte for byte what
+  `write_outputs` and `summarize.py` write from the same input.
+- **Writes are atomic.** Each file is written to a hidden temporary file in the
+  same folder (`.<name>.tmp-<uuid>`) and renamed over the target. A rename
+  makes a new file, so backup exclusion and data protection are set on the
+  meeting folder (exclusion covers what it holds, and a new file takes its
+  folder's protection class), not on each file. Steps 11 and 13 confirm this
+  on a device.
 
 ### 4.3 Audio
 

@@ -1,0 +1,19 @@
+{
+  "title": "Weekly \"sync\" \\ plan2",
+  "profile": "obsbot",
+  "mode": "call",
+  "far_device": "BlackHole 2ch",
+  "near_device": "Example Microphone",
+  "sample_rate": 48000,
+  "far_channels": "2",
+  "near_channels": "1",
+  "started_at": "2026-11-28T09:00:00+0100",
+  "ended_at": "2026-11-28T09:45:12+0100",
+  "duration_sec": 2712,
+  "stop_reason": "manual",
+  "files": {
+    "far_remote": "far_remote.wav",
+    "near_me": "near_me.wav",
+    "monitor_stereo": null
+  }
+}

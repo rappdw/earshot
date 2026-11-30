@@ -1,0 +1,38 @@
+{
+  "schema": 1,
+  "title": "",
+  "backend": "earmark",
+  "model": null,
+  "language": "en",
+  "languages": {
+    "far": "fr"
+  },
+  "channels": {
+    "transcribed": [
+      "far"
+    ],
+    "skipped": {},
+    "harmonized_drops": 0,
+    "duration_s": {}
+  },
+  "warnings": [],
+  "generated_at": "2026-11-28T14:30:00+01:00",
+  "segments": [
+    {
+      "speaker": "ROOM",
+      "channel": "far",
+      "start": 0.0,
+      "end": 3.0,
+      "text": "Bonjour tout le monde",
+      "words": null
+    },
+    {
+      "speaker": "ROOM",
+      "channel": "far",
+      "start": 3.5,
+      "end": 6.0,
+      "text": "Merci d'etre venus",
+      "words": null
+    }
+  ]
+}

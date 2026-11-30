@@ -1,0 +1,19 @@
+{
+  "title": "Hallway chat",
+  "profile": "obsbot",
+  "mode": "in-person",
+  "far_device": "Example Microphone",
+  "near_device": null,
+  "sample_rate": 48000,
+  "far_channels": "1",
+  "near_channels": null,
+  "started_at": "2026-11-28T14:00:00+0100",
+  "ended_at": "2026-11-28T14:10:05+0100",
+  "duration_sec": 605,
+  "stop_reason": "silence",
+  "files": {
+    "far_remote": "far_remote.wav",
+    "near_me": null,
+    "monitor_stereo": null
+  }
+}

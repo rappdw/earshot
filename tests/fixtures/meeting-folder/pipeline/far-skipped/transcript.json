@@ -1,0 +1,35 @@
+{
+  "schema": 1,
+  "title": "Standup",
+  "backend": "earmark",
+  "model": null,
+  "language": "en",
+  "languages": {
+    "near": "en"
+  },
+  "channels": {
+    "transcribed": [
+      "near",
+      "far"
+    ],
+    "skipped": {},
+    "harmonized_drops": 0,
+    "duration_s": {
+      "near": 120.5
+    }
+  },
+  "warnings": [
+    "far: earmark skipped the job (no speech found)"
+  ],
+  "generated_at": "2026-11-29T10:20:00+01:00",
+  "segments": [
+    {
+      "speaker": "Alex",
+      "channel": "near",
+      "start": 2.0,
+      "end": 5.0,
+      "text": "Nobody else joined.",
+      "words": null
+    }
+  ]
+}

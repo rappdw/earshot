@@ -1,0 +1,8 @@
+REMOTE: Hello from far
+Alex: Good morning.
+Alex: Near at the same start
+REMOTE: Far at the same start
+Alex: He said "hi" 😀
+Alex: line one
+line two
+REMOTE: Trailing far

@@ -1,0 +1,211 @@
+{
+  "slugs": [
+    "Weekly Sync",
+    "  Q3 Plan: Café & Co.  ",
+    "a_b-c/d\\e",
+    "tab\there",
+    "日本 meeting 😀",
+    "ÉCOLE",
+    "!!!",
+    "",
+    "   ",
+    "snake_case and-dash",
+    "Release 2026 11 28",
+    "MiXeD CaSe Title",
+    "Very long planning meeting Very long planning meeting Very long planning meeting Very long planning meeting Very long planning meeting Very long planning meeting Very long planning meeting Very long planning meeting Very long planning meeting Very long planning meeting Very long planning meeting Very long planning meeting Very long planning meeting Very long planning meeting Very long planning meeting Very long planning meeting Very long planning meeting Very long planning meeting Very long planning meeting Very long planning meeting"
+  ],
+  "cli_meeting": [
+    {
+      "name": "call",
+      "utc_offset_seconds": 3600,
+      "record": {
+        "title": "Weekly \"sync\" \\ plan\t2",
+        "profile": "obsbot",
+        "mode": "call",
+        "far_device": "BlackHole 2ch",
+        "near_device": "Example Microphone",
+        "sample_rate": 48000,
+        "far_channels": 2,
+        "near_channels": 1,
+        "started_at": "2026-11-28T09:00:00+0100",
+        "ended_at": "2026-11-28T09:45:12+0100",
+        "duration_sec": 2712,
+        "stop_reason": "manual",
+        "files": {"far_remote": "far_remote.wav", "near_me": "near_me.wav", "monitor_stereo": null}
+      }
+    },
+    {
+      "name": "in-person",
+      "utc_offset_seconds": 3600,
+      "record": {
+        "title": "Hallway chat",
+        "profile": "obsbot",
+        "mode": "in-person",
+        "far_device": "Example Microphone",
+        "near_device": null,
+        "sample_rate": 48000,
+        "far_channels": 1,
+        "near_channels": null,
+        "started_at": "2026-11-28T14:00:00+0100",
+        "ended_at": "2026-11-28T14:10:05+0100",
+        "duration_sec": 605,
+        "stop_reason": "silence",
+        "files": {"far_remote": "far_remote.wav", "near_me": null, "monitor_stereo": null}
+      }
+    }
+  ],
+  "writer": [
+    {
+      "name": "odd-values",
+      "folder_name": "2026-11-28_140000_odd",
+      "meeting": {"title": ""},
+      "meta": {
+        "language": "",
+        "languages": {"far": "de", "near": ""},
+        "channels": {
+          "transcribed": ["near", "far"],
+          "skipped": {"near": "silent (peak -90.0 dB)"},
+          "harmonized_drops": 3,
+          "duration_s": {"far": 12.5}
+        },
+        "warnings": ["far: low confidence", "odd \"quote\" \\ slash /"],
+        "generated_at": "2026-11-28T14:30:00+01:00"
+      },
+      "segments": [
+        {"speaker": "REMOTE", "channel": "far", "start": null, "end": null, "text": "No timing", "words": null},
+        {"speaker": "REMOTE", "channel": "far", "start": -1.5, "end": 0.0, "text": "Negative start", "words": null},
+        {"speaker": "REMOTE", "channel": "far", "start": 0.999, "end": 1.5, "text": "Under a second", "words": null},
+        {"speaker": "REMOTE", "channel": "far", "start": 3599.999, "end": 3600.5, "text": "Just under an hour", "words": null},
+        {"speaker": "REMOTE", "channel": "far", "start": 36000.5, "end": 36001.0, "text": "Ten hours", "words": null},
+        {"speaker": "REMOTE", "channel": "far", "start": 360000.0, "end": 360001.0, "text": "A hundred hours", "words": null},
+        {"speaker": "REMOTE", "channel": "far", "start": 1e-05, "end": 1e+16, "text": "Exponent forms", "words": null},
+        {"speaker": "Alex", "channel": "near", "start": 5.0, "end": 6.0, "text": "quote \" backslash \\ slash / ctrl \u0001 \u001f del \u007f nbsp   sep   nfc é nfd é emoji 😀", "words": null},
+        {"speaker": "Alex", "channel": "near", "start": 7.0, "end": 8.0, "text": "", "words": null},
+        {"speaker": "REMOTE-1", "channel": null, "start": 9.0, "end": 10.0, "text": "No channel", "words": null}
+      ]
+    },
+    {
+      "name": "titled",
+      "folder_name": "2026-11-28_090000_q3-planning",
+      "meeting": {"title": "  Q3 planning  ", "mode": "call"},
+      "meta": {
+        "language": "en",
+        "languages": {"near": "en", "far": "en"},
+        "channels": {
+          "transcribed": ["near", "far"],
+          "skipped": {},
+          "harmonized_drops": 2,
+          "duration_s": {"near": 10.5, "far": 10.25}
+        },
+        "warnings": ["far: low confidence"],
+        "generated_at": "2026-11-28T09:30:00+01:00"
+      },
+      "segments": [
+        {"speaker": "Alex", "channel": "near", "start": 0.0, "end": 4.2, "text": "Good morning.", "words": null},
+        {"speaker": "REMOTE", "channel": "far", "start": 4.5, "end": 9.75, "text": "Morning, shall we start?", "words": null}
+      ]
+    }
+  ],
+  "pipeline": [
+    {
+      "name": "call",
+      "folder_name": "2026-11-28_090000_weekly-sync",
+      "meeting": {"title": "  Weekly sync  ", "mode": "call"},
+      "audio": {"near": "near_me.flac", "far": "far_remote.flac"},
+      "my_name": "Alex",
+      "language": null,
+      "generated_at": "2026-11-28T10:00:00+01:00",
+      "channels": {
+        "near": {
+          "status": "done",
+          "job_language": null,
+          "transcript": {
+            "language": "en",
+            "duration_s": 9.8,
+            "segments": [
+              {"start": 1.0, "end": 4.2, "text": " Good morning. "},
+              {"start": 10.0, "end": 12.0, "text": "Near at the same start"},
+              {"start": 20.5, "end": 25.0, "text": "　He said \"hi\" 😀　"},
+              {"start": 30.0, "end": 31.0, "text": "   "},
+              {"start": 40.0, "end": 42.0, "text": "line one\r\nline two"}
+            ],
+            "warnings": ["low confidence"]
+          }
+        },
+        "far": {
+          "status": "done",
+          "job_language": "de",
+          "transcript": {
+            "language": null,
+            "duration_s": 3000.25,
+            "segments": [
+              {"start": 0.5, "end": 0.9, "text": "Hello from far"},
+              {"start": 10.0, "end": 12.5, "text": "Far at the same start"},
+              {"start": 50.0, "end": 52.0, "text": " Trailing far 　"}
+            ],
+            "warnings": []
+          }
+        }
+      }
+    },
+    {
+      "name": "in-person",
+      "folder_name": "2026-11-28_140000",
+      "meeting": {"mode": "in-person"},
+      "audio": {"far": "far_remote.wav"},
+      "my_name": "Alex",
+      "language": "en",
+      "generated_at": "2026-11-28T14:30:00+01:00",
+      "channels": {
+        "far": {
+          "status": "done",
+          "job_language": null,
+          "transcript": {
+            "language": "fr",
+            "segments": [
+              {"start": 0.0, "end": 3.0, "text": "Bonjour tout le monde"},
+              {"start": 3.5, "end": 6.0, "text": " Merci d'etre venus "}
+            ],
+            "warnings": []
+          }
+        }
+      }
+    },
+    {
+      "name": "far-skipped",
+      "folder_name": "2026-11-29_100000_standup",
+      "meeting": {"title": "Standup", "mode": "call"},
+      "audio": {"near": "near_me.flac", "far": "far_remote.flac"},
+      "my_name": "Alex",
+      "language": null,
+      "generated_at": "2026-11-29T10:20:00+01:00",
+      "channels": {
+        "near": {
+          "status": "done",
+          "job_language": "en",
+          "transcript": {
+            "language": "en",
+            "duration_s": 120.5,
+            "segments": [
+              {"start": 2.0, "end": 5.0, "text": "Nobody else joined."}
+            ],
+            "warnings": []
+          }
+        },
+        "far": {"status": "skipped", "error": "no speech found"}
+      }
+    }
+  ],
+  "notes": [
+    {
+      "name": "qwen",
+      "summary": {"text": "\n\n## Summary\nWe agreed on Friday.\r\nSecond line.  \n\n  　", "model": "qwen3-32b"},
+      "generated_at": "2026-11-28T10:05:00+01:00"
+    },
+    {
+      "name": "no-model",
+      "summary": {"text": "## Summary\nShort.", "model": null},
+      "generated_at": "2026-11-28T10:06:00+00:00"
+    }
+  ]
+}

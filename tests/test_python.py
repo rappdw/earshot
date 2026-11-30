@@ -753,5 +753,316 @@ class TestMeetings(unittest.TestCase):
             self.assertFalse(os.path.exists(os.path.join(m1, "far_remote.wav")))
 
 
+# ---------------------------------------------------------------------------
+# meeting folder fixtures (tests/fixtures/meeting-folder/)
+#
+# Every file in that directory except cases.json and .gitattributes is made
+# here by the real Python code (write_outputs, transcribe.main, summarize.main,
+# and the slug pipeline and meeting.json heredoc cut out of bin/earshot). The
+# Swift tests in apps/EarshotCore read the same files, so neither side can
+# drift alone. Regenerate with:
+#   python3 -c 'import sys; sys.path.insert(0, "tests"); import test_python; test_python.write_meeting_folder_fixtures()'
+# ---------------------------------------------------------------------------
+import subprocess  # noqa: E402
+import types       # noqa: E402
+
+_REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+_FIXTURE_DIR = os.path.join(_REPO, "tests", "fixtures", "meeting-folder")
+_EARSHOT_CLI = os.path.join(_REPO, "bin", "earshot")
+_FIXTURE_HAND_WRITTEN = {"cases.json", ".gitattributes"}
+
+
+def _fixture_cases():
+    with open(os.path.join(_FIXTURE_DIR, "cases.json"), encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def _cli_source():
+    with open(_EARSHOT_CLI, encoding="utf-8") as fh:
+        return fh.read()
+
+
+def _bash(script, env=None):
+    e = dict(os.environ)
+    e.update(env or {})
+    p = subprocess.run(["bash", "-c", script], env=e, stdout=subprocess.PIPE,
+                       stderr=subprocess.PIPE, check=False)
+    if p.returncode != 0:
+        raise AssertionError("bash failed: " + p.stderr.decode("utf-8", "replace"))
+    return p.stdout
+
+
+def _slug_pipeline():
+    m = re.search(r'SLUG="\$\(printf \'%s\' "\$\{TITLE\}".*?\)"', _cli_source(), re.S)
+    if not m:
+        raise AssertionError("slug pipeline not found in bin/earshot")
+    return m.group(0)
+
+
+def _cli_slug(title):
+    out = _bash('TITLE="$EARSHOT_FIXTURE_TITLE"\n' + _slug_pipeline() +
+                '\nprintf "%s" "${SLUG}"', {"EARSHOT_FIXTURE_TITLE": title})
+    return out.decode("utf-8")
+
+
+def _cli_meeting_json(rec):
+    src = _cli_source()
+    h = re.search(r'cat > "\$\{MEET_DIR\}/meeting\.json" <<EOF\n(.*?)\nEOF\n', src, re.S)
+    f = re.search(r'\njson_escape\(\) \{.*?\n\}\n', src, re.S)
+    if not h or not f:
+        raise AssertionError("meeting.json heredoc or json_escape not found in bin/earshot")
+    near_dev = "null" if rec["near_device"] is None else '"%s"' % rec["near_device"]
+    near_ch = "null" if rec["near_channels"] is None else '"%s"' % rec["near_channels"]
+    near_file = "null" if rec["files"]["near_me"] is None else '"%s"' % rec["files"]["near_me"]
+    assert rec["files"]["far_remote"] == "far_remote.wav"
+    assert rec["files"]["monitor_stereo"] is None
+    env = {
+        "TITLE": rec["title"], "PROFILE": rec["profile"], "MODE": rec["mode"],
+        "FAR_DEV": rec["far_device"], "RATE": str(rec["sample_rate"]),
+        "FAR_CH": str(rec["far_channels"]), "START_TS": rec["started_at"],
+        "END_TS": rec["ended_at"], "DURATION_SEC": str(rec["duration_sec"]),
+        "stop_reason": rec["stop_reason"], "NEAR_DEV": near_dev,
+        "NEAR_CHJ": near_ch, "NEAR_FILE": near_file,
+        "MON": "/nonexistent/earshot-fixture/monitor_stereo.wav",
+    }
+    script = f.group(0) + "\ncat <<EOF\n" + h.group(1) + "\nEOF\n"
+    return _bash(script, env)
+
+
+def _read_bytes(path):
+    with open(path, "rb") as fh:
+        return fh.read()
+
+
+def _write_meeting_json(folder, meeting):
+    if meeting is not None:
+        with open(os.path.join(folder, "meeting.json"), "w", encoding="utf-8") as fh:
+            json.dump(meeting, fh)
+
+
+def _writer_fixture(case):
+    with tempfile.TemporaryDirectory() as root:
+        folder = os.path.join(root, case["folder_name"])
+        os.mkdir(folder)
+        _write_meeting_json(folder, case["meeting"])
+        args = types.SimpleNamespace(meeting_dir=folder, file=None)
+        transcribe.write_outputs(args, case["segments"], case["meta"])
+        return {"transcript.json": _read_bytes(os.path.join(folder, "transcript.json")),
+                "transcript.md": _read_bytes(os.path.join(folder, "transcript.md"))}
+
+
+class _FixtureClient:
+    """Stands in for earmark.Client; answers come from a pipeline case."""
+    case = None
+
+    def __init__(self, *a, **k):
+        pass
+
+    def wait_healthy(self, wait):
+        return True
+
+    def submit_transcription(self, path, initial_prompt=None, language=None, filename=None):
+        return "j-near" if filename.startswith("near") else "j-far"
+
+    def _channel(self, job_id):
+        return type(self).case["channels"]["near" if job_id == "j-near" else "far"]
+
+    def job(self, job_id):
+        ch = self._channel(job_id)
+        return {"job_id": job_id, "status": ch["status"], "error": ch.get("error"),
+                "language": ch.get("job_language")}
+
+    def transcript(self, job_id):
+        return self._channel(job_id)["transcript"]
+
+    def delete(self, job_id):
+        return {}
+
+
+def _dt_mock(stamp):
+    m = mock.Mock()
+    m.datetime.now.return_value.astimezone.return_value.isoformat.return_value = stamp
+    return m
+
+
+def _pipeline_fixture(case):
+    files = {}
+    client = type("Client", (_FixtureClient,), {"case": case})
+    env = {"EARSHOT_MY_NAME": case["my_name"] or "",
+           "EARSHOT_EARMARK_TOKEN": "test-token-not-real", "EARSHOT_LANGUAGE": "",
+           "EARSHOT_PROMPT_FILE": "", "EARSHOT_SUMMARY_BACKEND": ""}
+
+    def fake_convert(src, dst):
+        with open(dst, "wb") as fh:
+            fh.write(b"\0" * 64)
+
+    with tempfile.TemporaryDirectory() as root:
+        folder = os.path.join(root, case["folder_name"])
+        os.mkdir(folder)
+        _write_meeting_json(folder, case["meeting"])
+        for name in case["audio"].values():
+            with open(os.path.join(folder, name), "wb") as fh:
+                fh.write(b"\0" * 2048)
+        argv = [folder, "--url", "https://earmark.example.invalid", "--no-harmonize"]
+        if case["language"]:
+            argv += ["--language", case["language"]]
+        with mock.patch.dict(os.environ, env), \
+             mock.patch.object(transcribe.earmark, "Client", client), \
+             mock.patch.object(transcribe, "convert_for_upload", side_effect=fake_convert), \
+             mock.patch.object(transcribe, "channel_peak_db", return_value=-10.0), \
+             mock.patch.object(transcribe, "dt", _dt_mock(case["generated_at"])), \
+             contextlib.redirect_stderr(io.StringIO()):
+            transcribe.main(argv)
+        if os.path.exists(os.path.join(folder, ".earmark.json")):
+            raise AssertionError(".earmark.json left behind")
+        files["transcript.json"] = _read_bytes(os.path.join(folder, "transcript.json"))
+        files["transcript.md"] = _read_bytes(os.path.join(folder, "transcript.md"))
+        files["summary-input-md.txt"] = summarize.read_transcript(folder, None).encode("utf-8")
+        os.remove(os.path.join(folder, "transcript.md"))
+        files["summary-input-json.txt"] = summarize.read_transcript(folder, None).encode("utf-8")
+    return files
+
+
+def _notes_fixture(case):
+    class Client(_FixtureClient):
+        def submit_summary(self, transcript, instructions):
+            return "s-1"
+
+        def job(self, job_id):
+            return {"job_id": job_id, "status": "done", "error": None}
+
+        def summary(self, job_id):
+            return case["summary"]
+
+    env = {"EARSHOT_EARMARK_TOKEN": "test-token-not-real", "EARSHOT_SUMMARY_BACKEND": ""}
+    with tempfile.TemporaryDirectory() as folder:
+        with open(os.path.join(folder, "transcript.md"), "w", encoding="utf-8") as fh:
+            fh.write("**[00:00:01] Alex:** we ship on Friday\n\n")
+        with mock.patch.dict(os.environ, env), \
+             mock.patch.object(summarize.earmark, "Client", Client), \
+             mock.patch.object(summarize, "dt", _dt_mock(case["generated_at"])), \
+             contextlib.redirect_stderr(io.StringIO()):
+            summarize.main([folder, "--url", "https://earmark.example.invalid"])
+        return _read_bytes(os.path.join(folder, "notes.md"))
+
+
+def _json_file(value):
+    return (json.dumps(value, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+
+
+def render_meeting_folder_fixtures():
+    """{path relative to the fixture directory: bytes} for every generated file."""
+    cases = _fixture_cases()
+    out = {"slugs.json": _json_file(
+        [{"title": t, "slug": _cli_slug(t)} for t in cases["slugs"]])}
+    for c in cases["cli_meeting"]:
+        out[f"cli/{c['name']}/meeting.json"] = _cli_meeting_json(c["record"])
+    for c in cases["writer"]:
+        for name, data in _writer_fixture(c).items():
+            out[f"writer/{c['name']}/{name}"] = data
+    for c in cases["pipeline"]:
+        for name, data in _pipeline_fixture(c).items():
+            out[f"pipeline/{c['name']}/{name}"] = data
+    for c in cases["notes"]:
+        out[f"notes/{c['name']}.md"] = _notes_fixture(c)
+    return out
+
+
+def write_meeting_folder_fixtures():
+    for rel, data in render_meeting_folder_fixtures().items():
+        path = os.path.join(_FIXTURE_DIR, *rel.split("/"))
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as fh:
+            fh.write(data)
+
+
+class TestMeetingFolderFixtures(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.rendered = render_meeting_folder_fixtures()
+
+    def _check(self, prefix):
+        got = {k: v for k, v in self.rendered.items() if k.startswith(prefix)}
+        self.assertTrue(got, f"nothing rendered for {prefix}")
+        for rel, data in got.items():
+            self.assertEqual(_read_bytes(os.path.join(_FIXTURE_DIR, *rel.split("/"))),
+                             data, rel)
+
+    def test_slug_table_matches_cli_pipeline(self):
+        self.assertIn("tr -cd", _slug_pipeline())
+        self._check("slugs.json")
+        slugs = {e["title"]: e["slug"] for e in json.loads(self.rendered["slugs.json"])}
+        self.assertEqual(slugs["Weekly Sync"], "weekly-sync")
+        self.assertEqual(slugs["a_b-c/d\\e"], "a_b-cde")
+        self.assertEqual(slugs["!!!"], "")
+
+    def test_cli_meeting_json_matches_fixtures(self):
+        self._check("cli/")
+        for rel, data in self.rendered.items():
+            if rel.startswith("cli/"):
+                self.assertTrue(data.endswith(b"}\n"))
+                json.loads(data)
+
+    def test_transcript_writer_cases_match_fixtures(self):
+        self._check("writer/")
+
+    def test_transcribe_pipeline_cases_match_fixtures(self):
+        self._check("pipeline/")
+        for rel in self.rendered:
+            if rel.startswith("pipeline/") and rel.endswith("transcript.json"):
+                self.assertEqual(json.loads(self.rendered[rel])["model"], None)
+
+    def test_summary_input_matches_fixtures(self):
+        for rel in self.rendered:
+            if rel.startswith("pipeline/") and "summary-input" in rel:
+                self.assertEqual(
+                    _read_bytes(os.path.join(_FIXTURE_DIR, *rel.split("/"))),
+                    self.rendered[rel], rel)
+        self.assertTrue(any("summary-input-md" in r for r in self.rendered))
+
+    def test_notes_match_fixtures(self):
+        self._check("notes/")
+        self.assertIn(b"(earmark/earmark) ", self.rendered["notes/no-model.md"])
+
+    def test_fixture_inputs_are_well_formed(self):
+        cases = _fixture_cases()
+
+        def floats(obj, where):
+            if isinstance(obj, dict):
+                for k, v in obj.items():
+                    if k in ("start", "end") and v is not None:
+                        self.assertIsInstance(v, float, f"{where}.{k}")
+                    if k == "duration_s" and isinstance(v, dict):
+                        for ch, d in v.items():
+                            self.assertIsInstance(d, float, f"{where}.duration_s.{ch}")
+                    elif k == "duration_s":
+                        self.assertIsInstance(v, float, f"{where}.{k}")
+                    floats(v, f"{where}.{k}")
+            elif isinstance(obj, list):
+                for i, v in enumerate(obj):
+                    floats(v, f"{where}[{i}]")
+
+        floats(cases["writer"], "writer")
+        floats(cases["pipeline"], "pipeline")
+        for c in cases["writer"]:
+            self.assertEqual(list(c["meta"]["channels"]),
+                             ["transcribed", "skipped", "harmonized_drops", "duration_s"])
+            for seg in c["segments"]:
+                self.assertEqual(list(seg),
+                                 ["speaker", "channel", "start", "end", "text", "words"])
+        for c in cases["pipeline"]:
+            for ch in c["channels"].values():
+                if ch["status"] == "done":
+                    self.assertIn("segments", ch["transcript"])
+
+    def test_fixture_dir_has_no_stray_files(self):
+        on_disk = set()
+        for base, _dirs, names in os.walk(_FIXTURE_DIR):
+            for n in names:
+                on_disk.add(os.path.relpath(os.path.join(base, n), _FIXTURE_DIR)
+                            .replace(os.sep, "/"))
+        self.assertEqual(on_disk, set(self.rendered) | _FIXTURE_HAND_WRITTEN)
+
+
 if __name__ == "__main__":
     unittest.main()

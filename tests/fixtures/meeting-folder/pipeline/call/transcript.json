@@ -1,0 +1,93 @@
+{
+  "schema": 1,
+  "title": "Weekly sync",
+  "backend": "earmark",
+  "model": null,
+  "language": "de",
+  "languages": {
+    "near": "en",
+    "far": "de"
+  },
+  "channels": {
+    "transcribed": [
+      "near",
+      "far"
+    ],
+    "skipped": {},
+    "harmonized_drops": 0,
+    "duration_s": {
+      "near": 9.8,
+      "far": 3000.25
+    }
+  },
+  "warnings": [
+    "near: low confidence"
+  ],
+  "generated_at": "2026-11-28T10:00:00+01:00",
+  "segments": [
+    {
+      "speaker": "REMOTE",
+      "channel": "far",
+      "start": 0.5,
+      "end": 0.9,
+      "text": "Hello from far",
+      "words": null
+    },
+    {
+      "speaker": "Alex",
+      "channel": "near",
+      "start": 1.0,
+      "end": 4.2,
+      "text": "Good morning.",
+      "words": null
+    },
+    {
+      "speaker": "Alex",
+      "channel": "near",
+      "start": 10.0,
+      "end": 12.0,
+      "text": "Near at the same start",
+      "words": null
+    },
+    {
+      "speaker": "REMOTE",
+      "channel": "far",
+      "start": 10.0,
+      "end": 12.5,
+      "text": "Far at the same start",
+      "words": null
+    },
+    {
+      "speaker": "Alex",
+      "channel": "near",
+      "start": 20.5,
+      "end": 25.0,
+      "text": "He said \"hi\" 😀",
+      "words": null
+    },
+    {
+      "speaker": "Alex",
+      "channel": "near",
+      "start": 30.0,
+      "end": 31.0,
+      "text": "",
+      "words": null
+    },
+    {
+      "speaker": "Alex",
+      "channel": "near",
+      "start": 40.0,
+      "end": 42.0,
+      "text": "line one\r\nline two",
+      "words": null
+    },
+    {
+      "speaker": "REMOTE",
+      "channel": "far",
+      "start": 50.0,
+      "end": 52.0,
+      "text": "Trailing far",
+      "words": null
+    }
+  ]
+}

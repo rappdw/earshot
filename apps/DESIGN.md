@@ -235,6 +235,35 @@ optional. EarshotCore writes and reads it in pure Swift. An import validates
 the archive (no path that leaves the meeting folder, known file names only,
 size limits) before writing anything.
 
+Pinned by step 07:
+
+- **Layout.** Every entry is `<folder name>/<file>`, one level, under a single
+  top-level folder named as the meeting folder (`2026-11-28_090000_weekly-sync`).
+  The folder name parses as a meeting folder name, its slug uses only `a-z`,
+  `0-9`, `-` and `_`, and it is at most 230 bytes. A directory entry for that
+  folder is accepted on import and never written.
+- **Files.** `meeting.json` (required), `transcript.json`, `transcript.md`,
+  `notes.md`, and with audio at most one file per channel (`near_me`,
+  `far_remote`, `.wav` or `.flac`, chosen as `find_audio` does). Nothing else:
+  never `.earmark.json`, `.earmark-summary.json`, `.earshot-ignore`,
+  `monitor_stereo`, temporary files or anything unknown.
+- **Entries.** Method 0 (stored), general-purpose flags `0x0800` (UTF-8 names)
+  only, no data descriptor, no ZIP64, no encryption, a fixed DOS time of
+  1980-01-01 00:00, Unix mode 0644. Written and read in 1 MiB chunks.
+- **Limits.** `meeting.json` 1 MiB; `transcript.json`, `transcript.md` and
+  `notes.md` 64 MiB each; each audio file 2 GiB; all entries together
+  4,000,000,000 bytes; at most 16 entries. Export refuses what import would
+  refuse.
+- **Import.** Every check (structure, names, flags, sizes, every CRC, and that
+  `meeting.json` parses as a JSON object) passes before anything is written.
+  The files are then copied into a hidden staging folder beside the
+  destination and the folder is moved into place, so a meeting folder never
+  appears half written.
+- **Collision.** A folder of the same name in the meetings folder, `business/`
+  or `personal/` is reported and nothing is written. On request the import
+  goes in under the next free name (`-2`, `-3`, ... after the slug, `_2` when
+  there is none), as a new recording does.
+
 ### 4.5 Settings
 
 - **In the Keychain:** the token. Device-only, not synchronizable, readable

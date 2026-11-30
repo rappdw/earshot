@@ -167,6 +167,15 @@ skills keep working:
 | `.earmark.json`, `.earmark-summary.json` | Job state, so an interrupted run resumes. |
 | `.earshot-ignore` | Marks a recording the user chose to leave untranscribed. |
 
+The job state files keep the CLI's shape: `.earmark.json` is
+`{"jobs": {"<channel>": {"job_id", "key", "submitted_at"}}}` with channel `far`
+or `near`, and `.earmark-summary.json` is `{"key", "job_id"}`. The apps add
+their own fields (`phase`, `started_at`, `resubmits`, `failure`) and compute the
+same request keys as `request_key` in `python/transcribe.py` and `_summary_key`
+in `python/summarize.py` (SHA-256, in pure Swift), so the CLI and the apps
+resume each other's jobs. A state file that cannot be read is ignored and the
+job is submitted again, as the CLI does.
+
 Speaker labels: the near channel is the user's name from settings, or `YOU`;
 the far channel of a call is `REMOTE`; an in-person recording is `ROOM`. Every
 iPhone recording is in-person.

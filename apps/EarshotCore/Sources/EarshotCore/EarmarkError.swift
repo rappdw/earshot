@@ -16,6 +16,7 @@ public struct EarmarkError: Error, Sendable, Equatable, CustomStringConvertible 
         case unavailable(retryAfter: TimeInterval?) // 503
         case noResponse                             // status nil
         case unexpectedResponse                     // an accepted status whose body could not be read
+        case summariesNotConfigured                 // 503 on POST /v1/summaries: summaries are not configured
         case other(status: Int)                     // any other status
     }
 

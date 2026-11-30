@@ -142,7 +142,61 @@ public struct EarmarkClient: Sendable, CustomStringConvertible, CustomDebugStrin
                           route: "DELETE /v1/jobs/{id}")
     }
 
+    // MARK: Summaries
+
+    /// POST /v1/summaries. Refuses on the device, before sending, with
+    /// EarmarkRequestError: .emptyInstructions, .instructionsTooLong, .emptyTranscript.
+    public func submitSummary(transcript: String,
+                              instructions: String = SummaryInstructions.default) async throws -> AcceptedJob {
+        try Task.checkCancellation()
+        if Self.isBlank(instructions) { throw EarmarkRequestError.emptyInstructions }
+        let count = instructions.unicodeScalars.count
+        if count > SummaryInstructions.maxCharacters {
+            throw EarmarkRequestError.instructionsTooLong(characters: count,
+                                                          limit: SummaryInstructions.maxCharacters)
+        }
+        if Self.isBlank(transcript) { throw EarmarkRequestError.emptyTranscript }
+
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        let data: Data
+        do {
+            data = try encoder.encode(SummaryRequestBody(transcript: transcript, instructions: instructions))
+        } catch {
+            throw EarmarkRequestError.invalidForm("the summary request could not be encoded")
+        }
+        var headers = baseHeaders()
+        headers["Content-Type"] = "application/json"
+        let request = HTTPRequest(method: .post, url: endpoint.url(path: "/v1/summaries"),
+                                  headers: headers, body: .bytes(data), timeout: Self.requestTimeout)
+        let response = try await send(request)
+        if response.status == 503 {
+            let error = httpError(response)
+            if SummaryFailureReason.containsUTF8(error.detail, "summaries are not configured") {
+                throw EarmarkError(status: 503, detail: error.detail, reason: .summariesNotConfigured)
+            }
+            throw error
+        }
+        return try decode(AcceptedJob.self, from: response, accepted: [200, 201, 202],
+                          route: "POST /v1/summaries")
+    }
+
+    public func summary(_ id: JobID) async throws -> EarmarkSummary {
+        let response = try await send(request(.get, "/v1/jobs/\(id.rawValue)/summary"))
+        return try decode(EarmarkSummary.self, from: response, accepted: [200],
+                          route: "GET /v1/jobs/{id}/summary")
+    }
+
     // MARK: Internals
+
+    private struct SummaryRequestBody: Encodable {
+        let transcript: String
+        let instructions: String
+    }
+
+    private static func isBlank(_ text: String) -> Bool {
+        text.unicodeScalars.allSatisfy(InitialPrompt.isPythonWhitespace)
+    }
 
     private func baseHeaders() -> HTTPHeaders {
         var headers = HTTPHeaders()

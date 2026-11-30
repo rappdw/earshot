@@ -228,3 +228,29 @@ public struct EarmarkTranscript: Sendable, Equatable, Decodable {
         warnings = try c.decodeIfPresent([String].self, forKey: .warnings) ?? []
     }
 }
+
+/// GET /v1/jobs/{id}/summary (contract section 7).
+public struct EarmarkSummary: Sendable, Equatable, Decodable {
+    public let jobID: JobID?
+    public let model: String?
+    /// Verbatim, untrusted Markdown; never trimmed.
+    public let text: String
+    public let warnings: [String]
+
+    public init(jobID: JobID? = nil, model: String? = nil, text: String, warnings: [String] = []) {
+        self.jobID = jobID
+        self.model = model
+        self.text = text
+        self.warnings = warnings
+    }
+
+    private enum CodingKeys: String, CodingKey { case jobID = "job_id", model, text, warnings }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        jobID = try c.decodeIfPresent(JobID.self, forKey: .jobID)
+        model = try c.decodeIfPresent(String.self, forKey: .model)
+        text = try c.decode(String.self, forKey: .text)
+        warnings = try c.decodeIfPresent([String].self, forKey: .warnings) ?? []
+    }
+}

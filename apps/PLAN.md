@@ -10,7 +10,7 @@ the planner's job, written to `apps/steps/NN-<slug>.md`.
 |---|---|---|---|
 | 01 | Core package and transport seam | G0 | done |
 | 02 | earmark client: transcriptions | 01 | done |
-| 03 | earmark client: summaries | 02 | todo |
+| 03 | earmark client: summaries | 02 | done |
 | 04 | Job runner | 02, 03 | todo |
 | 05 | Meeting folder format | 01 | todo |
 | 06 | Library queries: list, pending, search | 05 | todo |

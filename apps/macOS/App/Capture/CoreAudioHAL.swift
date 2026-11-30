@@ -1,4 +1,5 @@
 import CoreAudio
+import EarshotCore
 import Foundation
 
 /// A failed Core Audio call. Carries the status and the name of the call, never data.
@@ -97,6 +98,27 @@ enum CoreAudioHAL {
         return try streams.map { stream in
             try get(stream, kAudioStreamPropertyVirtualFormat, initial: empty, operation: "stream format")
         }
+    }
+
+    /// Every device in kAudioHardwarePropertyDevices, in HAL order. A device whose
+    /// UID cannot be read is skipped. [] if the list cannot be read.
+    static func allDevices() -> [AudioDeviceInfo] {
+        let ids = (try? getArray(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyDevices,
+                                 zero: AudioObjectID(0), operation: "device list")) ?? []
+        var out: [AudioDeviceInfo] = []
+        for device in ids {
+            guard let uid = try? deviceUID(device) else { continue }
+            let name = (try? deviceName(device)) ?? "Unknown device"
+            let streams = (try? getArray(device, kAudioDevicePropertyStreams, scope: kAudioObjectPropertyScopeInput,
+                                         zero: AudioStreamID(0), operation: "input streams")) ?? []
+            out.append(AudioDeviceInfo(objectID: UInt32(device), uid: uid, name: name, inputStreamCount: streams.count))
+        }
+        return out
+    }
+
+    /// The UID of the aggregate's main sub-device (its clock). nil on failure.
+    static func mainSubDeviceUID(_ aggregate: AudioObjectID) -> String? {
+        try? getString(aggregate, kAudioAggregateDevicePropertyMainSubDevice, operation: "main sub-device")
     }
 
     // MARK: Processes

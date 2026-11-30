@@ -14,7 +14,8 @@ enum CaptureAnalysis {
     static func analyze(folder: URL, isCall: Bool, clocking: String?,
                         toneIntervals: [ClosedRange<Double>],
                         header: [(String, String)],
-                        diagnostics: [(String, String)]) throws -> CaptureAnalysisResult {
+                        diagnostics: [(String, String)],
+                        measureAlignment: Bool = true) throws -> CaptureAnalysisResult {
         let mode: CaptureMode = isCall ? .call : .inPerson
         var files: [CaptureSpikeReport.FileSummary] = []
         var missing: [String] = []
@@ -45,7 +46,7 @@ enum CaptureAnalysis {
         }
 
         var alignment: AlignmentReport?
-        if isCall, let near = samples[.near], let far = samples[.far] {
+        if isCall, measureAlignment, let near = samples[.near], let far = samples[.far] {
             alignment = AlignmentProbe.measure(near: near, far: far, sampleRate: CaptureLayout.sampleRate)
         }
         var exclusion: ExclusionReport?

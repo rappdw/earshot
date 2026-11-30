@@ -48,12 +48,25 @@ struct CaptureSpikeView: View {
             .pickerStyle(.segmented)
             .disabled(!model.canChangeSettings)
         }
+        if model.inputEntries.isEmpty {
+            Text("No input devices")
+        } else {
+            Picker(model.mode == .call ? "Near input" : "Room input", selection: bindable.selectedInputUID) {
+                ForEach(model.inputEntries) { entry in
+                    Text(entry.label).tag(Optional(entry.uid))
+                }
+            }
+            .disabled(!model.canChangeSettings)
+        }
+        if model.mode == .call {
+            Toggle("Pings played (measure alignment)", isOn: bindable.pingsPlayed)
+                .disabled(!model.canChangeSettings)
+        }
     }
 
     private var devices: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text("Microphone: \(model.inputName)")
-            Text("Output: \(model.outputName)")
+            Text("Output: \(model.outputName) (information only; Far records all system audio)")
             Text("Microphone permission: \(model.microphonePermission)")
         }
         .font(.callout)

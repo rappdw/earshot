@@ -26,6 +26,7 @@ the planner's job, written to `apps/steps/NN-<slug>.md`.
 | 16 | iPhone sharing and audio retention | 07, 09, 15 | todo |
 | 17 | iPhone milestone: release runbook and device checklist | 16 | todo |
 | 18 | Mac capture spike | 10 | done |
+| 18b | Capture spike: input selection | 18 | done |
 | 19 | Mac recorder | 05, 12, 18, G3 | todo |
 | 20 | Mac transcription pipeline | 04, 08, 19 | todo |
 | 21 | Mac library window | 03, 06, 20 | todo |
@@ -518,6 +519,36 @@ entitlements, `apps/LIVE-CHECKLIST.md`.
   chosen API needs.
 - The checklist has a G3 section: build and run, play a video, speak, stop,
   and what the two files must contain; plus what to report back if it fails.
+
+## Step 18b: Capture spike: input selection
+
+Added by the operator on 2026-11-30, during the G3 run. The operator works
+with the lid closed (the built-in mic is off) and uses a USB webcam mic or
+AirPods.
+
+**Goal.** Let the G3 run choose the mic without changing System Settings, and
+make the report say which devices were used.
+
+**Build.** `apps/macOS/` (the capture spike and its capture component), the
+Core report if needed, `apps/LIVE-CHECKLIST.md`.
+
+**Acceptance.**
+- The Capture Spike window has a Near input picker listing the current input
+  devices, defaulting to the system default input. In-person mode uses the
+  same picker for the room mic. The list follows devices being added or
+  removed. If the chosen device is gone at Start, Start refuses with a clear
+  message instead of recording from another device.
+- Far stays all system audio (the process tap); there is no Far picker. The
+  window shows the current output device for information.
+- The report names the input device and the output device, and in Combined
+  mode which device's clock drives the aggregate.
+- The capture component takes the input device as a parameter; it no longer
+  reads the default input itself.
+- The checklist's step 18 section says "the selected input, and speakers the
+  mic can hear (not headphones)" instead of the built-in speakers, and gains a
+  short AirPods run without pings: Near has only the operator's voice, Far has
+  the video, and "alignment was not measured" is the expected result for that
+  run only.
 
 ## Step 19: Mac recorder
 

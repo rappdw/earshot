@@ -1,4 +1,5 @@
 import CoreAudio
+import EarshotCore
 import Foundation
 import os
 
@@ -36,7 +37,7 @@ final class SystemAudioTap {
 
         var composition: [String: Any] = [
             kAudioAggregateDeviceNameKey: "earshot capture",
-            kAudioAggregateDeviceUIDKey: UUID().uuidString,
+            kAudioAggregateDeviceUIDKey: InputDeviceChoice.ownAggregateUIDPrefix + UUID().uuidString,
             kAudioAggregateDeviceIsPrivateKey: true,
             kAudioAggregateDeviceTapAutoStartKey: false,
             kAudioAggregateDeviceTapListKey: [

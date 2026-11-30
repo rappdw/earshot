@@ -19,6 +19,8 @@ public struct MeetingJobStateFile: JobStateStore {
     public static let summaryFileName = ".earmark-summary.json"
     public static let farChannel = "far"
     public static let nearChannel = "near"
+    /// The slot channel of a two-channel call sent to /v1/calls.
+    public static let callChannel = "call"
 
     public let folder: URL
     public let slot: Slot

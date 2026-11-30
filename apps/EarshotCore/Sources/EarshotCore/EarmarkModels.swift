@@ -77,13 +77,14 @@ public enum JobStatus: Sendable, Hashable, Codable {
 }
 
 public enum JobKind: Sendable, Hashable, Codable {
-    case transcription, summary
+    case transcription, summary, call
     case unknown(String)
 
     public init(rawValue: String) {
         switch rawValue {
         case "transcription": self = .transcription
         case "summary": self = .summary
+        case "call": self = .call
         default: self = .unknown(rawValue)
         }
     }
@@ -92,6 +93,7 @@ public enum JobKind: Sendable, Hashable, Codable {
         switch self {
         case .transcription: return "transcription"
         case .summary: return "summary"
+        case .call: return "call"
         case .unknown(let s): return s
         }
     }
@@ -192,11 +194,14 @@ public struct EarmarkTranscript: Sendable, Equatable, Decodable {
         public let start: Double
         public let end: Double
         public let text: String
+        /// "near" or "far" on a call; nil on a transcription. Raw and untrusted.
+        public let channel: String?
 
-        public init(start: Double, end: Double, text: String) {
+        public init(start: Double, end: Double, text: String, channel: String? = nil) {
             self.start = start
             self.end = end
             self.text = text
+            self.channel = channel
         }
     }
 
@@ -205,18 +210,26 @@ public struct EarmarkTranscript: Sendable, Equatable, Decodable {
     public let durationSeconds: Double?
     public let segments: [Segment]
     public let warnings: [String]
+    /// A call's "channels" block; nil when absent (every transcription).
+    public let channels: CallChannels?
+    /// A call's "harmonize" block; nil when absent.
+    public let harmonize: HarmonizeReport?
 
     public init(jobID: JobID? = nil, language: String? = nil, durationSeconds: Double? = nil,
-                segments: [Segment], warnings: [String] = []) {
+                segments: [Segment], warnings: [String] = [],
+                channels: CallChannels? = nil, harmonize: HarmonizeReport? = nil) {
         self.jobID = jobID
         self.language = language
         self.durationSeconds = durationSeconds
         self.segments = segments
         self.warnings = warnings
+        self.channels = channels
+        self.harmonize = harmonize
     }
 
     private enum CodingKeys: String, CodingKey {
         case jobID = "job_id", language, durationSeconds = "duration_s", segments, warnings
+        case channels, harmonize
     }
 
     public init(from decoder: any Decoder) throws {
@@ -226,6 +239,109 @@ public struct EarmarkTranscript: Sendable, Equatable, Decodable {
         durationSeconds = try c.decodeIfPresent(Double.self, forKey: .durationSeconds)
         segments = try c.decode([Segment].self, forKey: .segments)
         warnings = try c.decodeIfPresent([String].self, forKey: .warnings) ?? []
+        channels = try c.decodeIfPresent(CallChannels.self, forKey: .channels)
+        harmonize = try c.decodeIfPresent(HarmonizeReport.self, forKey: .harmonize)
+    }
+}
+
+public enum CallChannelStatus: Sendable, Hashable, Decodable {
+    case transcribed, skipped
+    case unknown(String)
+
+    public init(rawValue: String) {
+        switch rawValue {
+        case "transcribed": self = .transcribed
+        case "skipped": self = .skipped
+        default: self = .unknown(rawValue)
+        }
+    }
+
+    public var rawValue: String {
+        switch self {
+        case .transcribed: return "transcribed"
+        case .skipped: return "skipped"
+        case .unknown(let s): return s
+        }
+    }
+
+    public init(from decoder: any Decoder) throws {
+        self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+    }
+}
+
+/// One entry of a call transcript's "channels" block (contract section 15).
+public struct CallChannelReport: Sendable, Equatable, Decodable {
+    public let status: CallChannelStatus
+    /// Untrusted.
+    public let reason: String?
+    public let language: String?
+    public let durationSeconds: Double?
+    public let peakDBFS: Double?
+
+    public init(status: CallChannelStatus, reason: String? = nil, language: String? = nil,
+                durationSeconds: Double? = nil, peakDBFS: Double? = nil) {
+        self.status = status
+        self.reason = reason
+        self.language = language
+        self.durationSeconds = durationSeconds
+        self.peakDBFS = peakDBFS
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case status, reason, language, durationSeconds = "duration_s", peakDBFS = "peak_dbfs"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        status = try c.decode(CallChannelStatus.self, forKey: .status)
+        reason = try c.decodeIfPresent(String.self, forKey: .reason)
+        language = try c.decodeIfPresent(String.self, forKey: .language)
+        durationSeconds = try c.decodeIfPresent(Double.self, forKey: .durationSeconds)
+        peakDBFS = try c.decodeIfPresent(Double.self, forKey: .peakDBFS)
+    }
+}
+
+/// A call transcript's "channels" block. Read by name, never iterated.
+public struct CallChannels: Sendable, Equatable, Decodable {
+    public let near: CallChannelReport?
+    public let far: CallChannelReport?
+
+    public init(near: CallChannelReport?, far: CallChannelReport?) {
+        self.near = near
+        self.far = far
+    }
+
+    private enum CodingKeys: String, CodingKey { case near, far }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        near = try c.decodeIfPresent(CallChannelReport.self, forKey: .near)
+        far = try c.decodeIfPresent(CallChannelReport.self, forKey: .far)
+    }
+
+    public subscript(channel: MeetingChannel) -> CallChannelReport? {
+        switch channel {
+        case .near: return near
+        case .far: return far
+        }
+    }
+}
+
+public struct HarmonizeReport: Sendable, Equatable, Decodable {
+    public let enabled: Bool?
+    public let dropped: Int?
+
+    public init(enabled: Bool?, dropped: Int?) {
+        self.enabled = enabled
+        self.dropped = dropped
+    }
+
+    private enum CodingKeys: String, CodingKey { case enabled, dropped }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled)
+        dropped = try c.decodeIfPresent(Int.self, forKey: .dropped)
     }
 }
 

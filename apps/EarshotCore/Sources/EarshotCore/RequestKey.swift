@@ -48,4 +48,14 @@ public enum RequestKey {
         bytes.append(contentsOf: Array(transcript.utf8))
         return String(PortableSHA256.hexDigest(bytes).prefix(length))
     }
+
+    /// The key of a call sent to /v1/calls (DESIGN 4.2). Not a CLI key: the CLI
+    /// never makes a call job.
+    public static func call(near: AudioIdentity, far: AudioIdentity, prompt: String?,
+                            language: String?, harmonize: Bool) -> String {
+        let text = "call|\(near.fileName)|\(near.size)|\(near.modifiedSeconds)|"
+            + "\(far.fileName)|\(far.size)|\(far.modifiedSeconds)|"
+            + "\(prompt ?? "")|\(language ?? "")|\(harmonize ? "true" : "false")"
+        return String(PortableSHA256.hexDigest(Array(text.utf8)).prefix(length))
+    }
 }

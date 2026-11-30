@@ -15,7 +15,7 @@ the planner's job, written to `apps/steps/NN-<slug>.md`.
 | 05 | Meeting folder format | 01 | done |
 | 06 | Library queries: list, pending, search | 05 | done |
 | 07 | Meeting bundle | 05 | done |
-| 08 | earmark client: two-channel calls | 04, 05, G1 | todo |
+| 08 | earmark client: two-channel calls | 04, 05, G1 | done |
 | 09 | Settings, connection check, retention | 02 | todo |
 | 10 | Xcode project skeleton | 01 | done |
 | 11 | Apple platform layer: transport, Keychain, file protection | 02, 10 | todo |

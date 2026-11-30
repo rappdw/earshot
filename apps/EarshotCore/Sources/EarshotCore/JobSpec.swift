@@ -48,6 +48,52 @@ public struct TranscriptionJob: JobSpec {
     public func failure(for output: EarmarkTranscript) -> JobFailure? { nil }
 }
 
+/// A two-channel call sent to POST /v1/calls as one job.
+public struct CallJob: JobSpec {
+    public typealias Output = EarmarkTranscript
+    public let near: URL
+    public let far: URL
+    public let options: CallOptions
+    public let stagingDirectory: URL
+
+    public init(near: URL, far: URL, options: CallOptions = CallOptions(), stagingDirectory: URL) {
+        self.near = near
+        self.far = far
+        self.options = options
+        self.stagingDirectory = stagingDirectory
+    }
+
+    /// Whether the glossary is cut to fit.
+    public var promptWasTrimmed: Bool { InitialPrompt.trim(options.initialPrompt).wasTrimmed }
+
+    public func requestKey() throws -> String {
+        let language = try WhisperLanguage.normalize(options.language)
+        let nearIdentity = try Self.identity(of: near, field: "near")
+        let farIdentity = try Self.identity(of: far, field: "far")
+        return RequestKey.call(near: nearIdentity, far: farIdentity,
+                               prompt: InitialPrompt.trim(options.initialPrompt).text,
+                               language: language, harmonize: options.harmonize ?? true)
+    }
+
+    private static func identity(of url: URL, field: String) throws -> AudioIdentity {
+        let identity: AudioIdentity
+        do { identity = try AudioIdentity(of: url) } catch { throw EarmarkRequestError.fileMissing(field: field) }
+        if identity.size == 0 { throw EarmarkRequestError.fileEmpty(field: field) }
+        return identity
+    }
+
+    public func submit(using client: EarmarkClient) async throws -> AcceptedJob {
+        try await client.submitCall(near: near, far: far, options: options,
+                                    stagingDirectory: stagingDirectory).job
+    }
+
+    public func fetch(_ id: JobID, using client: EarmarkClient) async throws -> EarmarkTranscript {
+        try await client.callTranscript(id)
+    }
+
+    public func failure(for output: EarmarkTranscript) -> JobFailure? { nil }
+}
+
 public struct SummaryJob: JobSpec {
     public typealias Output = EarmarkSummary
     public let transcript: String

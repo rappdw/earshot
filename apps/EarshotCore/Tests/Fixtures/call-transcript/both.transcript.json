@@ -1,0 +1,51 @@
+{
+  "schema": 1,
+  "title": "Weekly sync",
+  "backend": "earmark",
+  "model": null,
+  "language": "en",
+  "languages": {
+    "near": "en",
+    "far": "en"
+  },
+  "channels": {
+    "transcribed": [
+      "near",
+      "far"
+    ],
+    "skipped": {},
+    "harmonized_drops": 1,
+    "duration_s": {
+      "near": 8.4,
+      "far": 12.0
+    }
+  },
+  "warnings": [],
+  "generated_at": "2026-11-30T09:30:00+01:00",
+  "segments": [
+    {
+      "speaker": "Alex",
+      "channel": "near",
+      "start": 0.0,
+      "end": 4.0,
+      "text": "Good morning, everyone.",
+      "words": null
+    },
+    {
+      "speaker": "REMOTE",
+      "channel": "far",
+      "start": 4.2,
+      "end": 8.5,
+      "text": "So the migration lands on Friday.",
+      "words": null
+    },
+    {
+      "speaker": "REMOTE",
+      "channel": "far",
+      "start": 8.6,
+      "end": 12.0,
+      "text": "Great, see you then.",
+      "words": null
+    }
+  ]
+}

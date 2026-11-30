@@ -37,6 +37,15 @@ Each item is an action and the expected result.
 - [ ] (At step 15.) The same on the iPhone, including through the chosen
       folder's bookmark. → similar speed.
 
+## Step 08: earmark client: two-channel calls
+
+- [ ] (At step 20, against earmark 1.3.) Transcribe a real call from the Mac
+      app. → `whoami` reports 1.3, the call uploads as one `/v1/calls` job,
+      and `transcript.json` labels your side with your name and the other
+      side `REMOTE`, with a `channels` block.
+- [ ] Record a call with your mic muted the whole time. → the near channel
+      is skipped and the app shows "Your microphone was silent."
+
 ## Step 10: Xcode project skeleton
 
 - [ ] Copy `apps/local.xcconfig.example` to `apps/local.xcconfig`, set your

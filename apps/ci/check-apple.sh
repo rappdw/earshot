@@ -81,13 +81,50 @@ xcodebuild -version
 DERIVED="${EARSHOT_DERIVED_DATA:-${APPS}/DerivedData}"
 COMMON=(-project "${APPS}/Earshot.xcodeproj" -derivedDataPath "${DERIVED}" -quiet)
 
+# Run xcodebuild test. -quiet hides the issue text, so on a failure print the
+# failed tests' messages from the result bundle (needs Xcode 16 or later).
+run_tests() {
+  local scheme="$1" destination="$2" bundle
+  bundle="${TMP}/${scheme}.xcresult"
+  if xcodebuild test -scheme "${scheme}" -destination "${destination}" "${COMMON[@]}" \
+       -resultBundlePath "${bundle}" CODE_SIGNING_ALLOWED=NO; then
+    return 0
+  fi
+  echo "check-apple: ${scheme} tests failed, failing tests and their messages:" >&2
+  xcrun xcresulttool get test-results tests --path "${bundle}" 2>/dev/null | python3 -I -c '
+import json, sys
+
+def walk(node, trail):
+    name = node.get("name", "")
+    kind = node.get("nodeType", "")
+    children = node.get("children", [])
+    if kind == "Failure Message":
+        print("  " + " > ".join(trail) + ": " + name)
+        return
+    if kind == "Test Case" and node.get("result") == "Failed":
+        if not any(c.get("nodeType") == "Failure Message" for c in children):
+            print("  " + " > ".join(trail + [name]) + ": (no failure message; possible crash)")
+    for child in children:
+        walk(child, trail + [name] if kind in ("Test Case", "Test Suite", "Unit test bundle") else trail)
+
+try:
+    data = json.load(sys.stdin)
+except ValueError:
+    print("  (could not read the result bundle)")
+    sys.exit(0)
+for root in data.get("testNodes", []):
+    walk(root, [])
+' >&2 || true
+  return 1
+}
+
 UDID="$(xcrun simctl list --json devices available | python3 -I "${APPS}/ci/apple_config.py" --pick-simulator)"
 
 echo "check-apple: testing EarshotiOS on simulator ${UDID}"
-xcodebuild test -scheme EarshotiOS -destination "id=${UDID}" "${COMMON[@]}" CODE_SIGNING_ALLOWED=NO
+run_tests EarshotiOS "id=${UDID}"
 
 echo "check-apple: testing EarshotMac"
-xcodebuild test -scheme EarshotMac -destination 'platform=macOS' "${COMMON[@]}" CODE_SIGNING_ALLOWED=NO
+run_tests EarshotMac 'platform=macOS'
 
 echo "check-apple: building EarshotiOS for a device (Release, unsigned)"
 xcodebuild build -scheme EarshotiOS -configuration Release -destination 'generic/platform=iOS' \

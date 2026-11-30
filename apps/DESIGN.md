@@ -304,3 +304,7 @@ These are not the operator's. A planner may change one with a reason.
 - HTTPS only. A private CA is installed on the device per `APPLE-SETUP.md`;
   the apps do no certificate pinning.
 - 16 kHz mono FLAC is also the archive format, not only the upload format.
+- The Mac app captures system audio with a Core Audio process tap (a private,
+  mono, global tap that excludes the app's own process) read through a
+  private aggregate device, and the mic through Core Audio. ScreenCaptureKit
+  is the fallback. Step 18 chose this; gate G3 confirms or replaces it.

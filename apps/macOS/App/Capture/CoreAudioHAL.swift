@@ -1,0 +1,121 @@
+import CoreAudio
+import Foundation
+
+/// A failed Core Audio call. Carries the status and the name of the call, never data.
+struct HALError: Error, Equatable, CustomStringConvertible {
+    let operation: String
+    let status: OSStatus
+
+    var description: String { "\(operation) failed with status \(status)" }
+}
+
+/// Thin wrappers over AudioObjectGetPropertyData and AudioObjectSetPropertyData.
+enum CoreAudioHAL {
+    static func address(_ selector: AudioObjectPropertySelector,
+                        scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal) -> AudioObjectPropertyAddress {
+        AudioObjectPropertyAddress(mSelector: selector, mScope: scope, mElement: kAudioObjectPropertyElementMain)
+    }
+
+    // MARK: Generic reads
+
+    static func get<T>(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector,
+                       scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal,
+                       initial: T, operation: String) throws -> T {
+        var addr = address(selector, scope: scope)
+        var size = UInt32(MemoryLayout<T>.size)
+        var value = initial
+        let status = withUnsafeMutableBytes(of: &value) { raw in
+            AudioObjectGetPropertyData(object, &addr, 0, nil, &size, raw.baseAddress!)
+        }
+        guard status == noErr else { throw HALError(operation: operation, status: status) }
+        return value
+    }
+
+    static func getArray<T>(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector,
+                            scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal,
+                            zero: T, operation: String) throws -> [T] {
+        var addr = address(selector, scope: scope)
+        var size: UInt32 = 0
+        let sizeStatus = AudioObjectGetPropertyDataSize(object, &addr, 0, nil, &size)
+        guard sizeStatus == noErr else { throw HALError(operation: operation, status: sizeStatus) }
+        let count = Int(size) / MemoryLayout<T>.stride
+        guard count > 0 else { return [] }
+        var values = [T](repeating: zero, count: count)
+        var ioSize = UInt32(count * MemoryLayout<T>.stride)
+        let status = values.withUnsafeMutableBytes { raw in
+            AudioObjectGetPropertyData(object, &addr, 0, nil, &ioSize, raw.baseAddress!)
+        }
+        guard status == noErr else { throw HALError(operation: operation, status: status) }
+        return Array(values.prefix(Int(ioSize) / MemoryLayout<T>.stride))
+    }
+
+    static func getString(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector,
+                          operation: String) throws -> String {
+        var addr = address(selector)
+        var size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+        var value: Unmanaged<CFString>?
+        let status = AudioObjectGetPropertyData(object, &addr, 0, nil, &size, &value)
+        guard status == noErr, let value else { throw HALError(operation: operation, status: status) }
+        return value.takeRetainedValue() as String
+    }
+
+    // MARK: Devices
+
+    /// nil when there is no default device or the read fails.
+    static func defaultInputDevice() -> AudioObjectID? {
+        defaultDevice(kAudioHardwarePropertyDefaultInputDevice)
+    }
+
+    static func defaultOutputDevice() -> AudioObjectID? {
+        defaultDevice(kAudioHardwarePropertyDefaultOutputDevice)
+    }
+
+    private static func defaultDevice(_ selector: AudioObjectPropertySelector) -> AudioObjectID? {
+        let id = try? get(AudioObjectID(kAudioObjectSystemObject), selector,
+                          initial: AudioObjectID(kAudioObjectUnknown), operation: "default device")
+        guard let id, id != AudioObjectID(kAudioObjectUnknown) else { return nil }
+        return id
+    }
+
+    static func deviceUID(_ device: AudioObjectID) throws -> String {
+        try getString(device, kAudioDevicePropertyDeviceUID, operation: "device UID")
+    }
+
+    static func deviceName(_ device: AudioObjectID) throws -> String {
+        try getString(device, kAudioObjectPropertyName, operation: "device name")
+    }
+
+    static func nominalSampleRate(_ device: AudioObjectID) throws -> Double {
+        try get(device, kAudioDevicePropertyNominalSampleRate, initial: Float64(0), operation: "sample rate")
+    }
+
+    /// The virtual format of each input stream, in stream order.
+    static func inputStreamFormats(_ device: AudioObjectID) throws -> [AudioStreamBasicDescription] {
+        let streams = try getArray(device, kAudioDevicePropertyStreams, scope: kAudioObjectPropertyScopeInput,
+                                   zero: AudioStreamID(0), operation: "input streams")
+        let empty = AudioStreamBasicDescription()
+        return try streams.map { stream in
+            try get(stream, kAudioStreamPropertyVirtualFormat, initial: empty, operation: "stream format")
+        }
+    }
+
+    // MARK: Processes
+
+    /// The Core Audio process objects whose PID is this process's. Empty until
+    /// the process has used the HAL.
+    static func ownProcessObjects() throws -> [AudioObjectID] {
+        let all = try getArray(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyProcessObjectList,
+                               zero: AudioObjectID(0), operation: "process list")
+        let me = getpid()
+        return all.filter { object in
+            let pid = try? get(object, kAudioProcessPropertyPID, initial: pid_t(0), operation: "process PID")
+            return pid == me
+        }
+    }
+
+    // MARK: Time
+
+    static func hostNanosNow() -> UInt64 {
+        AudioConvertHostTimeToNanos(AudioGetCurrentHostTime())
+    }
+}

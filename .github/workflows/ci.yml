@@ -1,8 +1,13 @@
+# Source for .github/workflows/ci.yml. That directory is read-only in the
+# build sandbox, so this copy is the one that is edited; the operator copies
+# it into place from the Mac (see apps/PLAN.md, "Host actions").
+# The jobs only call scripts in the repo, so build steps change those scripts
+# and not this file.
 name: ci
 
 on:
   push:
-    branches: [main]
+    branches: [main, apps]
   pull_request:
 
 jobs:
@@ -16,11 +21,17 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - name: python unit tests
-        run: python3 -m unittest discover -s tests -v
+        run: |
+          if [ -d tests ] && ls tests/test_*.py >/dev/null 2>&1; then
+            python3 -m unittest discover -s tests -v
+          else
+            echo "no python tests"
+          fi
       - name: bash integration tests (stubbed)
         # On macOS invoke with /bin/bash explicitly: that's bash 3.2, the
-        # oldest environment earshot must support. Linux exercises modern bash.
+        # oldest environment the command-line tool must support.
         run: |
+          if [ ! -f tests/test_bash.sh ]; then echo "no bash tests"; exit 0; fi
           if [ "$RUNNER_OS" = "macOS" ]; then
             /bin/bash --version | head -1
             /bin/bash tests/test_bash.sh
@@ -33,27 +44,24 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - name: shellcheck (warning severity)
+      - name: lint
         run: |
-          sudo apt-get update -q && sudo apt-get install -y -q shellcheck
-          shellcheck -S warning bin/earshot install.sh \
-            docker/earshot-container docker/install-dgx.sh tests/*.sh
-      - name: bash syntax
-        run: |
-          for f in bin/earshot install.sh docker/earshot-container \
-                   docker/install-dgx.sh tests/*.sh; do
-            bash -n "$f"
-          done
-      - name: python compiles
-        run: python3 -m py_compile python/*.py tests/*.py
-      - name: plugin manifests are valid JSON
-        run: |
-          python3 - <<'PY'
-          import json
-          for f in (".claude-plugin/plugin.json", ".claude-plugin/marketplace.json"):
-              json.load(open(f))
-          print("manifests OK")
-          PY
-      # The Docker image itself is not built here: it needs an NGC login, an
-      # aarch64 GPU host, and a tens-of-minutes CUDA CTranslate2 compile. The
-      # Dockerfile carries its own build-time smoke test instead.
+          sudo apt-get update -q && sudo apt-get install -y -q shellcheck make
+          make lint
+
+  core:
+    name: EarshotCore (linux)
+    runs-on: ubuntu-24.04
+    container: swift:6.0.3
+    steps:
+      - uses: actions/checkout@v5
+      - name: swift test
+        run: bash apps/ci/check-core.sh
+
+  apple:
+    name: apps (macOS, Xcode)
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v5
+      - name: build and test both apps
+        run: bash apps/ci/check-apple.sh

@@ -42,3 +42,16 @@ Each item is an action and the expected result.
 - [ ] Run EarshotiOS on the iPhone. → it installs under your team, shows the
       same screen, and is labelled "earshot" under the icon.
 - [ ] On the Mac, run `make check-apple`. → it ends with `check-apple: OK`.
+
+## Gates G1 and G2: earmark 1.2 and 1.3 on the Spark
+
+- [ ] Rebuild earmark on the Spark (schema 8). → `GET /healthz` answers
+      `{"status": "ok"}` without a token, and `GET /v1/whoami` with the
+      operator token answers `{"label": "operator", "api_version": "1.3"}`.
+- [ ] Send a real two-channel call to `POST /v1/calls`. → the job finishes,
+      the transcript has `channel` on each segment, and `harmonize.dropped`
+      is plausible for a call without headphones.
+- [ ] `earmark token add <label>` on the Spark, then `whoami` with that
+      token. → it answers the label; a `GET /jobs` with it is 403, and the
+      operator token gets 404 on that person's job ids.
+- [ ] `earmark token revoke <label>`. → the token gets 401 everywhere.

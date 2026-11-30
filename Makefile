@@ -24,4 +24,5 @@ lint:
 	   shellcheck -S warning $(SH_FILES) && echo "shellcheck OK"; \
 	 else echo "shellcheck not installed, skipped (CI runs it)"; fi
 	@if ls python/*.py >/dev/null 2>&1; then python3 -m py_compile python/*.py tests/*.py && echo "python compiles"; fi
+	@python3 -I apps/ci/trim_prompt_cases.py --check && echo "trim_prompt table matches python/earmark.py"
 	@python3 -c 'import json; [json.load(open(f)) for f in (".claude-plugin/plugin.json", ".claude-plugin/marketplace.json")]; print("manifests OK")'

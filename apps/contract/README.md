@@ -11,6 +11,6 @@ text, pins it by hash, and changes it only additively.
 routes, fields and error messages without access to earmark's repo.
 
 Replace it with the new text when earmark ships a new version, and add a row
-above. Expected: 1.2 adds `POST /v1/calls` (earmark step 39); 1.3 adds
-per-person tokens and `GET /v1/whoami` (earmark step 40). Do not edit the copy
+above. Expected: 1.2 adds `POST /v1/calls` and `GET /v1/whoami` (earmark
+step 39); 1.3 adds per-person tokens (earmark step 40). Do not edit the copy
 by hand.

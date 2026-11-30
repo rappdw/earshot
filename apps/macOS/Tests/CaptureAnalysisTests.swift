@@ -23,10 +23,12 @@ import Testing
         defer { try? FileManager.default.removeItem(at: folder) }
         try writeCall(nearDelay: 0.040, into: folder)
         let result = try analyze(folder)
-        #expect(result.passed, "\(result.problems)")
-        #expect(result.offsetsMs.count == 5)
-        for offset in result.offsetsMs { #expect(abs(offset - 40) <= 2) }
-        #expect(result.reportText.contains("RESULT: PASS"))
+        #expect(result.passed, "problems \(result.problems)\n\(result.reportText)")
+        #expect(result.offsetsMs.count == 5, "offsets \(result.offsetsMs)\n\(result.reportText)")
+        for offset in result.offsetsMs {
+            #expect(abs(offset - 40) <= 2, "offset \(offset) ms, offsets \(result.offsetsMs)")
+        }
+        #expect(result.reportText.contains("RESULT: PASS"), "\(result.reportText)")
         #expect(result.reportText.contains("diag overloads: 0"))
     }
 
@@ -35,9 +37,10 @@ import Testing
         defer { try? FileManager.default.removeItem(at: folder) }
         try writeCall(nearDelay: 0.250, into: folder)
         let result = try analyze(folder)
-        #expect(!result.passed)
-        #expect(result.problems.contains { $0.contains("250") })
-        #expect(result.reportText.contains("RESULT: FAIL"))
+        #expect(!result.passed, "\(result.reportText)")
+        #expect(result.problems.contains { $0.contains("250") },
+                "offsets \(result.offsetsMs), problems \(result.problems)\n\(result.reportText)")
+        #expect(result.reportText.contains("RESULT: FAIL"), "\(result.reportText)")
     }
 
     @Test func inPersonNeedsOnlyFar() throws {
@@ -46,8 +49,8 @@ import Testing
         let far = SyntheticSignal.sine(freq: 440, amp: 0.3, seconds: 2, rate: rate)
         try ChannelFileWriterTests.write(far, rate: rate, to: folder.appendingPathComponent("far_remote.flac"))
         let result = try analyze(folder, isCall: false)
-        #expect(result.passed, "\(result.problems)")
-        #expect(result.offsetsMs.isEmpty)
+        #expect(result.passed, "problems \(result.problems)\n\(result.reportText)")
+        #expect(result.offsetsMs.isEmpty, "offsets \(result.offsetsMs)")
     }
 
     @Test func missingFileIsReported() throws {
@@ -56,8 +59,8 @@ import Testing
         let far = SyntheticSignal.sine(freq: 440, amp: 0.3, seconds: 2, rate: rate)
         try ChannelFileWriterTests.write(far, rate: rate, to: folder.appendingPathComponent("far_remote.flac"))
         let result = try analyze(folder)
-        #expect(!result.passed)
-        #expect(result.problems.contains("near_me.flac is missing"))
-        #expect(result.reportText.contains("missing: near_me.flac"))
+        #expect(!result.passed, "\(result.reportText)")
+        #expect(result.problems.contains("near_me.flac is missing"), "problems \(result.problems)")
+        #expect(result.reportText.contains("missing: near_me.flac"), "\(result.reportText)")
     }
 }

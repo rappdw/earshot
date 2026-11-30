@@ -36,6 +36,64 @@ struct AlignmentProbeTests {
         }
     }
 
+    @Test func loudNoiseRaisesTheThreshold() {
+        // Noise at about -45 dB RMS is above the fixed -50 dB floor, so only the
+        // "floor + 20 dB" rule lets the pings stand out.
+        let noise = SyntheticAudio.noise(amp: pow(10, -40.0 / 20), count: 11 * rate, seed: 11)
+        let signal = SyntheticAudio.mixed(noise, pings(amp: pow(10, -10.0 / 20)))
+        let found = AlignmentProbe.onsets(in: signal, sampleRate: rate)
+        #expect(found.count == 5)
+        for (n, t) in zip(found, pingTimes) {
+            #expect(abs(Double(n) / Double(rate) - t) < 0.002)
+        }
+    }
+
+    @Test func steadySoundJustOverThresholdIsOneOnset() {
+        // 1 s of silence, then 3 s of a 500 Hz tone at -45 dB RMS: 5 dB over the
+        // -50 dB threshold, so every window is loud and none is quiet. Loosening
+        // the quiet rule would start a new onset every second.
+        let tone = SyntheticAudio.sine(freq: 500, amp: 0.008, seconds: 3, rate: rate)
+        let signal = [Float](repeating: 0, count: rate) + tone
+        let found = AlignmentProbe.onsets(in: signal, sampleRate: rate)
+        #expect(found.count == 1)
+        #expect(abs(Double(found[0]) / Double(rate) - 1.0) < 0.01)
+    }
+
+    @Test func quietLeadIs300ms() {
+        // A loud tone to 1.05 s, then a ping at 1.2 s: only 150 ms of quiet
+        // before it, so the ping is not an onset.
+        let tone = SyntheticAudio.sine(freq: 500, amp: 0.3, seconds: 1.05, rate: rate)
+        let ping = pings([1.2], seconds: 3)
+        let signal = SyntheticAudio.mixed(tone, ping)
+        let found = AlignmentProbe.onsets(in: signal, sampleRate: rate)
+        #expect(found.count == 1)
+        #expect(Double(found[0]) / Double(rate) < 0.01)
+    }
+
+    @Test func onsetsOffTheWindowGridAreWithin1ms() {
+        let times = [1.0037, 3.0052, 5.0081, 7.0096, 9.0023]
+        let found = AlignmentProbe.onsets(in: pings(times), sampleRate: rate)
+        #expect(found.count == 5)
+        for (n, t) in zip(found, times) {
+            #expect(abs(Double(n) / Double(rate) - t) < 0.001)
+        }
+    }
+
+    @Test func ringingBeforeAPingDoesNotHideIt() {
+        // 10 ms at about -53 dB just before each ping, as a resampler leaves.
+        let ring = SyntheticAudio.sine(freq: 2000, amp: 0.003, seconds: 0.010, rate: rate)
+        var signal = pings()
+        for t in pingTimes {
+            let start = Int(t * Double(rate)) - ring.count
+            for (k, v) in ring.enumerated() { signal[start + k] += v }
+        }
+        let found = AlignmentProbe.onsets(in: signal, sampleRate: rate)
+        #expect(found.count == 5)
+        for (n, t) in zip(found, pingTimes) {
+            #expect(abs(Double(n) / Double(rate) - t) < 0.002)
+        }
+    }
+
     @Test func refractorySuppressesDoubles() {
         let found = AlignmentProbe.onsets(in: pings([1.0, 1.5, 3.0], seconds: 5), sampleRate: rate)
         #expect(found.count == 2)

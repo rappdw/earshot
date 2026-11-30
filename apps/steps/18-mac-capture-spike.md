@@ -795,7 +795,7 @@ ms`, `start lead far ms` (separate only), `write error` (when present).
   - `floor` is the 10th percentile of the window dBs (sorted ascending, index
     `count / 10`). `threshold = max(floor + 20, -50)`.
   - Window `i` is an onset when `dB[i] >= threshold`, every one of the
-    previous 30 windows that exist is `< threshold - 10`, and `i` is at least
+    previous 30 windows that exist is `< threshold` (see Orchestrator additions), and `i` is at least
     100 windows after the previous onset.
   - The onset sample is the first `n` in `max(0, (i-1)w) ..< (i+1)w` with
     `|x[n]| >= 10^(threshold/20)`, or else `i*w`.
@@ -1071,3 +1071,66 @@ which only the operator flips.
 - A real-time-safe ring buffer in the IO callback.
 - ScreenCaptureKit (step 18a, only if G3 calls for it).
 - Removing or hiding the debug window for release (step 19 or 23).
+
+## Orchestrator additions
+
+Approved after CI's first macOS run failed `CaptureAnalysisTests`:
+
+- `apps/ci/check-apple.sh` runs each `xcodebuild test` with a result bundle and,
+  on failure, prints the failed tests' messages (`xcresulttool get test-results
+  tests`). The script's checks are otherwise unchanged.
+- `CaptureAnalysisTests` expectations print the measured offsets, problems and
+  the report text.
+
+Fix for that failure (recorded here, not an interface change): section 5.7
+required the 30 windows before an onset to be below `threshold - 10`. A
+resampler rings about 10 dB above that just before a burst (reproduced on Linux
+with a windowed-sinc 3:1 resampler: ringing at -57 dB against a threshold of
+-50), so no ping was found and both call tests had zero pairs. The rule is now
+"below the threshold". The alignment tolerances in 5.7 are unchanged.
+`AlignmentProbeTests.ringingBeforeAPingDoesNotHideIt` covers it. Also,
+`CoreAudioHAL.get` passes its value through `withUnsafeMutableBytes` to remove a
+compiler warning.
+
+Also approved (round 3 verifier):
+
+- `LIVE-CHECKLIST.md` has one more step 18 item, starting "(Also from step 18's
+  verifier.)". It covers closing the Capture Spike window mid-recording and a
+  possible over-release in `SystemAudioTap.probePermission`.
+- `AlignmentProbeTests.loudNoiseRaisesTheThreshold` pins the `floor + 20 dB`
+  rule, since the -50 dB noise test sits below the fixed -50 dB limit.
+- `check-apple.sh` prints "(no failure message; possible crash)" for a failed
+  test that has no failure message.
+
+
+Also approved (round 4 verifier): three tests in `AlignmentProbeTests` pin onset
+rules that had none. Each was checked against its mutant.
+
+- `steadySoundJustOverThresholdIsOneOnset`: fails if the quiet check is loosened
+  to `threshold + 10`.
+- `quietLeadIs300ms`: fails if the quiet lead is cut to one window.
+- `onsetsOffTheWindowGridAreWithin1ms`: pings at 1.0037 s and similar; fails if
+  the onset sample is replaced by the window start.
+
+## Operator answers (2026-11-30)
+
+- **Step accepted after round 5 (option A).** The operator accepted the step
+  with CI as the final check. The round 5 verifier found the CI fix real, and
+  the gate green. It also found that these mutants of the onset detector's
+  tuning constants survive every test. They are a follow-up for step 19,
+  when the detector stops being spike-only:
+  - quiet lead `quietWindows` 16 (160 ms) or 60 (600 ms) instead of 30;
+  - refractory `refractoryWindows` 60 (0.6 s) or 150 (1.5 s) instead of 100;
+  - threshold `max(floor + 10, -50)` or `max(floor + 30, -50)` instead of +20;
+  - the 10th-percentile floor replaced by `dBs.min()!`;
+  - the sample search starting at `i * w` instead of `(i - 1) * w`;
+  - the amplitude threshold `pow(10, (threshold + 20) / 20)`;
+  - `windowSeconds = 0.020` instead of 0.010;
+  - `windowCount >= 1` instead of 2.
+  Suggested boundary tests: pings 0.29 s and 0.31 s after a quiet lead;
+  doubles 0.95 s and 1.05 s apart; noise where floor+10, +20 and +30
+  differ; a file with under 10% quiet windows; a ping beginning in the last
+  samples of a window; a slowly ramping ping.
+- **Watch at G3:** the looser quiet rule makes speech onsets easier to
+  detect, so speech heard on both channels could push the spread past 40 ms
+  (a false FAIL, never a false PASS). The report shows the offsets.

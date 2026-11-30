@@ -63,8 +63,11 @@ public enum AlignmentProbe {
     public static let pairWindow: ClosedRange<Double> = -0.1...0.3
 
     /// Onset sample indexes, ascending. An onset is a 10 ms window that is loud
-    /// against the file's own noise floor, after 300 ms that were quiet, and at
-    /// least 1 s after the previous onset.
+    /// against the file's own noise floor, after 300 ms in which no window
+    /// reached the threshold, and at least 1 s after the previous onset.
+    /// "Quiet" means below the threshold itself, not 10 dB under it: a resampler
+    /// rings a little before a burst, and a 10 dB margin made that ringing hide
+    /// the burst (found in CI, step 18).
     public static func onsets(in samples: [Float], sampleRate: Int) -> [Int] {
         let w = Int((Double(sampleRate) * windowSeconds).rounded())
         guard w > 0 else { return [] }
@@ -84,7 +87,7 @@ public enum AlignmentProbe {
 
         let floor = dBs.sorted()[windowCount / 10]
         let threshold = max(floor + 20, -50)
-        let quietBelow = threshold - 10
+        let quietBelow = threshold
         let quietWindows = Int((quietLeadSeconds / windowSeconds).rounded())
         let refractoryWindows = Int((refractorySeconds / windowSeconds).rounded())
         let amplitudeThreshold = pow(10, threshold / 20)

@@ -24,7 +24,9 @@ enum CoreAudioHAL {
         var addr = address(selector, scope: scope)
         var size = UInt32(MemoryLayout<T>.size)
         var value = initial
-        let status = AudioObjectGetPropertyData(object, &addr, 0, nil, &size, &value)
+        let status = withUnsafeMutableBytes(of: &value) { raw in
+            AudioObjectGetPropertyData(object, &addr, 0, nil, &size, raw.baseAddress!)
+        }
         guard status == noErr else { throw HALError(operation: operation, status: status) }
         return value
     }

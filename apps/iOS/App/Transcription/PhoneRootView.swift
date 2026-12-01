@@ -4,6 +4,7 @@ import SwiftUI
 /// active, the route becoming ready, and the move to the background.
 struct PhoneRootView: View {
     let model: AppModel
+    let retention: RetentionModel
     @Environment(TranscriptionModel.self) private var transcriptions
     @Environment(LibraryModel.self) private var library
     @Environment(\.scenePhase) private var scenePhase
@@ -20,6 +21,10 @@ struct PhoneRootView: View {
                     library.enteredBackground()
                 default: break
                 }
+            }
+            .onChange(of: scenePhase, initial: true) {
+                retention.scenePhaseChanged(isActive: scenePhase == .active,
+                                            isBackground: scenePhase == .background)
             }
             .onChange(of: model.route) {
                 transcriptions.runPass()

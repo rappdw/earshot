@@ -10,5 +10,25 @@
 	<array>
 		<string>audio</string>
 	</array>
+	<key>UTExportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>$(EARSHOT_BUNDLE_ID_PREFIX).earshot.meeting-bundle</string>
+			<key>UTTypeDescription</key>
+			<string>earshot meeting</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>earshotmeeting</string>
+				</array>
+			</dict>
+		</dict>
+	</array>
 </dict>
 </plist>

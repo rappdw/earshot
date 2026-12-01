@@ -16,6 +16,8 @@ struct RecordingRow: Identifiable, Equatable, Sendable {
     let hasNotes: Bool
     /// Rename, delete and the meeting screen are offered.
     let canEdit: Bool
+    /// The meeting has a transcript and its channel audio was removed.
+    let audioRemoved: Bool
 }
 
 /// Where the microphone permission comes from. Tests pass fixed answers.
@@ -351,7 +353,8 @@ final class RecorderModel {
             RecordingRow(id: row.id, title: row.title,
                          dateText: row.startedAt?.formatted(date: .abbreviated, time: .shortened) ?? "",
                          durationText: row.durationText, statusText: row.statusText, folderName: row.folderName,
-                         hasTranscript: row.hasTranscript, hasNotes: row.hasNotes, canEdit: row.canEdit)
+                         hasTranscript: row.hasTranscript, hasNotes: row.hasNotes, canEdit: row.canEdit,
+                         audioRemoved: row.audioRemoved)
         }
     }
 }

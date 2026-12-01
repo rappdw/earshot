@@ -1,3 +1,4 @@
+import EarshotCore
 import SwiftUI
 
 /// The iPhone's main screen: the record panel and the recordings list.
@@ -8,6 +9,7 @@ struct PhoneHomeView: View {
     @Environment(\.openURL) private var openURL
     @State private var pendingDelete: RenameTarget?
     @State private var renaming: RenameTarget?
+    @State private var sharing: ShareTarget?
     @State private var refusal: String?
 
     var body: some View {
@@ -69,6 +71,9 @@ struct PhoneHomeView: View {
         .task { await model.refreshList() }
         .sheet(item: $renaming) { target in
             RenameSheet(target: target)
+        }
+        .sheet(item: $sharing) { target in
+            ShareOptionsSheet(target: target)
         }
         .confirmationDialog("Delete this meeting?", isPresented: deleteDialogShown, titleVisibility: .visible,
                             presenting: pendingDelete) { target in
@@ -145,6 +150,11 @@ struct PhoneHomeView: View {
         } label: {
             Label("Rename", systemImage: "pencil")
         }
+        Button {
+            sharing = ShareTarget(id: row.folderName, title: row.title)
+        } label: {
+            Label("Share", systemImage: "square.and.arrow.up")
+        }
     }
 
     @ViewBuilder private func rowBody(_ row: RecordingRow) -> some View {
@@ -166,6 +176,11 @@ struct PhoneHomeView: View {
                 Text(verbatim: status.text)
                     .font(.footnote)
                     .foregroundStyle(status.canRetry ? Color.red : Color.secondary)
+            }
+            if row.audioRemoved {
+                Text(verbatim: MeetingListRow.audioRemovedText)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
             }
             if !summaryText.isEmpty {
                 Text(verbatim: summaryText)

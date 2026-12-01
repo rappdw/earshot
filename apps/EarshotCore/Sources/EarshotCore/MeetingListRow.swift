@@ -15,9 +15,14 @@ public struct MeetingListRow: Sendable, Equatable, Identifiable {
     public let recorderState: MeetingRecorderState
     public let hasTranscript: Bool
     public let hasNotes: Bool
+    /// hasTranscript, recorderState == .none, and no channel audio file.
+    public let audioRemoved: Bool
+
+    public static let audioRemovedText = "Audio removed"
 
     public init(id: String, folderName: String, title: String, startedAt: Date?, durationText: String,
-                recorderState: MeetingRecorderState, hasTranscript: Bool, hasNotes: Bool) {
+                recorderState: MeetingRecorderState, hasTranscript: Bool, hasNotes: Bool,
+                audioRemoved: Bool = false) {
         self.id = id
         self.folderName = folderName
         self.title = title
@@ -26,6 +31,7 @@ public struct MeetingListRow: Sendable, Equatable, Identifiable {
         self.recorderState = recorderState
         self.hasTranscript = hasTranscript
         self.hasNotes = hasNotes
+        self.audioRemoved = audioRemoved
     }
 
     /// "Recording", "Saving" or "".
@@ -57,7 +63,8 @@ public struct MeetingListRow: Sendable, Equatable, Identifiable {
             return MeetingListRow(
                 id: entry.id, folderName: name, title: entry.title ?? name, startedAt: entry.startedAt,
                 durationText: entry.durationSeconds.map { RecordingTimeText.elapsed($0) } ?? "",
-                recorderState: state, hasTranscript: entry.hasTranscript, hasNotes: entry.hasNotes)
+                recorderState: state, hasTranscript: entry.hasTranscript, hasNotes: entry.hasNotes,
+                audioRemoved: entry.hasTranscript && state == .none && !entry.hasAudio)
         }
     }
 }

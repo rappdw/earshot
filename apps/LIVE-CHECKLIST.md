@@ -238,6 +238,52 @@ Each item is an action and the expected result.
       without a second job in earmark's log (one POST, or a deduplicated
       second one within 10 minutes).
 
+## Step 16: iPhone sharing and audio retention
+
+- [ ] S1, AirDrop a bundle to a Mac. Open a transcribed and summarized
+      meeting, Share, leave Include audio on, Send to earshot on a Mac,
+      AirDrop, choose your Mac, and keep the sheet open until it says Sent.
+      → On the Mac, `~/Downloads/<folder>.earshotmeeting` exists; `unzip -t`
+      reports no errors and lists `meeting.json`, `transcript.json`,
+      `transcript.md`, `notes.md` and `far_remote.flac` under one folder.
+      (Step 22 imports it.)
+- [ ] S2, bundle without audio. Same, with Include audio off. → The archive
+      lists no audio file and is a few KB to a few hundred KB.
+- [ ] S3, Save to Files. Share, Share as text, Save to Files, On My iPhone,
+      Save. Then the same with Send to earshot on a Mac. → Files shows
+      `<folder>-transcript.md`, `<folder>-notes.md` and the bundle; the
+      Markdown files open with the same text as the meeting screen; the
+      bundle's size in Files matches what S1 produced.
+- [ ] S4, the share sheet. Open each share choice. → AirDrop and Save to Files
+      are offered; Mail, Messages, Copy, Print, Markup, Books, SharePlay,
+      Reading List, Save Image and any social service are not; no row of
+      suggested people. The notice "Choose AirDrop or Save to Files. Other
+      apps can send it off this iPhone." is shown. (Third-party apps or Notes
+      may appear in the app row; that is the documented limit.)
+- [ ] S5, cleanup and protection. Run the iOS tests on the device (Xcode, the
+      phone as destination): `SharingWiringTests` and
+      `DeviceFileProtectionTests` pass. Then start a share and, with the sheet
+      open, download the app container (Xcode, Devices, the app, Download
+      Container): `tmp/Outgoing/<UUID>/` holds the file. Cancel the sheet and
+      download again. → `tmp/Outgoing` is empty. Repeat after a completed
+      AirDrop. → empty.
+- [ ] S6, retention. In Settings set audio retention to 1 day. Pick a
+      transcribed meeting recorded more than a day ago (or turn off automatic
+      date and time and set the date 2 days ahead), then bring earshot to the
+      foreground. → The row shows "Audio removed"; the transcript and summary
+      open unchanged; Share shows "Audio removed" instead of the switch, and a
+      bundle holds no audio. Restore automatic date and time.
+- [ ] S7, retention keeps pending audio. With WireGuard off, record 30 seconds
+      and stop (it waits for earmark). Set the date 30 days ahead and open
+      earshot. → No "Audio removed" on that row. Restore the date and turn
+      WireGuard on. → It uploads and is transcribed.
+- [ ] S8, retention off. Set retention to 0 days and repeat S6's date change.
+      → No audio is removed.
+- [ ] S9, a long share. Share a 2-hour meeting with audio by AirDrop to the
+      Mac. → The sheet shows a progress state while it prepares, the transfer
+      completes, `unzip -t` passes on the Mac, and `tmp/Outgoing` is empty
+      afterwards.
+
 ## Step 18: Mac capture spike (gate G3)
 
 **Passed 2026-11-30 on macOS 27.2.1 with Separate clocking; Combined fails

@@ -1,3 +1,4 @@
+import EarshotCore
 import UIKit
 import UserNotifications
 
@@ -16,6 +17,7 @@ final class PhoneAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificatio
 
     func application(_ application: UIApplication,
                      handleEventsForBackgroundURLSession identifier: String) async {
+        AppLogger.app("transcription").info("background upload events arrived")
         await TranscriptionModel.shared.handleBackgroundEvents(identifier: identifier)
     }
 

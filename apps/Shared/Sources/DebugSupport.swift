@@ -56,6 +56,11 @@ extension AppServices {
     }
 }
 
+extension AppServices {
+    /// For PreferencesPlacementTests (tests cannot name PreferenceStore).
+    var preferencesAreUserDefaults: Bool { preferences is UserDefaults }
+}
+
 extension AppModel {
     /// Sends GET `url` through earmarkTransport, with a Bearer header when
     /// `token` is given. Returns the status, or nil when nothing came back.

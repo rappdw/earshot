@@ -193,11 +193,19 @@ Each item is an action and the expected result.
 - [ ] U8, token revoked. Revoke the phone's token on earmark, record 30 s,
       Stop. → earshot goes to the token screen; after entering a valid token
       the meeting uploads and reaches Done.
-- [ ] U9, relaunch delivery. Record 30 minutes, Stop, lock the phone, and from
-      Xcode's Debug menu (or by memory pressure) let the system terminate
-      earshot while the upload runs (not a swipe). → after the upload
-      finishes the app is relaunched in the background; on opening earshot the
-      row is Waiting, Transcribing or Done, never a second upload.
+- [ ] U9, relaunch delivery. Run a Debug build on the phone from Xcode once,
+      then Product > Stop. Open earshot from the Home screen (the debugger
+      stops iOS from suspending or ending the app). In Settings turn on "Quit
+      2 seconds after the next upload starts". Turn Wi-Fi off so the upload
+      goes over cellular and is slow. On the Mac, open Console, select the
+      phone, filter on subsystem `earshot`, and turn on Action > Include Info
+      Messages. Record 30 minutes and Stop. → about 2 seconds after the row
+      shows Uploading, earshot closes. Do not open it. Wait until earmark's
+      log shows the upload's POST finished, then 1 minute. → Console shows
+      "background upload events arrived" from earshot, which means iOS
+      relaunched it in the background. Open earshot. → the row is Waiting,
+      Transcribing or Done; earmark's log shows one POST for it; the switch in
+      Settings is off.
 - [ ] U10, protection. On a device, while an upload runs, check (Run tests on
       device, or Files via Xcode container download) that
       `Library/Application Support/Uploads` is excluded from backup with
@@ -283,6 +291,23 @@ Each item is an action and the expected result.
       Mac. → The sheet shows a progress state while it prepares, the transfer
       completes, `unzip -t` passes on the Mac, and `tmp/Outgoing` is empty
       afterwards.
+
+## Step 16a: iPhone settings out of backup
+
+- [ ] P1, protection. Run the iOS tests on the phone (Xcode, the phone as
+      destination). → `PhonePreferencesTests.folderIsProtectedUntilFirstUnlock`
+      runs (not skipped) and passes.
+- [ ] P2, update keeps settings. On a phone set up with a build from before
+      step 16a, set your name to Alex and audio retention to 30 days. Install
+      this build over it and open earshot. → the meetings list (not setup);
+      Settings shows Alex and 30 days, and the stored token. Download the
+      container (Xcode, Devices, earshot, Download Container). Run
+      `plutil -p "Library/Preferences/<bundle id>.plist"`. → no key starting
+      `earshot.`. `Library/Application Support/Settings/preferences.json`
+      exists and holds `earshot.server-url` and `earshot.settings`, and no
+      token.
+- [ ] P3, Release build. Install the TestFlight (Release) build and open
+      Settings. → no "Testing" section.
 
 ## Step 18: Mac capture spike (gate G3)
 

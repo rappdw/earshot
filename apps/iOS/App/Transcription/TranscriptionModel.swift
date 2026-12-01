@@ -50,7 +50,11 @@ private final class UploadsProxy: BackgroundUploading, @unchecked Sendable {
 
     func start(_ upload: PreparedUpload, meeting: String, slot: String, now: Date) async throws -> UploadTicket {
         guard let uploads = current else { throw Unset() }
-        return try uploads.start(upload, meeting: meeting, slot: slot, now: now)
+        let ticket = try uploads.start(upload, meeting: meeting, slot: slot, now: now)
+        #if DEBUG
+        Task { @MainActor in await DebugExitSwitch.shared.uploadStarted() }
+        #endif
+        return ticket
     }
 
     func inFlightTickets() async -> [UploadTicket] {

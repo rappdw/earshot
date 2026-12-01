@@ -1,7 +1,8 @@
 import Foundation
 
 /// The app's preferences. UserDefaults conforms as it is. Not Sendable: use
-/// it on the main actor.
+/// it on the main actor. A conformer that is read off the main actor must be
+/// thread-safe (UserDefaults and FilePreferenceStore are).
 public protocol PreferenceStore: AnyObject {
     func string(forKey defaultName: String) -> String?
     func data(forKey defaultName: String) -> Data?

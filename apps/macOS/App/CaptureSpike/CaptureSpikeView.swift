@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import EarshotCore
 import SwiftUI
@@ -161,3 +162,4 @@ private struct MeterRow: View {
         }
     }
 }
+#endif

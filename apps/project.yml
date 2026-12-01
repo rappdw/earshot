@@ -31,6 +31,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: $(EARSHOT_BUNDLE_ID_PREFIX).earshot.ios
         CODE_SIGN_ENTITLEMENTS: iOS/Support/EarshotiOS.entitlements
         INFOPLIST_FILE: iOS/Support/Info.plist
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         TARGETED_DEVICE_FAMILY: "1"
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
@@ -56,6 +57,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: $(EARSHOT_BUNDLE_ID_PREFIX).earshot.mac
         CODE_SIGN_ENTITLEMENTS: macOS/Support/EarshotMac.entitlements
         INFOPLIST_FILE: macOS/Support/Info.plist
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.productivity
     scheme:
       testTargets: [EarshotMacTests]

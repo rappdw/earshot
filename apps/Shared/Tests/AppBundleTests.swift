@@ -38,6 +38,12 @@ import Testing
         #expect((dict["NSPrivacyCollectedDataTypes"] as? [Any])?.isEmpty == true)
     }
 
+    @Test func appIconIsCompiled() {
+        let info = Bundle.main.infoDictionary ?? [:]
+        #expect(PlatformExpectations.iconName(info) == "AppIcon")
+        #expect(Bundle.main.url(forResource: "Assets", withExtension: "car") != nil)
+    }
+
     @Test func versionComesFromBuildSettings() {
         #expect(AppInfo.version() == "0.1.0 (1)")
     }

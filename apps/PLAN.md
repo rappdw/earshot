@@ -34,7 +34,8 @@ the planner's job, written to `apps/steps/NN-<slug>.md`.
 | 20a | Make the transcript race test match the guarantee | 20 | done |
 | 21 | Mac library window | 03, 06, 20 | done |
 | 22 | Mac pending backlog and bundle import | 07, 21 | done |
-| 23 | Mac milestone: release runbook and device checklist | 22 | todo |
+| 22a | App icons; Release builds without debug menus | 22 | done |
+| 23 | Mac milestone: release runbook and device checklist | 22a | todo |
 | 24 | Family onboarding | 17, 23, G2 | todo |
 | 25 | Retire the command-line tool | 23, G5 | todo |
 
@@ -724,6 +725,34 @@ meetings from the iPhone.
   validation, and shows the meeting. A collision or an invalid bundle is
   explained, and nothing is written for an invalid one.
 - Checklist items cover an AirDrop from the iPhone landing in the library.
+
+## Step 22a: App icons; Release builds without debug menus
+
+Added by the orchestrator in dark mode on 2026-12-01, from the step 23
+planner's finding: neither app has an app icon or asset catalog, so App
+Store Connect refuses both uploads, which blocks gates G4 and G5. Step 19
+also left the Mac's Debug menu (the Capture Spike window) in Release builds.
+
+**Goal.** Both apps can be uploaded to TestFlight, and a TestFlight build
+shows no developer-only menus.
+
+**Build.** `apps/project.yml`, an asset catalog per app (or shared), a
+generator script if the icon is drawn by code, `apps/ci/`, tests.
+
+**Acceptance.**
+- Each app has an `AppIcon` in an asset catalog that Xcode compiles into the
+  bundle, with every size App Store Connect requires for an iPhone app and a
+  Mac app (checked against Apple's current documentation). The icon is a
+  plain, original design (no third-party artwork, no trademarks), committed
+  as image files; if a script draws it, the script is committed and the
+  images are reproducible from it.
+- A check run by `make check` fails if an app's icon set is missing or
+  lacks a required size, and CI's macOS job confirms the built bundles
+  contain their icons (`CFBundleIcons` / `CFBundleIconName` / the compiled
+  `Assets.car`).
+- In Release builds of the Mac app the Debug menu and the Capture Spike
+  window are absent; Debug builds keep them. A test proves both.
+- No new entitlement, and no change to the privacy manifests.
 
 ## Step 23: Mac milestone: release runbook and device checklist
 

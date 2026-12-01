@@ -295,6 +295,38 @@ Pinned by step 07:
   security-scoped bookmark for the meetings folder.
 - The URL must be `https`. The setup check calls earmark before saving.
 
+Pinned by step 09:
+
+- **Server URL.** `https` (any case), a host, an optional port and path
+  prefix; no user, password, query or fragment (an empty `?` or `#` counts).
+  Trailing slashes are dropped. Each refusal has its own reason and plain
+  message. The stored form is the normalized URL text.
+- **Connection check.** `GET /healthz` first, without the token: it must
+  answer 200 with a JSON object whose `status` is `ok`. Then
+  `GET /v1/whoami` with the token; a 404 there (a server older than 1.2) falls
+  back to `GET /v1/jobs/<random 32 hex digits>`, where 404 means the token was
+  accepted. Only `GET` is sent, so nothing is created. The outcome is
+  accepted (with whoami's label and API version when given) or exactly one of:
+  cannot reach (no response), TLS failure (`NSURLErrorDomain` codes -1200 to
+  -1206, on `/healthz` only), not earmark (any answer earmark would not give),
+  earmark unavailable (a 5xx), token rejected (401). No retry, no wait.
+  Messages are the app's own text, never earmark's `detail`.
+- **Preferences.** Three keys: `earshot.server-url` (the URL text),
+  `earshot.settings` (the settings value as JSON: `user_name`, `glossary`,
+  `language`, `default_context`, `audio_retention_days`), and on the Mac
+  `earshot.meetings-folder-bookmark`. Reading is lenient per field, so a bad
+  stored value falls back to its default and never blocks launch. Defaults:
+  no name (`YOU`), no glossary, detect the language, context `business` (as
+  `etc/earshot.conf` ships), 14 days. Retention days are 0 to 3650; 0 means
+  never delete.
+- **Retention.** A pure rule over library entries and the current time: a
+  meeting's audio files (every `far_remote`, `near_me` and `monitor_stereo`,
+  `.wav` or `.flac`) are due when it has `transcript.json`, has no
+  `.earmark.json`, and its start time (else its newest audio file's
+  modification time) is at least N times 86,400 seconds before now. A meeting
+  with neither date, or without a transcript, keeps its audio. The rule runs
+  on the iPhone (decision 14).
+
 ### 4.6 Library queries
 
 The rules of `python/meetings.py`, so the apps and the CLI agree on what is in

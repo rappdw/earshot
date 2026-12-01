@@ -1,42 +1,6 @@
 import SwiftUI
 import UIKit
 
-/// The navigation value of a Done row.
-struct TranscriptRoute: Hashable {
-    let folderName: String
-}
-
-/// A transcript as plain, selectable text.
-struct TranscriptScreen: View {
-    let folderName: String
-    @Environment(TranscriptionModel.self) private var transcriptions
-    @State private var result: TranscriptPageResult?
-
-    private var titleText: String {
-        if case .page(let title, _)? = result { return title }
-        return ""
-    }
-
-    var body: some View {
-        content
-            .navigationTitle(titleText)
-            .navigationBarTitleDisplayMode(.inline)
-            .task { result = await transcriptions.transcriptPage(folderName: folderName) }
-    }
-
-    @ViewBuilder private var content: some View {
-        switch result {
-        case nil:
-            ProgressView()
-        case .page(_, let text)?:
-            TranscriptTextView(text: text)
-        case .unreadable?:
-            Text(verbatim: TranscriptPageResult.unreadableText)
-                .foregroundStyle(.secondary)
-        }
-    }
-}
-
 /// A read-only UITextView: any range can be selected and copied, and nothing
 /// becomes a link (earmark's text is untrusted).
 @MainActor

@@ -141,4 +141,24 @@ public enum PhoneMeetingsLocation {
     public static func uploadStaging(applicationSupport: URL) -> URL {
         applicationSupport.appendingPathComponent(uploadStagingFolderName, isDirectory: true)
     }
+
+    public static let deletionQueueFileName = ".earmark-deletions.json"
+
+    /// root/.earmark-deletions.json. Hidden, so the library never sees it.
+    public static func deletionQueue(root: URL) -> URL {
+        root.appendingPathComponent(deletionQueueFileName)
+    }
+
+    /// root/name as a MeetingFolder, or nil when `name` is empty, holds "/" or
+    /// NUL, starts with "." (so ".", ".." and hidden names), or is not an
+    /// existing directory. Folder names that come from the screen go through here.
+    public static func folder(named name: String, in root: URL) -> MeetingFolder? {
+        guard !name.isEmpty, !name.hasPrefix("."),
+              !name.unicodeScalars.contains(where: { $0 == "/" || $0.value == 0 }) else { return nil }
+        let url = root.appendingPathComponent(name, isDirectory: true)
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory),
+              isDirectory.boolValue else { return nil }
+        return MeetingFolder(url: url)
+    }
 }

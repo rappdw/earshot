@@ -4,10 +4,15 @@ import SwiftUI
 struct PhoneHomeView: View {
     @Environment(RecorderModel.self) private var model
     @Environment(TranscriptionModel.self) private var transcriptions
+    @Environment(LibraryModel.self) private var library
     @Environment(\.openURL) private var openURL
+    @State private var pendingDelete: RenameTarget?
+    @State private var renaming: RenameTarget?
+    @State private var refusal: String?
 
     var body: some View {
         @Bindable var bindable = model
+        @Bindable var libraryBinding = library
         List {
             Section {
                 TextField("Title", text: $bindable.titleText)
@@ -34,26 +39,117 @@ struct PhoneHomeView: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            Section("Recordings") {
-                if model.rows.isEmpty {
-                    Text("No recordings yet.")
-                        .foregroundStyle(.secondary)
+            if library.isSearching {
+                Section("Results") {
+                    if !library.searchSummary.isEmpty {
+                        Text(verbatim: library.searchSummary)
+                            .foregroundStyle(.secondary)
+                    }
+                    ForEach(library.searchRows) { row in
+                        searchRowView(row)
+                    }
                 }
-                ForEach(model.rows) { row in
-                    rowView(row)
+            } else {
+                Section("Recordings") {
+                    if model.rows.isEmpty {
+                        Text("No recordings yet.")
+                            .foregroundStyle(.secondary)
+                    }
+                    ForEach(model.rows) { row in
+                        rowView(row)
+                    }
                 }
             }
         }
-        .navigationDestination(for: TranscriptRoute.self) { route in
-            TranscriptScreen(folderName: route.folderName)
+        .searchable(text: $libraryBinding.searchText, prompt: "Search transcripts and notes")
+        .task(id: library.searchText) { await library.search() }
+        .navigationDestination(for: MeetingRoute.self) { route in
+            MeetingScreen(route: route)
         }
         .task { await model.refreshList() }
+        .sheet(item: $renaming) { target in
+            RenameSheet(target: target)
+        }
+        .confirmationDialog("Delete this meeting?", isPresented: deleteDialogShown, titleVisibility: .visible,
+                            presenting: pendingDelete) { target in
+            Button("Delete", role: .destructive) { delete(target) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("The recording, transcript and summary are removed from this iPhone, and earmark's copy is deleted.")
+        }
+        .alert("The meeting was not changed", isPresented: refusalShown) {
+            Button("OK") {}
+        } message: {
+            Text(verbatim: refusal ?? "")
+        }
+    }
+
+    private var deleteDialogShown: Binding<Bool> {
+        Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } })
+    }
+
+    private var refusalShown: Binding<Bool> {
+        Binding(get: { refusal != nil }, set: { if !$0 { refusal = nil } })
+    }
+
+    private func delete(_ target: RenameTarget) {
+        Task {
+            let result = await library.delete(folderName: target.id)
+            if case .refused(let text) = result { refusal = text }
+        }
+    }
+
+    /// A search result: the meeting, its first hit as plain text, the count.
+    @ViewBuilder private func searchRowView(_ row: LibraryModel.SearchRow) -> some View {
+        let content = VStack(alignment: .leading, spacing: 2) {
+            Text(verbatim: row.title)
+            if !row.dateText.isEmpty {
+                Text(verbatim: row.dateText)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            Text(verbatim: row.snippet)
+                .font(.footnote)
+                .lineLimit(3)
+            Text(verbatim: row.countText)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+        if row.hasTranscript {
+            NavigationLink(value: MeetingRoute(folderName: row.folderName, title: row.title)) { content }
+        } else {
+            content
+        }
     }
 
     /// The recorder's own status (Recording, Saving) wins; otherwise the
     /// transcription status. earmark's text is shown verbatim.
     @ViewBuilder private func rowView(_ row: RecordingRow) -> some View {
+        rowBody(row)
+            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                if row.canEdit { rowActions(row) }
+            }
+            .contextMenu {
+                if row.canEdit { rowActions(row) }
+            }
+    }
+
+    @ViewBuilder private func rowActions(_ row: RecordingRow) -> some View {
+        Button(role: .destructive) {
+            pendingDelete = RenameTarget(id: row.folderName, title: row.title)
+        } label: {
+            Label("Delete", systemImage: "trash")
+        }
+        Button {
+            renaming = RenameTarget(id: row.folderName, title: row.title)
+        } label: {
+            Label("Rename", systemImage: "pencil")
+        }
+    }
+
+    @ViewBuilder private func rowBody(_ row: RecordingRow) -> some View {
         let status = row.statusText.isEmpty ? transcriptions.statuses[row.folderName] : nil
+        let summaryText = library.summaryRowText(folderName: row.folderName, hasNotes: row.hasNotes)
         let content = VStack(alignment: .leading, spacing: 2) {
             Text(verbatim: row.title)
             HStack {
@@ -71,13 +167,19 @@ struct PhoneHomeView: View {
                     .font(.footnote)
                     .foregroundStyle(status.canRetry ? Color.red : Color.secondary)
             }
+            if !summaryText.isEmpty {
+                Text(verbatim: summaryText)
+                    .font(.footnote)
+                    .foregroundStyle(library.summaryRowIsFailure(folderName: row.folderName)
+                                     ? Color.red : Color.secondary)
+            }
             if let status, status.canRetry {
                 Button("Retry") { transcriptions.retry(folderName: row.folderName) }
                     .buttonStyle(.borderless)
             }
         }
-        if let status, status.isDone {
-            NavigationLink(value: TranscriptRoute(folderName: row.folderName)) { content }
+        if row.hasTranscript && row.canEdit {
+            NavigationLink(value: MeetingRoute(folderName: row.folderName, title: row.title)) { content }
         } else {
             content
         }

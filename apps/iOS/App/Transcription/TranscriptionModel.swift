@@ -91,12 +91,16 @@ final class TranscriptionModel {
     private let transcriber: PhoneTranscriber
     private let root: URL
     private let uploads: UploadsProxy
+    /// Earmark jobs of deleted meetings and superseded uploads that still need their DELETE.
+    let deletions: EarmarkDeletionQueue
     @ObservationIgnored private weak var app: AppModel?
 
-    private init(transcriber: PhoneTranscriber, root: URL, uploads: UploadsProxy) {
+    private init(transcriber: PhoneTranscriber, root: URL, uploads: UploadsProxy,
+                 deletions: EarmarkDeletionQueue) {
         self.transcriber = transcriber
         self.root = root
         self.uploads = uploads
+        self.deletions = deletions
     }
 
     // MARK: Wiring
@@ -113,6 +117,9 @@ final class TranscriptionModel {
             logger.error("upload folder could not be protected")
         }
 
+        let deletions = EarmarkDeletionQueue(
+            fileURL: PhoneMeetingsLocation.deletionQueue(root: root), clock: SystemClock(),
+            logger: AppLogger.app("deletion"))
         let relay = ModelRelay()
         let proxy = UploadsProxy()
         let transport = TokenRejectionWatch(wrapping: URLSessionTransport()) {
@@ -121,11 +128,12 @@ final class TranscriptionModel {
         let environment = PhoneTranscriberEnvironment(
             root: root, stagingDirectory: staging, clock: SystemClock(), timeZone: .current,
             logger: logger, uploads: proxy,
-            makeClient: { Self.makeClient(transport: transport) },
-            settings: { Self.currentSettings() },
+            makeClient: { PhoneEarmarkAccess.makeClient(transport: transport) },
+            settings: { PhoneEarmarkAccess.currentSettings() },
             notify: { notice in await Self.post(notice) },
             tokenRejected: { await relay.tokenRejected() },
-            statusChanged: { folderName, status in await relay.statusChanged(folderName, status) })
+            statusChanged: { folderName, status in await relay.statusChanged(folderName, status) },
+            deletions: deletions)
         let transcriber = PhoneTranscriber(environment: environment)
 
         let (progress, continuation) = AsyncStream.makeStream(of: UploadProgressEvent.self)
@@ -144,21 +152,9 @@ final class TranscriptionModel {
             })
         proxy.set(session)
 
-        let model = TranscriptionModel(transcriber: transcriber, root: root, uploads: proxy)
+        let model = TranscriptionModel(transcriber: transcriber, root: root, uploads: proxy, deletions: deletions)
         relay.set(model)
         return model
-    }
-
-    /// nil when no server or no token is stored. Called from the transcriber's
-    /// closures, never on the main actor, since the Keychain read blocks.
-    private nonisolated static func makeClient(transport: any HTTPTransport) -> EarmarkClient? {
-        guard let endpoint = StoredConfiguration.endpoint(in: UserDefaults.standard),
-              let token = try? KeychainTokenStore().read() else { return nil }
-        return EarmarkClient(endpoint: endpoint, token: token, transport: transport)
-    }
-
-    private nonisolated static func currentSettings() -> EarshotSettings {
-        StoredConfiguration.settings(in: UserDefaults.standard)
     }
 
     /// Posts only when the user allowed notifications. Errors are ignored.
@@ -197,6 +193,11 @@ final class TranscriptionModel {
         guard app?.screen == .ready else { return }
         let transcriber = self.transcriber
         Task { await transcriber.runPass() }
+    }
+
+    /// Stops the transcriber's work on a meeting that is being deleted.
+    func forget(folderName: String) async {
+        await transcriber.forget(folderName: folderName)
     }
 
     func retry(folderName: String) {
@@ -238,11 +239,10 @@ final class TranscriptionModel {
 
     /// The transcript of a meeting, read off the main actor.
     func transcriptPage(folderName: String) async -> TranscriptPageResult {
-        guard !folderName.isEmpty, !folderName.contains("/") else { return .unreadable }
         let root = self.root
         return await Task.detached { () -> TranscriptPageResult in
-            let folder = MeetingFolder(url: root.appendingPathComponent(folderName, isDirectory: true))
-            guard let document = try? folder.readTranscript() else { return .unreadable }
+            guard let folder = PhoneMeetingsLocation.folder(named: folderName, in: root),
+                  let document = try? folder.readTranscript() else { return .unreadable }
             let page = TranscriptPage(document: document, folderName: folderName)
             return .page(title: page.title, text: page.plainText)
         }.value

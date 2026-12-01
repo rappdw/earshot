@@ -12,6 +12,10 @@ struct RecordingRow: Identifiable, Equatable, Sendable {
     let statusText: String
     /// The meeting folder's name, the key of its transcription status.
     let folderName: String
+    let hasTranscript: Bool
+    let hasNotes: Bool
+    /// Rename, delete and the meeting screen are offered.
+    let canEdit: Bool
 }
 
 /// Where the microphone permission comes from. Tests pass fixed answers.
@@ -342,21 +346,12 @@ final class RecorderModel {
         }.value
         guard let scan else { return }
         let active = recorder.status()
-        rows = scan.entries.map { entry in
-            let name = entry.folder.name
-            let title = entry.title.flatMap { $0.isEmpty ? nil : $0 } ?? name
-            let date = entry.startedAt?.formatted(date: .abbreviated, time: .shortened) ?? ""
-            let status: String
-            if active.phase != .idle, active.folderName == name {
-                status = "Recording"
-            } else if RecordingFinisher.isUnfinished(entry.folder) {
-                status = "Saving"
-            } else {
-                status = ""
-            }
-            return RecordingRow(id: entry.id, title: title, dateText: date,
-                                durationText: RecordingTimeText.elapsed(entry.durationSeconds ?? 0),
-                                statusText: status, folderName: name)
+        let recordingFolder: String? = active.phase != .idle ? active.folderName : nil
+        rows = MeetingListRow.rows(from: scan, recordingFolder: recordingFolder).map { row in
+            RecordingRow(id: row.id, title: row.title,
+                         dateText: row.startedAt?.formatted(date: .abbreviated, time: .shortened) ?? "",
+                         durationText: row.durationText, statusText: row.statusText, folderName: row.folderName,
+                         hasTranscript: row.hasTranscript, hasNotes: row.hasNotes, canEdit: row.canEdit)
         }
     }
 }

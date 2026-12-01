@@ -235,11 +235,64 @@ struct MacTranscriberRaceTests {
 
     private final class Finished: @unchecked Sendable {
         private let semaphore = DispatchSemaphore(value: 0)
+        private let lock = NSLock()
+        private var started = false
         func signal() { semaphore.signal() }
-        func wait() { semaphore.wait() }
+        /// Records that a writer thread was started; `waitIfStarted` then waits for it.
+        func markStarted() { lock.lock(); started = true; lock.unlock() }
+        func waitIfStarted() {
+            lock.lock(); let wasStarted = started; lock.unlock()
+            if wasStarted { semaphore.wait() }
+        }
     }
 
-    private func join(_ finished: Finished) { finished.wait() }
+    /// A file descriptor opened the way an in-place write opens it: O_TRUNC, so
+    /// the truncation happens when open returns.
+    private final class OpenFile: @unchecked Sendable {
+        private let descriptor: Int32
+        init?(truncating url: URL) {
+            let fd = open(url.path, O_WRONLY | O_CREAT | O_TRUNC, 0o644)
+            if fd < 0 { return nil }
+            descriptor = fd
+        }
+        func writeAndClose(_ data: Data) {
+            data.withUnsafeBytes { buffer in
+                var offset = 0
+                while offset < buffer.count {
+                    let n = write(descriptor, buffer.baseAddress! + offset, buffer.count - offset)
+                    if n <= 0 { break }
+                    offset += n
+                }
+            }
+            close(descriptor)
+        }
+    }
+
+    /// How the CLI's write is placed against our cleanup.
+    ///
+    /// DESIGN 4.11 guarantees the CLI's json for every timing below. An in-place
+    /// writer (`Data.write` without `.atomic` is `open(O_TRUNC)` then `write`)
+    /// that has returned from open() has truncated our inode, so our byte compare
+    /// fails and the file is linked back; its later writes land in it safely. An
+    /// atomic writer never opens our inode. The one loss is the accepted residual
+    /// (step 20, corrected in step 20a): a writer still inside open(), which
+    /// resolved the path to our inode before our rename and truncates after our
+    /// compare. No timing here produces it.
+    private enum Writer: String, CaseIterable {
+        /// Atomic (temporary file, rename), racing from before md is attempted.
+        case atomicConcurrent
+        /// In place, completed before our md attempt and cleanup begin.
+        case inPlaceBefore
+        /// In place, started once our json is renamed aside, racing the rest of the cleanup.
+        case inPlaceAfter
+        /// In place, done synchronously inside the `.discarding` hook (name absent).
+        case inPlaceInDiscarding
+        /// Opened and truncated before our md attempt, written later from a thread.
+        case openedThenWrittenFromThread
+        /// Opened and truncated before our md attempt, written inside `.discarding`
+        /// (after our rename, before our compare).
+        case openedThenWrittenInDiscarding
+    }
 
     @Test func aCLIWriterRacingTheCleanupNeverLosesItsJSON() async throws {
         var random = Seeded(state: 20_261_201)
@@ -253,31 +306,63 @@ struct MacTranscriberRaceTests {
                 try FileManager.default.createDirectory(at: folder.fileURL("transcript.md"),
                                                         withIntermediateDirectories: true)
             }
-            let inPlace = random.next(2) == 0
+            // With md free nothing of ours is removed, so any writer may race it.
+            let mode: Writer = blockMarkdown
+                ? Writer.allCases[Int(random.next(UInt32(Writer.allCases.count)))]
+                : (random.next(2) == 0 ? .atomicConcurrent : .inPlaceAfter)
             let delay = random.next(400)
             let finished = Finished()
-            h.writeHook = { step in
-                guard step == .betweenFiles else { return }
-                let thread = Thread {
+            let data = Data("cli json".utf8)
+            let opened = OpenBox()
+            @Sendable func startWriter(inPlace: Bool) {
+                finished.markStarted()
+                Thread {
                     usleep(delay)
-                    let data = Data("cli json".utf8)
-                    if inPlace {
-                        try? data.write(to: json)
-                    } else {
-                        try? data.write(to: json, options: .atomic)
-                    }
+                    if inPlace { try? data.write(to: json) } else { try? data.write(to: json, options: .atomic) }
                     finished.signal()
+                }.start()
+            }
+            h.writeHook = { step in
+                switch (mode, step) {
+                case (.atomicConcurrent, .betweenFiles): startWriter(inPlace: false)
+                case (.inPlaceBefore, .betweenFiles): try? data.write(to: json)
+                case (.inPlaceAfter, .discarding): startWriter(inPlace: true)
+                case (.inPlaceAfter, .betweenFiles) where !blockMarkdown: startWriter(inPlace: true)
+                case (.inPlaceInDiscarding, .discarding): try? data.write(to: json)
+                case (.openedThenWrittenFromThread, .betweenFiles):
+                    opened.file = OpenFile(truncating: json)
+                    finished.markStarted()
+                    Thread {
+                        usleep(delay)
+                        opened.file?.writeAndClose(data)
+                        finished.signal()
+                    }.start()
+                case (.openedThenWrittenInDiscarding, .betweenFiles):
+                    opened.file = OpenFile(truncating: json)
+                case (.openedThenWrittenInDiscarding, .discarding):
+                    opened.file?.writeAndClose(data)
+                default: break
                 }
-                thread.start()
             }
             h.scriptSingleDone()
             await h.settle(h.transcriber())
-            join(finished)
+            finished.waitIfStarted()
+            let listing = TestEnv.contents(folder.url).sorted()
+            let context = "iteration \(iteration), writer \(mode.rawValue), delay \(delay)us, "
+                + "md blocked \(blockMarkdown), folder \(listing)"
             if blockMarkdown {
-                #expect(try text(json) == "cli json", "iteration \(iteration)")
+                let present = h.exists(folder, "transcript.json")
+                #expect(present, "transcript.json is missing: \(context)")
+                if present { #expect(try text(json) == "cli json", "\(context)") }
+                #expect(!listing.contains { $0.hasPrefix(".transcript.json.discard-") },
+                        "a discard file was left: \(context)")
             } else {
-                #expect(h.exists(folder, "transcript.json"), "iteration \(iteration)")
+                #expect(h.exists(folder, "transcript.json"), "transcript.json is missing: \(context)")
             }
         }
+    }
+
+    private final class OpenBox: @unchecked Sendable {
+        var file: OpenFile?
     }
 }

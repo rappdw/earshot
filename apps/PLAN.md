@@ -31,6 +31,7 @@ the planner's job, written to `apps/steps/NN-<slug>.md`.
 | 18b | Capture spike: input selection | 18 | done |
 | 19 | Mac recorder | 05, 12, 18, G3 | done |
 | 20 | Mac transcription pipeline | 04, 08, 19 | done |
+| 20a | Make the transcript race test match the guarantee | 20 | done |
 | 21 | Mac library window | 03, 06, 20 | done |
 | 22 | Mac pending backlog and bundle import | 07, 21 | done |
 | 22a | App icons; Release builds without debug menus | 22 | done |
@@ -656,6 +657,36 @@ recording into the meetings folder. Needs gate G3.
   earmark; a notification says the transcript is ready.
 - A skipped channel shows the "call channel was silent" warning on the
   meeting.
+
+## Step 20a: Make the transcript race test match the guarantee
+
+Added by the orchestrator in dark mode on 2026-12-01. On CI's macOS job,
+`MacTranscriberRaceTests.aCLIWriterRacingTheCleanupNeverLosesItsJSON` failed
+twice in a row on PR #32 (a step that does not touch it):
+`transcript.json` was missing after an iteration (NSCocoaErrorDomain 260 at
+line 244). It passes on Linux. Step 20 accepted one residual window (a CLI
+writer already inside an in-place `open("w")` of our json when we rename it
+aside); the test may be asserting that window too, or it may have found a
+different loss on APFS.
+
+**Goal.** The concurrent test asserts exactly what the design guarantees,
+passes reliably on Linux and macOS, and any remaining loss on macOS is
+understood.
+
+**Build.** `apps/EarshotCore/Tests` (and `apps/EarshotCore/Sources` only if
+a real defect is found), the step 20 plan's notes.
+
+**Acceptance.**
+- The failure is diagnosed from the code and Darwin's file semantics
+  (`Data.write(to:)` without `.atomic`, `rename`, `link`, `unlink` on APFS):
+  either it is the accepted residual, or it is a different loss, which is
+  then fixed in the source with a test.
+- The concurrent test asserts no lost CLI json for every writer timing the
+  design guarantees, and does not assert the accepted residual. On failure
+  it reports the iteration, the writer mode, the delay, whether md was
+  blocked, and the folder's contents (including hidden files).
+- It passes 30 runs in a row on Linux; CI's macOS job runs it.
+- No other test is weakened; the deterministic race tests are unchanged.
 
 ## Step 21: Mac library window
 

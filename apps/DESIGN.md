@@ -115,7 +115,7 @@ each app may have.
 
 ### 4.1 earmark
 
-`apps/contract/api-v1.md` is earmark's contract (version 1.1). The Python client
+`apps/contract/api-v1.md` is earmark's contract (version 1.3). The Python client
 in `python/earmark.py` and `python/summarize.py` is the working reference for
 behaviour until the CLI is retired.
 
@@ -130,6 +130,9 @@ behaviour until the CLI is retired.
   `tests/fixtures/harmonize.json` is the fixture both projects share for the
   bleed-removal rule; it is pinned by hash in earmark's tests and changes only
   in agreement with earmark.
+  Before uploading a call the apps call `GET /v1/whoami` and refuse the call,
+  with a plain message and nothing uploaded, when it answers 404, when its
+  `api_version` is missing or not a version, or when it is below 1.2 (step 08).
 - `GET /v1/whoami` (contract 1.2, gate G1) answers `{"label", "api_version"}`
   and creates nothing. It is the setup screen's token check, and
   `api_version` says whether the server has `/v1/calls` (1.2 or later).
@@ -186,6 +189,25 @@ same request keys as `request_key` in `python/transcribe.py` and `_summary_key`
 in `python/summarize.py` (SHA-256, in pure Swift), so the CLI and the apps
 resume each other's jobs. A state file that cannot be read is ignored and the
 job is submitted again, as the CLI does.
+
+A call sent to `/v1/calls` is one job, saved under the channel name `call`
+in `.earmark.json` (`{"jobs": {"call": {...}}}`). The CLI never makes such a
+job and passes the entry over. Its request key is the SHA-256 (first 16 hex
+digits) of the UTF-8 bytes `call|<near name>|<near size>|<near mtime>|<far
+name>|<far size>|<far mtime>|<prompt>|<language>|<harmonize>`, with sizes and
+whole-second mtimes as `request_key` reads them, the trimmed prompt and the
+lowercased language (empty when none), and `true` or `false`.
+
+A call's `transcript.json` is built from earmark's merged answer (step 08):
+segments in earmark's order (stably sorted by `start`), text stripped, `near`
+labelled with the user's name or `YOU` and `far` with `REMOTE`; `channels`
+lists each channel whose status is `transcribed` (near first), `skipped` maps
+each skipped channel to earmark's `reason`, `harmonized_drops` is
+`harmonize.dropped`, and `duration_s` holds each transcribed channel's
+duration; `languages` holds each transcribed channel's language (empty when
+earmark has none); `warnings` are earmark's, verbatim. A skipped channel shows
+the notice "The call channel was silent." (far) or "Your microphone was
+silent." (near).
 
 Speaker labels: the near channel is the user's name from settings, or `YOU`;
 the far channel of a call is `REMOTE`; an in-person recording is `ROOM`. Every

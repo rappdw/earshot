@@ -248,3 +248,158 @@ public struct EarmarkClient: Sendable, CustomStringConvertible, CustomDebugStrin
         }
     }
 }
+
+// MARK: Two-channel calls (contract sections 13, 15 and 16)
+
+public struct CallOptions: Sendable, Equatable {
+    /// The raw glossary; trimmed by the client.
+    public var initialPrompt: String?
+    /// Any case; blank means detect.
+    public var language: String?
+    /// nil leaves the field out (earmark's default, on); true and false send "true" and "false".
+    public var harmonize: Bool?
+
+    public init(initialPrompt: String? = nil, language: String? = nil, harmonize: Bool? = nil) {
+        self.initialPrompt = initialPrompt
+        self.language = language
+        self.harmonize = harmonize
+    }
+}
+
+public struct PreparedCallUpload: Sendable, Equatable {
+    /// POST /v1/calls, body `.file(bodyURL)`, headers set.
+    public let request: HTTPRequest
+    /// The staged multipart body; the caller deletes it.
+    public let bodyURL: URL
+    /// Equals the Content-Length header and the file size.
+    public let contentLength: Int64
+    /// What `initial_prompt` carries; nil when the field is left out.
+    public let initialPrompt: String?
+    /// What `language` carries (lowercased); nil when left out.
+    public let language: String?
+    /// What `harmonize` carries; nil when left out.
+    public let harmonize: Bool?
+    public let promptWasTrimmed: Bool
+}
+
+public struct CallSubmission: Sendable, Equatable {
+    public let job: AcceptedJob
+    public let serverVersion: EarmarkAPIVersion
+    public let promptWasTrimmed: Bool
+}
+
+extension EarmarkClient {
+    /// GET /v1/whoami. Errors as every other route.
+    public func whoami() async throws -> EarmarkIdentity {
+        let response = try await send(request(.get, "/v1/whoami"))
+        return try decode(EarmarkIdentity.self, from: response, accepted: [200], route: "GET /v1/whoami")
+    }
+
+    /// Returns the server's version when it can take a call. Throws
+    /// CallsUnsupportedError for a 404 from whoami, a 200 whose body is not a
+    /// JSON object, a missing or unparsable api_version, or a version below 1.2.
+    /// Every other error (401, 503, no response, cancellation) is rethrown as is.
+    public func requireCalls() async throws -> EarmarkAPIVersion {
+        let identity: EarmarkIdentity
+        do {
+            identity = try await whoami()
+        } catch let error as EarmarkError {
+            if error.reason == .notFound || error.reason == .unexpectedResponse {
+                throw CallsUnsupportedError(serverVersion: nil)
+            }
+            throw error
+        }
+        guard let version = identity.apiVersion else { throw CallsUnsupportedError(serverVersion: nil) }
+        guard version.supportsCalls else { throw CallsUnsupportedError(serverVersion: version) }
+        return version
+    }
+
+    /// Builds the form and writes it to stagingDirectory. No network. A caller
+    /// that sends the request itself must call requireCalls() first.
+    public func prepareCallUpload(
+        near: URL, far: URL, options: CallOptions = CallOptions(),
+        stagingDirectory: URL, boundary: String = MultipartForm.makeBoundary()
+    ) async throws -> PreparedCallUpload {
+        try Task.checkCancellation()
+        let language = try checkCallInputs(near: near, far: far, language: options.language)
+        let trimmed = InitialPrompt.trim(options.initialPrompt)
+
+        var form = try MultipartForm(boundary: boundary)
+        var promptText: String?
+        if let text = trimmed.text, !text.isEmpty {
+            promptText = text
+            form.append(.text(name: "initial_prompt", value: text))
+        }
+        if let language { form.append(.text(name: "language", value: language)) }
+        if let harmonize = options.harmonize {
+            form.append(.text(name: "harmonize", value: harmonize ? "true" : "false"))
+        }
+        form.append(.file(name: "near", filename: near.lastPathComponent,
+                          contentType: Self.contentType(for: near), url: near))
+        form.append(.file(name: "far", filename: far.lastPathComponent,
+                          contentType: Self.contentType(for: far), url: far))
+
+        do {
+            try FileManager.default.createDirectory(at: stagingDirectory, withIntermediateDirectories: true)
+        } catch {
+            throw EarmarkRequestError.stagingFailed("could not create the staging directory")
+        }
+        let bodyURL = stagingDirectory.appendingPathComponent("earmark-call-\(UUID().uuidString).multipart")
+        let length = try await form.write(to: bodyURL)
+
+        var headers = baseHeaders()
+        headers["Content-Type"] = form.contentType
+        headers["Content-Length"] = String(length)
+        let request = HTTPRequest(method: .post, url: endpoint.url(path: "/v1/calls"),
+                                  headers: headers, body: .file(bodyURL),
+                                  timeout: Self.uploadTimeout)
+        return PreparedCallUpload(request: request, bodyURL: bodyURL, contentLength: length,
+                                  initialPrompt: promptText, language: language,
+                                  harmonize: options.harmonize, promptWasTrimmed: trimmed.wasTrimmed)
+    }
+
+    /// Reads a submit answer (202 {"job_id","status"}).
+    public func acceptedCallJob(from response: HTTPResponse) throws -> AcceptedJob {
+        try decode(AcceptedJob.self, from: response, accepted: [200, 201, 202], route: "POST /v1/calls")
+    }
+
+    /// Checks the local inputs, then requireCalls(), then prepares, sends and
+    /// deletes the staged body (on every path).
+    public func submitCall(near: URL, far: URL, options: CallOptions = CallOptions(),
+                           stagingDirectory: URL) async throws -> CallSubmission {
+        try Task.checkCancellation()
+        _ = try checkCallInputs(near: near, far: far, language: options.language)
+        let version = try await requireCalls()
+        let prepared = try await prepareCallUpload(near: near, far: far, options: options,
+                                                   stagingDirectory: stagingDirectory)
+        defer { try? FileManager.default.removeItem(at: prepared.bodyURL) }
+        let response = try await send(prepared.request)
+        let job = try acceptedCallJob(from: response)
+        return CallSubmission(job: job, serverVersion: version, promptWasTrimmed: prepared.promptWasTrimmed)
+    }
+
+    /// GET /v1/jobs/{id}/transcript?format=json, requiring a "channels" block.
+    public func callTranscript(_ id: JobID) async throws -> EarmarkTranscript {
+        let route = "GET /v1/jobs/{id}/transcript"
+        let response = try await send(request(.get, "/v1/jobs/\(id.rawValue)/transcript",
+                                              query: [URLQueryItem(name: "format", value: "json")]))
+        let transcript = try decode(EarmarkTranscript.self, from: response, accepted: [200], route: route)
+        guard transcript.channels != nil else {
+            throw EarmarkError.unexpectedResponse(response, route: route)
+        }
+        return transcript
+    }
+
+    /// Language first, then near and far each present and non-empty. Returns
+    /// the normalized language. Sends nothing.
+    func checkCallInputs(near: URL, far: URL, language: String?) throws -> String? {
+        let normalized = try WhisperLanguage.normalize(language)
+        for (field, url) in [("near", near), ("far", far)] {
+            guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
+                  let size = (attributes[.size] as? NSNumber)?.int64Value
+            else { throw EarmarkRequestError.fileMissing(field: field) }
+            if size == 0 { throw EarmarkRequestError.fileEmpty(field: field) }
+        }
+        return normalized
+    }
+}

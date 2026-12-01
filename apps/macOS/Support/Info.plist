@@ -8,5 +8,40 @@
 	<string>earshot records your microphone so what you say in a meeting can be transcribed.</string>
 	<key>NSAudioCaptureUsageDescription</key>
 	<string>earshot records the call audio playing on this Mac so the other side of a meeting can be transcribed.</string>
+	<key>UTExportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>$(EARSHOT_BUNDLE_ID_PREFIX).earshot.meeting-bundle</string>
+			<key>UTTypeDescription</key>
+			<string>earshot meeting</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>earshotmeeting</string>
+				</array>
+			</dict>
+		</dict>
+	</array>
+	<key>CFBundleDocumentTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>earshot meeting</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Owner</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>$(EARSHOT_BUNDLE_ID_PREFIX).earshot.meeting-bundle</string>
+			</array>
+		</dict>
+	</array>
 </dict>
 </plist>

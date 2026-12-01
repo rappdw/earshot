@@ -5,6 +5,8 @@ import SwiftUI
 /// the search hits), and the open meeting.
 struct MacLibraryView: View {
     @Environment(MacLibraryModel.self) private var model
+    @Environment(MacPendingModel.self) private var pending
+    @Environment(MacBundleImportModel.self) private var importer
     @State private var renameTarget: EditTarget?
     @State private var deleteTarget: EditTarget?
 
@@ -24,7 +26,19 @@ struct MacLibraryView: View {
             detailPane
         }
         .searchable(text: $model.searchText, placement: .toolbar)
-        .task { model.start() }
+        .task {
+            model.start()
+            importer.start()
+        }
+        .dropDestination(for: URL.self) { urls, _ in
+            let accepted = urls.contains { MacBundleImporter.isBundleFile($0) }
+            importer.receive(urls)
+            return accepted
+        }
+        // Closing the sheet is only by its own buttons, so a queued file's sheet is never dismissed by mistake.
+        .sheet(isPresented: Binding(get: { importer.stage != nil }, set: { _ in })) {
+            BundleImportSheet(model: importer)
+        }
         .sheet(item: $renameTarget) { target in
             RenameMeetingSheet(model: model, key: target.id, currentTitle: target.title) { renameTarget = nil }
         }
@@ -72,6 +86,15 @@ struct MacLibraryView: View {
                 }
                 .tag(entry.id)
             }
+            Section {
+                HStack {
+                    Text(verbatim: "Pending")
+                    Spacer()
+                    Text(verbatim: String(pending.pendingCount))
+                        .foregroundStyle(.secondary)
+                }
+                .tag(MacLibraryModel.pendingSectionID)
+            }
         }
         .navigationSplitViewColumnWidth(min: 160, ideal: 180, max: 240)
     }
@@ -95,6 +118,9 @@ struct MacLibraryView: View {
                 }
             }
             .navigationSplitViewColumnWidth(min: 260, ideal: 320)
+        } else if model.section == MacLibraryModel.pendingSectionID {
+            MacPendingView { key, title in deleteTarget = EditTarget(id: key, title: title) }
+                .navigationSplitViewColumnWidth(min: 300, ideal: 380)
         } else {
             List(selection: selectionBinding) {
                 ForEach(model.rows) { row in

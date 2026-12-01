@@ -162,7 +162,8 @@ final class MacTranscriberHarness: @unchecked Sendable {
     // MARK: Transcriber
 
     func transcriber(policy: JobRunnerPolicy = JobRunnerPolicy(),
-                     timeZone: TimeZone = MacTranscriberHarness.utc) -> MacTranscriber {
+                     timeZone: TimeZone = MacTranscriberHarness.utc,
+                     converter: (any UploadAudioConverting)? = nil) -> MacTranscriber {
         MacTranscriber(environment: MacTranscriberEnvironment(
             root: { [self] in rootAvailable ? root : nil },
             stagingDirectory: staging, clock: clock, timeZone: timeZone, policy: policy,
@@ -176,7 +177,7 @@ final class MacTranscriberHarness: @unchecked Sendable {
             notify: { [self] notice in lock.withLock { noticeLog.append(notice) } },
             itemChanged: { [self] item in lock.withLock { itemLog.append(item) } },
             deletions: deletions, writeHook: { [self] step in writeHook?(step) },
-            linkFile: linkFile))
+            linkFile: linkFile, converter: converter ?? NoUploadConverter()))
     }
 
     // MARK: State and requests

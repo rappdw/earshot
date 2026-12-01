@@ -71,6 +71,8 @@ public struct MacTranscriberEnvironment: Sendable {
     public var writeHook: (@Sendable (MacTranscriptWriteStep) -> Void)?
     /// Replaces link(2) when a transcript is published; nil in the app. For tests.
     public var linkFile: (@Sendable (String, String) -> Int32)?
+    /// Converts the audio of meetings the Mac did not record before upload (DESIGN 4.3).
+    public var converter: any UploadAudioConverting
 
     public init(root: @escaping @Sendable () async -> URL?, stagingDirectory: URL, clock: any Clock,
                 timeZone: TimeZone, policy: JobRunnerPolicy = JobRunnerPolicy(), logger: AppLogger,
@@ -80,7 +82,9 @@ public struct MacTranscriberEnvironment: Sendable {
                 itemChanged: @escaping @Sendable (MacTranscriptionItem) async -> Void,
                 deletions: EarmarkDeletionQueue,
                 writeHook: (@Sendable (MacTranscriptWriteStep) -> Void)? = nil,
-                linkFile: (@Sendable (String, String) -> Int32)? = nil) {
+                linkFile: (@Sendable (String, String) -> Int32)? = nil,
+                converter: any UploadAudioConverting = NoUploadConverter()) {
+        self.converter = converter
         self.linkFile = linkFile
         self.writeHook = writeHook
         self.root = root
@@ -110,6 +114,8 @@ public actor MacTranscriber {
         let route: MacTranscriptionRoute
         let settings: EarshotSettings
         let startOver: Bool
+        /// A meeting the Mac did not record: its audio is converted for upload.
+        let converts: Bool
     }
 
     private struct EntryInfo {
@@ -132,6 +138,8 @@ public actor MacTranscriber {
     private var pendingRetries: Set<String> = []
     /// Meetings a delete holds: no pass starts a job for them.
     private var reserved: Set<String> = []
+    /// Non-Mac meetings the user asked to transcribe in this process.
+    private var requested: Set<String> = []
 
     public init(environment: MacTranscriberEnvironment) {
         env = environment
@@ -162,6 +170,23 @@ public actor MacTranscriber {
         pendingRetries.insert(id)
         await runPass()
     }
+
+    /// Takes the meeting: the next passes treat it as one of the app's own
+    /// (converting its audio), and a saved failure starts over.
+    public func transcribe(id: String) async {
+        requested.insert(id)
+        held[id] = nil
+        pendingRetries.insert(id)
+        await runPass()
+    }
+
+    /// Drops the request for `id`. A no-op when absent.
+    public func withdraw(id: String) {
+        requested.remove(id)
+    }
+
+    /// Whether `id` is taken in this process. For tests.
+    public func isRequested(id: String) -> Bool { requested.contains(id) }
 
     /// False when a job or finish task runs for `id`; else marks it reserved
     /// (passes leave it alone) and returns true. Idempotent while reserved.
@@ -217,16 +242,28 @@ public actor MacTranscriber {
         }
         var seen = Set<String>()
         for entry in scan.entries {
-            // Only the app's own recordings; nothing else is read or touched.
-            guard let record = (try? entry.folder.readRecord()) ?? nil,
-                  record.profile == MacRecorder.profile else { continue }
             let id = MacTranscriptionItem.key(for: entry)
+            let record = (try? entry.folder.readRecord()) ?? nil
+            let isInPerson: Bool
+            let converts: Bool
+            if let record, record.profile == MacRecorder.profile {
+                isInPerson = record.isInPerson
+                converts = false
+            } else {
+                // Not the app's own recording: left alone unless the user took it.
+                if LibraryPending.isStillRecording(entry, now: env.clock.now(), recording: []) { continue }
+                isInPerson = record?.isInPerson ?? false
+                guard isTaken(entry, id: id, isInPerson: isInPerson, userName: settings.userName) else { continue }
+                if entry.hasTranscript, tasks[id] == nil { requested.remove(id) }
+                converts = true
+            }
             seen.insert(id)
             if reserved.contains(id) { continue }
             info[id] = EntryInfo(title: entry.title ?? entry.folder.name, startedAt: entry.startedAt)
-            await process(entry, id: id, record: record, settings: settings, client: client,
-                          retryRequested: retrying.contains(id))
+            await process(entry, id: id, isInPerson: isInPerson, converts: converts, settings: settings,
+                          client: client, retryRequested: retrying.contains(id))
         }
+        requested.formIntersection(seen)
         for id in Array(rows.keys) where !seen.contains(id) {
             held[id] = nil
             await setStatus(id, .notNeeded)
@@ -234,10 +271,20 @@ public actor MacTranscriber {
         for id in Array(held.keys) where !seen.contains(id) { held[id] = nil }
     }
 
-    private func process(_ entry: LibraryEntry, id: String, record: MeetingRecord, settings: EarshotSettings,
-                         client: EarmarkClient, retryRequested: Bool) async {
+    /// A non-Mac meeting is taken when the user asked for it in this process,
+    /// or the route's slot holds a state the app wrote (it has started_at).
+    private func isTaken(_ entry: LibraryEntry, id: String, isInPerson: Bool, userName: String?) -> Bool {
+        if requested.contains(id) { return true }
+        guard entry.hasTranscriptionJob else { return false }
+        let route = MacTranscriptionRoute.choose(folder: entry.folder, isInPerson: isInPerson, userName: userName)
+        guard let slot = route.slotName, let saved = Self.savedState(entry.folder, slot: slot) else { return false }
+        return saved.startedAt != nil
+    }
+
+    private func process(_ entry: LibraryEntry, id: String, isInPerson: Bool, converts: Bool,
+                         settings: EarshotSettings, client: EarmarkClient, retryRequested: Bool) async {
         let folder = entry.folder
-        let route = MacTranscriptionRoute.choose(folder: folder, record: record, userName: settings.userName)
+        let route = MacTranscriptionRoute.choose(folder: folder, isInPerson: isInPerson, userName: settings.userName)
         let saved = route.slotName.flatMap { Self.savedState(folder, slot: $0) }
         var currentKey: Result<String, TranscriptionProblem>?
         if !entry.hasTranscript, route != .none {
@@ -262,15 +309,18 @@ public actor MacTranscriber {
         case .show(let status):
             await setStatus(id, status)
         case .upload(let startOver):
-            await start(Job(id: id, folder: folder, route: route, settings: settings, startOver: startOver),
+            await start(Job(id: id, folder: folder, route: route, settings: settings, startOver: startOver,
+                            converts: converts),
                         saved: saved, currentKey: currentKey, client: client, showUploading: true)
         case .poll, .awaitUpload:
-            await start(Job(id: id, folder: folder, route: route, settings: settings, startOver: false),
+            await start(Job(id: id, folder: folder, route: route, settings: settings, startOver: false,
+                            converts: converts),
                         saved: saved, currentKey: currentKey, client: client, showUploading: false)
         case .finish(let state):
             held[id] = nil
             await setStatus(id, .done, notices: Self.storedNotices(folder))
-            spawnFinish(Job(id: id, folder: folder, route: route, settings: settings, startOver: false),
+            spawnFinish(Job(id: id, folder: folder, route: route, settings: settings, startOver: false,
+                            converts: converts),
                         state: state, client: client)
         }
     }
@@ -301,15 +351,30 @@ public actor MacTranscriber {
         if reserved.contains(job.id) { return }
         switch job.route {
         case .call(let near, let far):
-            let spec = CallJob(near: near, far: far, options: Self.callOptions(job.settings),
-                               stagingDirectory: env.stagingDirectory)
-            let runner = makeRunner(spec, job: job, client: client)
-            spawn(job.id) { [self] in await self.runJob(runner, job) }
-        case .single(_, let audio, _):
-            let spec = TranscriptionJob(audio: audio, options: Self.transcriptionOptions(job.settings),
-                                        stagingDirectory: env.stagingDirectory)
-            let runner = makeRunner(spec, job: job, client: client)
-            spawn(job.id) { [self] in await self.runJob(runner, job) }
+            if job.converts {
+                let spec = ConvertingCallJob(near: near, far: far, options: Self.callOptions(job.settings),
+                                             stagingDirectory: env.stagingDirectory, converter: env.converter)
+                let runner = makeRunner(spec, job: job, client: client)
+                spawn(job.id) { [self] in await self.runJob(runner, job) }
+            } else {
+                let spec = CallJob(near: near, far: far, options: Self.callOptions(job.settings),
+                                   stagingDirectory: env.stagingDirectory)
+                let runner = makeRunner(spec, job: job, client: client)
+                spawn(job.id) { [self] in await self.runJob(runner, job) }
+            }
+        case .single(let channel, let audio, _):
+            if job.converts {
+                let spec = ConvertingTranscriptionJob(
+                    audio: audio, channel: channel, options: Self.transcriptionOptions(job.settings),
+                    stagingDirectory: env.stagingDirectory, converter: env.converter)
+                let runner = makeRunner(spec, job: job, client: client)
+                spawn(job.id) { [self] in await self.runJob(runner, job) }
+            } else {
+                let spec = TranscriptionJob(audio: audio, options: Self.transcriptionOptions(job.settings),
+                                            stagingDirectory: env.stagingDirectory)
+                let runner = makeRunner(spec, job: job, client: client)
+                spawn(job.id) { [self] in await self.runJob(runner, job) }
+            }
         case .none:
             return
         }
@@ -357,6 +422,7 @@ public actor MacTranscriber {
             let url = env.stagingDirectory.appendingPathComponent(name)
             if Self.isFile(url) { try? fm.removeItem(at: url) }
         }
+        UploadConversion.sweepLeftovers(in: env.stagingDirectory)
     }
 
     private func startDrain(_ client: EarmarkClient) {
@@ -431,6 +497,9 @@ public actor MacTranscriber {
         case .failure(let error):
             if let unsupported = error as? CallsUnsupportedError {
                 await hold(id, .failed(.callsUnsupported(serverVersion: unsupported.serverVersion)))
+            } else if let conversion = error as? UploadConversionError {
+                env.logger.error("conversion for upload failed")
+                await hold(id, .failed(Self.problem(for: conversion)))
             } else if let status = PhoneTranscriber.classify(error) {
                 await hold(id, status)
             }
@@ -666,6 +735,14 @@ public actor MacTranscriber {
     }
 
     // MARK: Helpers
+
+    private static func problem(for error: UploadConversionError) -> TranscriptionProblem {
+        switch error {
+        case .couldNotWrite: return .couldNotStage
+        case .converterMissing: return .unexpected
+        case .unreadableSource, .lengthMismatch: return .unreadableAudio
+        }
+    }
 
     private static func callOptions(_ settings: EarshotSettings) -> CallOptions {
         CallOptions(initialPrompt: settings.glossary, language: settings.language)

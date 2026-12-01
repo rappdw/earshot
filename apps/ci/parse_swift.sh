@@ -6,6 +6,10 @@
 # `swiftc -parse` checks syntax only: no type checking, no imports, no Apple
 # SDK. It will not find a wrong API name or a type error.
 #
+# swiftc leaves a TemporaryDirectory.* folder in TMPDIR on every call, so the
+# script gives it a private TMPDIR (and keeps its file list there), removed on
+# exit.
+#
 # Skips with a message when swiftc is not installed, is older than 6, or its
 # version cannot be read. Fails when git cannot
 # list the files or the list is empty, so a broken checkout is never a pass.
@@ -15,6 +19,11 @@ if ! command -v swiftc >/dev/null 2>&1; then
   echo "swiftc not installed, swift syntax check skipped"
   exit 0
 fi
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+mkdir "$work/tmp"
+# swiftc leaves a TemporaryDirectory.* folder in TMPDIR on every call.
+export TMPDIR="$work/tmp"
 # An older swiftc cannot parse Swift 6 syntax and would fail falsely.
 version=$(swiftc --version 2>&1 | sed -n 's/.*Swift version \([0-9][0-9]*\).*/\1/p' | head -n 1 || true)
 if [ -z "$version" ]; then
@@ -26,8 +35,7 @@ if [ "$version" -lt 6 ]; then
   exit 0
 fi
 # A shell variable cannot hold NUL bytes, so the -z list goes to a temporary file.
-list=$(mktemp)
-trap 'rm -f "$list"' EXIT
+list="$work/files"
 if ! git ls-files -z --cached --others --exclude-standard -- 'apps/*.swift' >"$list"; then
   echo "parse_swift: git ls-files failed, cannot list the Swift files" >&2
   exit 1

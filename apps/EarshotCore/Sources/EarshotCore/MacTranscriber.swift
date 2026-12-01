@@ -130,6 +130,8 @@ public actor MacTranscriber {
     private var passRunning = false
     private var rerun = false
     private var pendingRetries: Set<String> = []
+    /// Meetings a delete holds: no pass starts a job for them.
+    private var reserved: Set<String> = []
 
     public init(environment: MacTranscriberEnvironment) {
         env = environment
@@ -159,6 +161,20 @@ public actor MacTranscriber {
         held[id] = nil
         pendingRetries.insert(id)
         await runPass()
+    }
+
+    /// False when a job or finish task runs for `id`; else marks it reserved
+    /// (passes leave it alone) and returns true. Idempotent while reserved.
+    /// One actor call, so no job can start between the check and the mark.
+    public func reserveForDeletion(id: String) -> Bool {
+        if tasks[id] != nil { return false }
+        reserved.insert(id)
+        return true
+    }
+
+    /// Removes the reservation. A no-op when there is none.
+    public func endReservation(id: String) {
+        reserved.remove(id)
     }
 
     /// The current rows, newest first.
@@ -206,6 +222,7 @@ public actor MacTranscriber {
                   record.profile == MacRecorder.profile else { continue }
             let id = MacTranscriptionItem.key(for: entry)
             seen.insert(id)
+            if reserved.contains(id) { continue }
             info[id] = EntryInfo(title: entry.title ?? entry.folder.name, startedAt: entry.startedAt)
             await process(entry, id: id, record: record, settings: settings, client: client,
                           retryRequested: retrying.contains(id))
@@ -279,6 +296,9 @@ public actor MacTranscriber {
         if let saved, let oldID = saved.jobID, case .success(let key)? = currentKey, saved.key != key {
             try? await env.deletions.add([oldID])
         }
+        // The awaits above can let a delete reserve this meeting: nothing may
+        // suspend between this check and the spawn.
+        if reserved.contains(job.id) { return }
         switch job.route {
         case .call(let near, let far):
             let spec = CallJob(near: near, far: far, options: Self.callOptions(job.settings),
@@ -296,6 +316,7 @@ public actor MacTranscriber {
     }
 
     private func spawnFinish(_ job: Job, state: JobState, client: EarmarkClient) {
+        if reserved.contains(job.id) { return }
         switch job.route {
         case .call(let near, let far):
             let spec = CallJob(near: near, far: far, options: Self.callOptions(job.settings),

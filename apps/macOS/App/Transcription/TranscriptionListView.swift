@@ -32,29 +32,6 @@ struct TranscriptionRowView: View {
     }
 }
 
-/// The main window's ready screen until the library arrives (step 21): a plain
-/// list of this run's transcriptions.
-struct TranscriptionListView: View {
-    @Environment(MacTranscriptionModel.self) private var model
-
-    var body: some View {
-        VStack(spacing: 8) {
-            PlaceholderView()
-            if model.rows.isEmpty {
-                Text("Recordings you make with the menu-bar item are transcribed here.")
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal)
-                Spacer()
-            } else {
-                List(model.rows) { row in
-                    TranscriptionRowView(row: row, showsDate: true) { model.retry(id: row.id) }
-                }
-            }
-        }
-    }
-}
-
 /// The three newest rows, in the menu-bar window. Nothing shows until there is one.
 struct TranscriptionMenuSection: View {
     let model: MacTranscriptionModel

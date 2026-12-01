@@ -78,7 +78,7 @@ private struct ReadyView: View {
             }
         }
         #else
-        TranscriptionListView()
+        MacLibraryView()
         #endif
     }
 }

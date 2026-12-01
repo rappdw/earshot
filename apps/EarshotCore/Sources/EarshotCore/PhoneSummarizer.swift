@@ -1,25 +1,40 @@
 import Foundation
 
 public struct PhoneSummarizerEnvironment: Sendable {
-    /// <Application Support>/Meetings
-    public var root: URL
+    /// Finds the meetings folder and each meeting by key.
+    public var locator: MeetingLocator
+    /// True on the Mac: a pass resumes or finishes only a saved state an app
+    /// wrote (it has `started_at`); a state the CLI wrote is left to the CLI.
+    public var passResumesOnlyAppJobs: Bool
     public var clock: any Clock
     public var timeZone: TimeZone
     public var policy: JobRunnerPolicy
     public var logger: AppLogger
     /// nil when no server or no token is stored. Its transport is a TokenRejectionWatch.
     public var makeClient: @Sendable () async -> EarmarkClient?
-    /// Called with the folder name whenever a meeting's summary status changes.
+    /// Called with the meeting's key whenever its summary status changes.
     public var statusChanged: @Sendable (String, SummaryStatus) async -> Void
-    /// Called with the folder name after notes.md was written.
+    /// Called with the meeting's key after notes.md was written.
     public var notesWritten: @Sendable (String) async -> Void
 
+    /// The iPhone's: meetings are the folders of `root`, keyed by folder name.
     public init(root: URL, clock: any Clock, timeZone: TimeZone, policy: JobRunnerPolicy = JobRunnerPolicy(),
                 logger: AppLogger,
                 makeClient: @escaping @Sendable () async -> EarmarkClient?,
                 statusChanged: @escaping @Sendable (String, SummaryStatus) async -> Void,
                 notesWritten: @escaping @Sendable (String) async -> Void) {
-        self.root = root
+        self.init(locator: .phone(root: root), passResumesOnlyAppJobs: false, clock: clock, timeZone: timeZone,
+                  policy: policy, logger: logger, makeClient: makeClient, statusChanged: statusChanged,
+                  notesWritten: notesWritten)
+    }
+
+    public init(locator: MeetingLocator, passResumesOnlyAppJobs: Bool, clock: any Clock, timeZone: TimeZone,
+                policy: JobRunnerPolicy = JobRunnerPolicy(), logger: AppLogger,
+                makeClient: @escaping @Sendable () async -> EarmarkClient?,
+                statusChanged: @escaping @Sendable (String, SummaryStatus) async -> Void,
+                notesWritten: @escaping @Sendable (String) async -> Void) {
+        self.locator = locator
+        self.passResumesOnlyAppJobs = passResumesOnlyAppJobs
         self.clock = clock
         self.timeZone = timeZone
         self.policy = policy
@@ -30,7 +45,8 @@ public struct PhoneSummarizerEnvironment: Sendable {
     }
 }
 
-/// Runs the summary jobs of the phone's meetings. Only a tap submits one; a
+/// Runs the summary jobs of a device's meetings, by key (the folder name on
+/// the iPhone, `MacMeetingsLocation`'s key on the Mac). Only a tap submits one; a
 /// pass resumes what the user started (DESIGN 4.9). Every decision is here so
 /// `swift test` reaches it; the app only wires it.
 public actor PhoneSummarizer {
@@ -50,8 +66,9 @@ public actor PhoneSummarizer {
     // MARK: Public
 
     /// The Summarize tap. Returns once the job's task is spawned or a status is shown.
+    /// `folderName` is the meeting's key.
     public func summarize(folderName: String) async {
-        guard let folder = PhoneMeetingsLocation.folder(named: folderName, in: env.root) else {
+        guard let root = await env.locator.root(), let folder = env.locator.folder(folderName, root) else {
             env.logger.info("summarize: no such meeting")
             return
         }
@@ -64,7 +81,7 @@ public actor PhoneSummarizer {
         let facts = MeetingSummaryFacts(
             hasTranscript: Self.hasTranscript(folder), isBusy: tasks[folderName] != nil,
             saved: Self.savedState(folder), currentKey: read.key, held: nil, tapped: true)
-        await act(SummaryPlan.decide(facts), folder: folder, client: client, input: read.input)
+        await act(SummaryPlan.decide(facts), key: folderName, folder: folder, client: client, input: read.input)
     }
 
     /// Resumes jobs the user started, finishes deleting states, shows saved
@@ -82,7 +99,7 @@ public actor PhoneSummarizer {
         passRunning = false
     }
 
-    /// Cancels and awaits the folder's task, then drops its held and shown
+    /// Cancels and awaits the meeting's task (`folderName` is its key), then drops its held and shown
     /// status (statusChanged(name, .none) when one was shown). Touches no file.
     public func forget(folderName: String) async {
         let task = tasks[folderName]
@@ -111,19 +128,21 @@ public actor PhoneSummarizer {
 
     private func performPass() async {
         guard let client = await env.makeClient() else { return }
+        guard let root = await env.locator.root() else { return }
         let scan: LibraryScan
         do {
-            scan = try MeetingLibrary(roots: [MeetingsRoot(url: env.root)], timeZone: env.timeZone).scan()
+            scan = try MeetingLibrary(roots: [MeetingsRoot(url: root)], timeZone: env.timeZone).scan()
         } catch {
             return
         }
         var handled = Set<String>()
         for entry in scan.entries {
-            let name = entry.folder.name
+            let name = env.locator.key(entry)
             guard entry.hasSummaryJob || held[name] != nil else { continue }
-            handled.insert(name)
             let folder = entry.folder
             let saved = Self.savedState(folder)
+            if env.passResumesOnlyAppJobs, let saved, saved.startedAt == nil, held[name] == nil { continue }
+            handled.insert(name)
             var key: Result<String, SummaryProblem>?
             var input: String?
             if let phase = saved?.phase, phase == .submitting || phase == .waiting || phase == .done {
@@ -134,7 +153,7 @@ public actor PhoneSummarizer {
             let facts = MeetingSummaryFacts(
                 hasTranscript: Self.hasTranscript(folder), isBusy: tasks[name] != nil, saved: saved,
                 currentKey: key, held: held[name], tapped: false)
-            await act(SummaryPlan.decide(facts), folder: folder, client: client, input: input)
+            await act(SummaryPlan.decide(facts), key: name, folder: folder, client: client, input: input)
         }
         for name in Array(statusMap.keys) where !handled.contains(name) && tasks[name] == nil {
             held[name] = nil
@@ -144,8 +163,8 @@ public actor PhoneSummarizer {
 
     // MARK: Acting
 
-    private func act(_ step: SummaryStep, folder: MeetingFolder, client: EarmarkClient, input: String?) async {
-        let name = folder.name
+    private func act(_ step: SummaryStep, key name: String, folder: MeetingFolder, client: EarmarkClient,
+                     input: String?) async {
         switch step {
         case .leave:
             return
@@ -160,7 +179,7 @@ public actor PhoneSummarizer {
                 return
             }
             let runner = makeRunner(folder: folder, client: client, transcript: input)
-            spawn(name) { [self] in await self.runJob(folder: folder, runner: runner, startOver: startOver) }
+            spawn(name) { [self] in await self.runJob(name: name, folder: folder, runner: runner, startOver: startOver) }
         case .finish(let state):
             let runner = makeRunner(folder: folder, client: client, transcript: "")
             spawn(name) { [self] in await self.finishOnly(name: name, runner: runner, state: state) }
@@ -183,8 +202,7 @@ public actor PhoneSummarizer {
         }
     }
 
-    private func runJob(folder: MeetingFolder, runner: JobRunner<SummaryJob>, startOver: Bool) async {
-        let name = folder.name
+    private func runJob(name: String, folder: MeetingFolder, runner: JobRunner<SummaryJob>, startOver: Bool) async {
         let (stream, continuation) = AsyncStream.makeStream(of: JobProgress.self)
         let consumer = Task { [self] in
             for await progress in stream { await self.applyProgress(progress, to: name) }

@@ -8,6 +8,7 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate {
     let app: AppModel
     let recorder: MacRecorderModel
     let transcription: MacTranscriptionModel
+    let library: MacLibraryModel
 
     override init() {
         let app = AppModel(services: .live())
@@ -17,6 +18,10 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate {
         let transcription = MacTranscriptionModel.live(app: app)
         transcription.connect(recorder: recorder)
         self.transcription = transcription
+        // After the transcription model, so its delivery hook runs first and the library's after it.
+        let library = MacLibraryModel.live(app: app, transcription: transcription)
+        library.connect(recorder: recorder)
+        self.library = library
         super.init()
     }
 
@@ -25,6 +30,7 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate {
         let recorder = self.recorder
         // Its first pass runs when the recorder's launch ends with a delivery pass.
         transcription.start()
+        library.start()
         Task {
             await app.launch()
             await recorder.launch()

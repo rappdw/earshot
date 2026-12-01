@@ -48,6 +48,19 @@ public enum SummaryFailureReason: Sendable, Equatable, CaseIterable {
         }
     }
 
+    /// The iPhone's `hint`, or the Mac's wording ("click") for the two that say "tap".
+    public func hint(for platform: AppPlatform) -> String {
+        guard platform == .mac else { return hint }
+        switch self {
+        case .cutOff:
+            return "Ask the person who runs earmark to raise the summary length limit, then click Summarize again."
+        case .other:
+            return "Click Summarize to try again. If it keeps failing, tell the person who runs earmark."
+        case .doesNotFit, .notConfigured, .transcriptTooLong:
+            return hint
+        }
+    }
+
     /// Substring test on UTF-8 bytes, exactly Python's `needle in text`.
     /// `String.contains` compares Characters, so a combining mark after the
     /// needle would hide it.

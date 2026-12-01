@@ -8,7 +8,8 @@ struct EarshotMacApp: App {
         Window("earshot", id: "library") {
             RootView(model: delegate.app)
                 .environment(delegate.transcription)
-                .frame(minWidth: 480, minHeight: 320)
+                .environment(delegate.library)
+                .frame(minWidth: 820, minHeight: 520)
         }
         .commands {
             CommandMenu("Debug") {

@@ -40,11 +40,24 @@ public enum SummaryProblem: Error, Sendable, Equatable {
         }
     }
 
+    /// The iPhone's `hint`, or the Mac's wording ("click").
+    public func hint(for platform: AppPlatform) -> String {
+        guard platform == .mac else { return hint }
+        switch self {
+        case .earmark(let failure): return failure.reason.hint(for: .mac)
+        case .transcriptUnreadable, .unexpected: return "Click Summarize to try again."
+        case .couldNotSave: return "Free some space and click Summarize again."
+        case .transcriptEmpty: return hint
+        }
+    }
+
     /// The message, then "earmark said: " and the detail when there is one, then the hint.
-    public var displayLines: [String] {
+    public var displayLines: [String] { displayLines(for: .iPhone) }
+
+    public func displayLines(for platform: AppPlatform) -> [String] {
         var lines = [message]
         if let detail { lines.append("earmark said: " + detail) }
-        lines.append(hint)
+        lines.append(hint(for: platform))
         return lines
     }
 }
@@ -72,10 +85,20 @@ public enum SummaryStatus: Sendable, Equatable {
         }
     }
 
-    /// .none gives "Summarized" when the meeting has notes, else ""; every other status gives `text`.
-    public func rowText(hasNotes: Bool) -> String {
-        if case .none = self { return hasNotes ? "Summarized" : "" }
+    /// The iPhone's `text`, or the Mac's wording for the status that differs.
+    public func text(for platform: AppPlatform) -> String {
+        if platform == .mac, case .waitingForEarmark(.unreachable) = self {
+            return "Summary waiting for earmark. earshot tries again every few minutes."
+        }
         return text
+    }
+
+    /// .none gives "Summarized" when the meeting has notes, else ""; every other status gives `text`.
+    public func rowText(hasNotes: Bool) -> String { rowText(hasNotes: hasNotes, platform: .iPhone) }
+
+    public func rowText(hasNotes: Bool, platform: AppPlatform) -> String {
+        if case .none = self { return hasNotes ? "Summarized" : "" }
+        return text(for: platform)
     }
 
     /// .sending, .queued, .summarizing.
@@ -102,17 +125,21 @@ public struct SummaryPanel: Sendable, Equatable {
     public let failureLines: [String]
 
     public init(status: SummaryStatus, hasNotes: Bool) {
+        self.init(status: status, hasNotes: hasNotes, platform: .iPhone)
+    }
+
+    public init(status: SummaryStatus, hasNotes: Bool, platform: AppPlatform) {
         showsSummarize = !status.isWorking
         summarizeTitle = hasNotes ? "Summarize again" : "Summarize"
         isWorking = status.isWorking
         switch status {
         case .sending, .queued, .summarizing, .waitingForEarmark:
-            statusText = status.text
+            statusText = status.text(for: platform)
         case .none, .failed:
             statusText = nil
         }
         if case .failed(let problem) = status {
-            failureLines = problem.displayLines
+            failureLines = problem.displayLines(for: platform)
         } else {
             failureLines = []
         }

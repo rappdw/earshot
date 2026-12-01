@@ -11,9 +11,15 @@ public struct MeetingSearchRow: Sendable, Equatable, Identifiable {
     public let snippet: String
     public let matchCount: Int
     public let hasTranscript: Bool
+    /// MacMeetingsLocation.key; the folder name unless given.
+    public let key: String
+    /// The meeting's context; nil for the meetings folder itself and on the iPhone.
+    public let context: MeetingContext?
 
     public init(folderName: String, title: String, startedAt: Date?, snippet: String,
-                matchCount: Int, hasTranscript: Bool) {
+                matchCount: Int, hasTranscript: Bool, key: String? = nil, context: MeetingContext? = nil) {
+        self.key = key ?? folderName
+        self.context = context
         self.id = folderName
         self.folderName = folderName
         self.title = title
@@ -30,7 +36,7 @@ public struct MeetingSearchRow: Sendable, Equatable, Identifiable {
 }
 
 public enum MeetingSearchRows {
-    /// Searches the phone's meetings with no context lines and the default limit.
+    /// Searches the meetings under `root` with no context lines and the default limit.
     public static func search(_ query: String, root: URL, timeZone: TimeZone,
                               isCancelled: () -> Bool) throws -> LibrarySearchResults {
         try MeetingLibrary(roots: [MeetingsRoot(url: root)], timeZone: timeZone)
@@ -50,7 +56,8 @@ public enum MeetingSearchRows {
             }
             return MeetingSearchRow(folderName: entry.folder.name, title: entry.title ?? entry.folder.name,
                                     startedAt: entry.startedAt, snippet: snippet,
-                                    matchCount: result.hits.count, hasTranscript: entry.hasTranscript)
+                                    matchCount: result.hits.count, hasTranscript: entry.hasTranscript,
+                                    key: MacMeetingsLocation.key(for: entry), context: entry.context)
         }
     }
 

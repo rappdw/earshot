@@ -1,0 +1,190 @@
+import EarshotCore
+import SwiftUI
+
+/// The main window's ready screen: sidebar, the meetings of the section (or
+/// the search hits), and the open meeting.
+struct MacLibraryView: View {
+    @Environment(MacLibraryModel.self) private var model
+    @State private var renameTarget: EditTarget?
+    @State private var deleteTarget: EditTarget?
+
+    /// A meeting a rename or a delete is asked for.
+    private struct EditTarget: Identifiable {
+        let id: String
+        let title: String
+    }
+
+    var body: some View {
+        @Bindable var model = model
+        NavigationSplitView {
+            sidebar
+        } content: {
+            list
+        } detail: {
+            detailPane
+        }
+        .searchable(text: $model.searchText, placement: .toolbar)
+        .task { model.start() }
+        .sheet(item: $renameTarget) { target in
+            RenameMeetingSheet(model: model, key: target.id, currentTitle: target.title) { renameTarget = nil }
+        }
+        .confirmationDialog(deleteTitle, isPresented: Binding(
+            get: { deleteTarget != nil },
+            set: { if !$0 { deleteTarget = nil } }),
+            titleVisibility: .visible, presenting: deleteTarget) { target in
+            Button("Delete", role: .destructive) {
+                let key = target.id
+                Task { _ = await model.delete(key: key) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("The meeting folder, with its audio, transcript and notes, is removed. This cannot be undone.")
+        }
+        .task(id: model.searchText) { await model.search() }
+        .alert("earshot", isPresented: Binding(
+            get: { model.message != nil },
+            set: { if !$0 { model.message = nil } })
+        ) {
+            Button("OK") { model.message = nil }
+        } message: {
+            Text(verbatim: model.message ?? "")
+        }
+    }
+
+    /// A String, so the title is shown as typed and not as a localized key.
+    private var deleteTitle: String {
+        "Delete \u{201C}" + (deleteTarget?.title ?? "") + "\u{201D}?"
+    }
+
+    // MARK: Sidebar
+
+    private var sidebar: some View {
+        List(selection: Binding<String?>(
+            get: { model.section },
+            set: { if let value = $0 { model.selectSection(value) } })
+        ) {
+            ForEach(model.sidebar) { entry in
+                HStack {
+                    Text(verbatim: entry.title)
+                    Spacer()
+                    Text(verbatim: String(entry.count))
+                        .foregroundStyle(.secondary)
+                }
+                .tag(entry.id)
+            }
+        }
+        .navigationSplitViewColumnWidth(min: 160, ideal: 180, max: 240)
+    }
+
+    // MARK: List
+
+    @ViewBuilder
+    private var list: some View {
+        if model.isSearching {
+            VStack(spacing: 0) {
+                if !model.searchSummary.isEmpty {
+                    Text(verbatim: model.searchSummary)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .padding(8)
+                }
+                List(selection: selectionBinding) {
+                    ForEach(model.searchRows) { row in
+                        SearchRowView(row: row).tag(row.id)
+                    }
+                }
+            }
+            .navigationSplitViewColumnWidth(min: 260, ideal: 320)
+        } else {
+            List(selection: selectionBinding) {
+                ForEach(model.rows) { row in
+                    MeetingRowView(row: row)
+                        .tag(row.id)
+                        .contextMenu {
+                            Button(row.hasNotes ? "Summarize again" : "Summarize") { model.summarize(key: row.id) }
+                                .disabled(!row.hasTranscript)
+                            Button("Rename\u{2026}") { renameTarget = EditTarget(id: row.id, title: row.title) }
+                            Button("Copy Recording Pointer") { model.copyRecordingPointer(key: row.id) }
+                            Button("Reveal in Finder") { model.revealInFinder(key: row.id) }
+                            Divider()
+                            Button("Delete\u{2026}") { deleteTarget = EditTarget(id: row.id, title: row.title) }
+                        }
+                }
+            }
+            .navigationSplitViewColumnWidth(min: 260, ideal: 320)
+            .overlay {
+                if model.rows.isEmpty {
+                    Text("No meetings here.")
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    private var selectionBinding: Binding<String?> {
+        Binding(get: { model.selection }, set: { model.select($0) })
+    }
+
+    // MARK: Detail
+
+    @ViewBuilder
+    private var detailPane: some View {
+        if let detail = model.detail {
+            MeetingDetailView(
+                model: model, detail: detail,
+                requestRename: { renameTarget = EditTarget(id: detail.key, title: detail.title) },
+                requestDelete: { deleteTarget = EditTarget(id: detail.key, title: detail.title) })
+        } else if let notice = model.goneNotice {
+            Text(verbatim: notice)
+                .foregroundStyle(.secondary)
+        } else {
+            Text("Select a meeting.")
+                .foregroundStyle(.secondary)
+        }
+    }
+}
+
+/// One meeting in the list.
+private struct MeetingRowView: View {
+    let row: MacLibraryModel.Row
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(verbatim: row.title.isEmpty ? "Untitled" : row.title)
+                .font(.headline)
+            Text(verbatim: [row.dateText, row.durationText, row.contextName ?? ""]
+                .filter { !$0.isEmpty }
+                .joined(separator: "  \u{00B7}  "))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            if !row.statusText.isEmpty {
+                Text(verbatim: row.statusText)
+                    .font(.caption)
+                    .foregroundStyle(row.isFailure ? Color.red : Color.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(.vertical, 2)
+    }
+}
+
+/// One search hit.
+private struct SearchRowView: View {
+    let row: MacLibraryModel.SearchRow
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(verbatim: row.title.isEmpty ? "Untitled" : row.title)
+                .font(.headline)
+            Text(verbatim: [row.dateText, row.contextName ?? "", row.countText]
+                .filter { !$0.isEmpty }
+                .joined(separator: "  \u{00B7}  "))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Text(verbatim: row.snippet)
+                .font(.callout)
+                .lineLimit(2)
+        }
+        .padding(.vertical, 2)
+    }
+}

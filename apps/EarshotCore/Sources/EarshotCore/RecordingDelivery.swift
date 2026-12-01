@@ -245,6 +245,16 @@ public enum RecordingDelivery {
         return name
     }
 
+    /// True when a staged recording of `destination` holds a `.earshot-delivering`
+    /// marker naming `folderName` (markedName's rules): the meeting has been placed
+    /// but its staged source is not yet removed. Every staged recording counts.
+    public static func isDelivering(folderName: String, destination: RecordingDestination,
+                                    staging: MacRecordingStaging) -> Bool {
+        staging.recordings().contains { staged in
+            staged.destination == destination && markedName(staged) == folderName
+        }
+    }
+
     /// Removes the files, then the marker, then the folder, so a kill in the
     /// middle leaves the marker with the rest of the files. `step` is a seam for
     /// tests: it is called with each item before it is removed, and returning

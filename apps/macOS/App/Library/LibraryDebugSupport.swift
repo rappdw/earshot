@@ -1,0 +1,69 @@
+#if DEBUG
+import AppKit
+import EarshotCore
+import Foundation
+
+extension MacLibraryModel {
+    /// A model over `meetingsRoot` and `applicationSupport`, talking to
+    /// https://<host> through URLSessionTransport(protocolClasses:) with a
+    /// fixed token, a named pasteboard, no folder watcher, and always ready.
+    /// It has its own transcription model. The app tests cannot name
+    /// EarshotCore types, so every parameter is a Foundation type.
+    static func forTesting(meetingsRoot: URL, applicationSupport: URL, host: String,
+                           protocolClasses: [AnyClass], token: String,
+                           pasteboardName: String) -> MacLibraryModel {
+        let transcription = MacTranscriptionModel.forTesting(
+            meetingsRoot: meetingsRoot, applicationSupport: applicationSupport, host: host,
+            protocolClasses: protocolClasses, token: token, userName: "Alex", glossary: "", language: nil)
+        let endpoint = EarmarkEndpoint(string: "https://\(host)")
+        let earmarkToken = EarmarkToken(token)
+        let transport = URLSessionTransport(protocolClasses: protocolClasses)
+        let relay = LibraryRelay()
+        let summarizer = makeSummarizer(
+            relay: relay, logger: AppLogger.app("library-test"),
+            root: { meetingsRoot },
+            makeClient: {
+                guard let endpoint, let earmarkToken else { return nil }
+                return EarmarkClient(endpoint: endpoint, token: earmarkToken, transport: transport)
+            })
+        // A named pasteboard, never the general one. A failable or a plain
+        // initializer both fit an optional.
+        let named: NSPasteboard? = NSPasteboard(name: NSPasteboard.Name(rawValue: pasteboardName))
+        let pasteboard = named ?? NSPasteboard.withUniqueName()
+        let model = MacLibraryModel(
+            transcription: transcription, summarizer: summarizer, relay: relay, support: applicationSupport,
+            timeZone: .current, watches: false, pasteboard: pasteboard,
+            root: { meetingsRoot }, usableRoot: { meetingsRoot }, isReady: { true },
+            folderLost: {}, onTokenRejected: {})
+        relay.set(model)
+        return model
+    }
+
+    /// Refreshes, then waits until every queued rescan is done.
+    func refreshAndWaitForTesting() async {
+        refresh()
+        await openRefreshTask?.value
+    }
+
+    /// Selects a meeting and waits for its detail to load.
+    func selectAndWaitForTesting(_ key: String) async {
+        select(key)
+        await openDetailTask?.value
+    }
+
+    /// Waits for every summary task, the rescan and the detail reload they cause.
+    func waitForSummariesForTesting() async {
+        await summarizer.waitForIdle()
+        await openRefreshTask?.value
+        await openDetailTask?.value
+    }
+
+    var rowTitlesForTesting: [String] { rows.map(\.title) }
+    var detailTranscriptForTesting: String? { detail?.transcriptText }
+    var detailNotesForTesting: String? { detail?.notesText }
+    var pasteboardStringForTesting: String? { pasteboardString }
+
+    /// Releases the named pasteboard the model wrote to.
+    func releasePasteboardForTesting() { releasePasteboard() }
+}
+#endif

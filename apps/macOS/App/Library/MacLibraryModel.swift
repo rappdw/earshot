@@ -1,0 +1,632 @@
+import AppKit
+import EarshotCore
+import Foundation
+import Observation
+
+/// Holds the model weakly, for closures that must be Sendable.
+final class LibraryRelay: @unchecked Sendable {
+    private let lock = NSLock()
+    private weak var model: MacLibraryModel?
+
+    func set(_ model: MacLibraryModel) { lock.withLock { self.model = model } }
+
+    private func current() -> MacLibraryModel? { lock.withLock { model } }
+
+    func tokenRejected() async {
+        await MainActor.run {
+            let model = self.current()
+            model?.onTokenRejected()
+        }
+    }
+
+    func statusChanged(_ key: String, _ status: SummaryStatus) async {
+        await MainActor.run {
+            let model = self.current()
+            model?.show(status, forKey: key)
+        }
+    }
+
+    func notesWritten(_ key: String) async {
+        await MainActor.run {
+            let model = self.current()
+            model?.noteWritten(forKey: key)
+        }
+    }
+
+    func events(_ events: [LibraryEvent]) async {
+        await MainActor.run {
+            let model = self.current()
+            model?.handle(events)
+        }
+    }
+}
+
+/// The observable wiring around EarshotCore's library types: the scan, the
+/// sections and rows, the open meeting, search, summaries, rename, delete and
+/// the folder watcher. Thin: every decision is in EarshotCore.
+@MainActor @Observable
+final class MacLibraryModel {
+    struct SidebarEntry: Identifiable, Equatable {
+        /// The section's raw value.
+        let id: String
+        let title: String
+        let count: Int
+    }
+
+    /// A row as the views read it. Foundation types only.
+    struct Row: Identifiable, Equatable {
+        let id: String
+        let title: String
+        let contextName: String?
+        let dateText: String
+        let durationText: String
+        let statusText: String
+        let isFailure: Bool
+        let hasTranscript: Bool
+        let hasNotes: Bool
+    }
+
+    struct SearchRow: Identifiable, Equatable {
+        /// The meeting's key.
+        let id: String
+        let title: String
+        let contextName: String?
+        let dateText: String
+        let snippet: String
+        let countText: String
+    }
+
+    /// The open meeting. Foundation types only.
+    struct Detail: Equatable {
+        let key: String
+        let title: String
+        let contextName: String?
+        let dateText: String
+        let durationText: String
+        let transcriptText: String
+        let notesText: String
+        let hasTranscript: Bool
+        let hasNotes: Bool
+        let notices: [String]
+    }
+
+    /// The transcription line of the open meeting, when there is one to show.
+    struct TranscriptionLine: Equatable {
+        let text: String
+        let isFailure: Bool
+        let canRetry: Bool
+    }
+
+    static let goneText = "This meeting is no longer in the meetings folder."
+
+    private(set) var sidebar: [SidebarEntry] = []
+    /// The selected section's raw value.
+    private(set) var section = MacLibrarySection.all.rawValue
+    var searchText = ""
+    private(set) var searchRows: [SearchRow] = []
+    private(set) var searchSummary = ""
+    private(set) var selection: String?
+    private(set) var detail: Detail?
+    /// Shown instead of the detail after the open meeting left the folder.
+    private(set) var goneNotice: String?
+    /// The last refusal or failure, shown in an alert.
+    var message: String?
+
+    private var libraryRows: [MacLibraryRow] = []
+    @ObservationIgnored private var scan: LibraryScan?
+    private var statuses: [String: SummaryStatus] = [:]
+
+    @ObservationIgnored private let transcription: MacTranscriptionModel
+    @ObservationIgnored let summarizer: PhoneSummarizer
+    @ObservationIgnored private let support: URL
+    @ObservationIgnored private let timeZone: TimeZone
+    @ObservationIgnored private let rootProvider: @MainActor () -> URL?
+    @ObservationIgnored private let usableRootProvider: @MainActor () -> URL?
+    @ObservationIgnored private let isReady: @MainActor () -> Bool
+    @ObservationIgnored private let folderLost: @MainActor () -> Void
+    @ObservationIgnored let onTokenRejected: @MainActor () -> Void
+    @ObservationIgnored private let pasteboard: NSPasteboard
+    @ObservationIgnored private let watches: Bool
+    @ObservationIgnored private let logger = AppLogger.app("library")
+    @ObservationIgnored private let relay: LibraryRelay
+
+    @ObservationIgnored private var started = false
+    @ObservationIgnored private var observers: [any NSObjectProtocol] = []
+    @ObservationIgnored private var refreshTask: Task<Void, Never>?
+    @ObservationIgnored private var refreshAgain = false
+    @ObservationIgnored private var detailTask: Task<Void, Never>?
+    @ObservationIgnored private var detailGeneration = 0
+    @ObservationIgnored private var watcher: FolderWatcher?
+    @ObservationIgnored private var watchedPath: String?
+    @ObservationIgnored private var needsNewWatcher = false
+    @ObservationIgnored private var loops: [Task<Void, Never>] = []
+
+    init(transcription: MacTranscriptionModel, summarizer: PhoneSummarizer, relay: LibraryRelay,
+         support: URL, timeZone: TimeZone, watches: Bool, pasteboard: NSPasteboard,
+         root: @escaping @MainActor () -> URL?, usableRoot: @escaping @MainActor () -> URL?,
+         isReady: @escaping @MainActor () -> Bool, folderLost: @escaping @MainActor () -> Void,
+         onTokenRejected: @escaping @MainActor () -> Void) {
+        self.transcription = transcription
+        self.summarizer = summarizer
+        self.relay = relay
+        self.support = support
+        self.timeZone = timeZone
+        self.watches = watches
+        self.pasteboard = pasteboard
+        self.rootProvider = root
+        self.usableRootProvider = usableRoot
+        self.isReady = isReady
+        self.folderLost = folderLost
+        self.onTokenRejected = onTokenRejected
+    }
+
+    // MARK: Wiring
+
+    /// The app's model: the real transport, Keychain token, folder access and pasteboard.
+    static func live(app: AppModel, transcription: MacTranscriptionModel) -> MacLibraryModel {
+        let logger = AppLogger.app("library")
+        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let relay = LibraryRelay()
+        let transport = TokenRejectionWatch(wrapping: URLSessionTransport()) {
+            await relay.tokenRejected()
+        }
+        let summarizer = makeSummarizer(
+            relay: relay, logger: logger,
+            root: { await MainActor.run { app.services.meetingsFolder.current } },
+            makeClient: {
+                let endpoint = await MainActor.run { StoredConfiguration.endpoint(in: app.services.preferences) }
+                guard let endpoint, let token = try? KeychainTokenStore().read() else { return nil }
+                return EarmarkClient(endpoint: endpoint, token: token, transport: transport)
+            })
+        let model = MacLibraryModel(
+            transcription: transcription, summarizer: summarizer, relay: relay, support: support,
+            timeZone: .current, watches: true, pasteboard: NSPasteboard.general,
+            root: { [weak app] in app?.services.meetingsFolder.current },
+            usableRoot: { [weak app] in app?.services.meetingsFolder.usableRoot() },
+            isReady: { [weak app] in app?.screen == .ready },
+            folderLost: { [weak app] in app?.meetingsFolderLost() },
+            onTokenRejected: { [weak app] in app?.tokenRejected() })
+        relay.set(model)
+        return model
+    }
+
+    /// One summarizer over the Mac's meetings, by key.
+    static func makeSummarizer(
+        relay: LibraryRelay, logger: AppLogger,
+        root: @escaping @Sendable () async -> URL?,
+        makeClient: @escaping @Sendable () async -> EarmarkClient?
+    ) -> PhoneSummarizer {
+        PhoneSummarizer(environment: PhoneSummarizerEnvironment(
+            locator: .mac(root: root), passResumesOnlyAppJobs: true, clock: SystemClock(), timeZone: .current,
+            logger: logger, makeClient: makeClient,
+            statusChanged: { key, status in await relay.statusChanged(key, status) },
+            notesWritten: { key in await relay.notesWritten(key) }))
+    }
+
+    /// Chains the library's refresh after the recorder's delivery pass hook.
+    func connect(recorder: MacRecorderModel) {
+        let previous = recorder.onDeliveryPassFinished
+        recorder.onDeliveryPassFinished = { [weak self] in
+            previous?()
+            self?.refresh()
+        }
+    }
+
+    /// Observers, the first scan and the first summary pass. Safe to call
+    /// again: the observers are made once; the scan and the pass run each time.
+    func start() {
+        if !started {
+            started = true
+            installObservers()
+            transcription.onRowDone = { [weak self] _ in self?.refresh() }
+        }
+        refresh()
+        runSummaryPass()
+    }
+
+    private func installObservers() {
+        observers.append(NotificationCenter.default.addObserver(
+            forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in
+                self?.refresh()
+                self?.runSummaryPass()
+            }
+        })
+        observers.append(NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.runSummaryPass() }
+        })
+        // A summary that waits for an unreachable earmark is tried again every 300 seconds.
+        loops.append(Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(300))
+                guard !Task.isCancelled else { return }
+                self?.retrySummariesIfWaiting()
+            }
+        })
+        // Without a watcher the list is rescanned every 60 seconds.
+        loops.append(Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(60))
+                guard !Task.isCancelled else { return }
+                self?.pollIfNotWatching()
+            }
+        })
+    }
+
+    private func retrySummariesIfWaiting() {
+        if statuses.values.contains(where: { $0 == .waitingForEarmark(.unreachable) }) { runSummaryPass() }
+    }
+
+    private func pollIfNotWatching() {
+        if watches, watcher == nil { refresh() }
+    }
+
+    // MARK: Rows
+
+    /// The rows of the selected section, with the status lines now.
+    var rows: [Row] {
+        libraryRows.map { row in
+            let transcriptionStatus = transcription.row(id: row.id)?.status
+            let summary = statuses[row.id] ?? SummaryStatus.none
+            return Row(id: row.id, title: row.title, contextName: row.context?.rawValue.capitalized,
+                       dateText: Self.dateText(row.startedAt), durationText: row.durationText,
+                       statusText: row.statusText(transcription: transcriptionStatus, summary: summary),
+                       isFailure: row.statusIsFailure(transcription: transcriptionStatus, summary: summary),
+                       hasTranscript: row.hasTranscript, hasNotes: row.hasNotes)
+        }
+    }
+
+    var isSearching: Bool { SearchQuery(searchText) != nil }
+
+    func selectSection(_ raw: String) {
+        guard MacLibrarySection(rawValue: raw) != nil else { return }
+        section = raw
+        rebuildRows()
+    }
+
+    private func rebuildRows() {
+        guard let scan else {
+            libraryRows = []
+            return
+        }
+        libraryRows = MacLibraryRow.rows(from: scan, section: MacLibrarySection(rawValue: section) ?? .all)
+    }
+
+    private static func dateText(_ date: Date?) -> String {
+        date?.formatted(date: .abbreviated, time: .shortened) ?? ""
+    }
+
+    private static func contextName(_ context: MeetingContext?) -> String? {
+        context?.rawValue.capitalized
+    }
+
+    // MARK: Refresh
+
+    /// A coalesced rescan: when one runs, one more is queued.
+    func refresh() {
+        guard isReady() else { return }
+        if refreshTask != nil {
+            refreshAgain = true
+            return
+        }
+        refreshTask = Task { [weak self] in
+            guard let self else { return }
+            await self.runRefreshes()
+            self.refreshTask = nil
+        }
+    }
+
+    private func runRefreshes() async {
+        repeat {
+            refreshAgain = false
+            await scanOnce()
+        } while refreshAgain
+    }
+
+    private func scanOnce() async {
+        guard let root = rootProvider() else {
+            scan = nil
+            libraryRows = []
+            sidebar = []
+            stopWatcher()
+            return
+        }
+        let zone = timeZone
+        let result = await Task.detached { () -> LibraryScan? in
+            MacMeetingsLocation.sweepDeletionLeftovers(in: root)
+            return try? MeetingLibrary(roots: [MeetingsRoot(url: root)], timeZone: zone)
+                .scan(isCancelled: { Task.isCancelled })
+        }.value
+        // A scan error leaves the rows as they were.
+        guard let result else { return }
+        scan = result
+        logger.info("library scan found \(result.entries.count) meetings")
+        sidebar = MacLibrarySidebarItem.items(for: result).map {
+            SidebarEntry(id: $0.section.rawValue, title: $0.section.title, count: $0.count)
+        }
+        if !sidebar.contains(where: { $0.id == section }) { section = MacLibrarySection.all.rawValue }
+        rebuildRows()
+        if let key = selection {
+            if result.entries.contains(where: { MacMeetingsLocation.key(for: $0) == key }) {
+                reloadDetail()
+            } else {
+                dropSelection(gone: true)
+            }
+        }
+        startWatcherIfNeeded(root: root)
+    }
+
+    private func dropSelection(gone: Bool) {
+        selection = nil
+        detail = nil
+        detailTask?.cancel()
+        detailGeneration += 1
+        goneNotice = gone ? Self.goneText : nil
+    }
+
+    // MARK: Watcher
+
+    private func startWatcherIfNeeded(root: URL) {
+        guard watches else { return }
+        let path = root.resolvingSymlinksInPath().path
+        if watcher != nil, watchedPath == path, !needsNewWatcher { return }
+        stopWatcher()
+        needsNewWatcher = false
+        let relay = self.relay
+        let made = FolderWatcher(path: path) { raw in
+            let events = raw.map { event -> LibraryEvent in
+                var flags: LibraryEventFlags = []
+                if event.mustScanSubDirs { flags.insert(.mustScanSubDirs) }
+                if event.dropped { flags.insert(.eventsDropped) }
+                if event.rootChanged { flags.insert(.rootChanged) }
+                return LibraryEvent(path: event.path, flags: flags)
+            }
+            Task { await relay.events(events) }
+        }
+        if let made {
+            watcher = made
+            watchedPath = path
+        } else {
+            logger.error("folder watcher could not start")
+        }
+    }
+
+    private func stopWatcher() {
+        watcher?.stop()
+        watcher = nil
+        watchedPath = nil
+    }
+
+    /// What the watcher reported. Called on the main actor.
+    func handle(_ events: [LibraryEvent]) {
+        guard let watchedPath else { return }
+        let changes = LibraryChanges.from(events, root: URL(fileURLWithPath: watchedPath, isDirectory: true))
+        if changes.isEmpty { return }
+        if changes.rootChanged {
+            guard usableRootProvider() != nil else {
+                stopWatcher()
+                folderLost()
+                return
+            }
+            needsNewWatcher = true
+            refresh()
+            return
+        }
+        if changes.listChanged || changes.everything { refresh() }
+        if let key = selection, changes.affects(key: key) { reloadDetail() }
+    }
+
+    // MARK: Selection and detail
+
+    func select(_ key: String?) {
+        goneNotice = nil
+        guard let key else {
+            dropSelection(gone: false)
+            return
+        }
+        selection = key
+        reloadDetail()
+    }
+
+    private func reloadDetail() {
+        guard let key = selection, let root = rootProvider() else {
+            detail = nil
+            return
+        }
+        detailGeneration += 1
+        let generation = detailGeneration
+        detailTask?.cancel()
+        let zone = timeZone
+        detailTask = Task { [weak self] in
+            let loaded = await Task.detached { () -> MacMeetingDetail? in
+                MacMeetingDetail.load(key: key, root: root, timeZone: zone)
+            }.value
+            guard let self, generation == self.detailGeneration else { return }
+            self.apply(loaded, forKey: key)
+        }
+    }
+
+    private func apply(_ loaded: MacMeetingDetail?, forKey key: String) {
+        guard selection == key else { return }
+        guard let loaded else {
+            dropSelection(gone: true)
+            return
+        }
+        detail = Detail(
+            key: key, title: loaded.title, contextName: Self.contextName(loaded.context),
+            dateText: Self.dateText(loaded.startedAt), durationText: loaded.durationText,
+            transcriptText: loaded.transcript.displayText, notesText: loaded.notes.displayText,
+            hasTranscript: loaded.transcript.hasTranscript, hasNotes: loaded.notes.hasNotes,
+            notices: loaded.notices)
+    }
+
+    // MARK: Search
+
+    /// Searches `searchText` over every meeting, after a short pause that the next keystroke cancels.
+    func search() async {
+        let text = searchText
+        guard SearchQuery(text) != nil, let root = rootProvider() else {
+            searchRows = []
+            searchSummary = ""
+            return
+        }
+        try? await Task.sleep(for: .milliseconds(250))
+        if Task.isCancelled { return }
+        let zone = timeZone
+        let task = Task.detached { () -> LibrarySearchResults? in
+            try? MeetingSearchRows.search(text, root: root, timeZone: zone, isCancelled: { Task.isCancelled })
+        }
+        let results = await withTaskCancellationHandler {
+            await task.value
+        } onCancel: {
+            task.cancel()
+        }
+        if Task.isCancelled { return }
+        guard let results else {
+            searchRows = []
+            searchSummary = ""
+            return
+        }
+        searchRows = MeetingSearchRows.rows(from: results).map { row in
+            SearchRow(id: row.key, title: row.title, contextName: Self.contextName(row.context),
+                      dateText: Self.dateText(row.startedAt), snippet: row.snippet, countText: row.matchCountText)
+        }
+        searchSummary = MeetingSearchRows.summaryText(results)
+    }
+
+    // MARK: Summaries
+
+    /// A pass over the saved summary jobs; does nothing until setup is done.
+    func runSummaryPass() {
+        guard isReady() else { return }
+        let summarizer = self.summarizer
+        Task { await summarizer.runPass() }
+    }
+
+    @discardableResult
+    func summarize(key: String) -> Task<Void, Never> {
+        let summarizer = self.summarizer
+        return Task { await summarizer.summarize(folderName: key) }
+    }
+
+    func summaryPanel(key: String, hasNotes: Bool) -> SummaryPanel {
+        SummaryPanel(status: statuses[key] ?? SummaryStatus.none, hasNotes: hasNotes, platform: .mac)
+    }
+
+    /// Summarize is offered when the meeting has a transcript and no summary is working.
+    func canSummarize(_ detail: Detail) -> Bool {
+        detail.hasTranscript && summaryPanel(key: detail.key, hasNotes: detail.hasNotes).showsSummarize
+    }
+
+    func transcriptionLine(key: String) -> TranscriptionLine? {
+        guard let row = transcription.row(id: key) else { return nil }
+        switch row.status {
+        case .notNeeded, .done: return nil
+        default: return TranscriptionLine(text: row.statusText, isFailure: row.canRetry, canRetry: row.canRetry)
+        }
+    }
+
+    func retryTranscription(key: String) {
+        transcription.retry(id: key)
+    }
+
+    fileprivate func show(_ status: SummaryStatus, forKey key: String) {
+        if status == .none {
+            statuses[key] = nil
+        } else {
+            statuses[key] = status
+        }
+    }
+
+    fileprivate func noteWritten(forKey key: String) {
+        refresh()
+        if selection == key { reloadDetail() }
+    }
+
+    // MARK: Rename and delete
+
+    func canRename(_ text: String) -> Bool {
+        MeetingRename.validated(text) != nil
+    }
+
+    private func makeEditor() -> MacMeetingEditor? {
+        guard let root = rootProvider() else { return nil }
+        return MacMeetingEditor(
+            root: root, staging: MacRecordingStaging(applicationSupport: support), timeZone: timeZone,
+            clock: SystemClock(), transcriber: transcription.transcriber, summarizer: summarizer,
+            deletions: transcription.deletions)
+    }
+
+    /// True when the title was saved; a refusal is shown in `message`.
+    func rename(key: String, to title: String) async -> Bool {
+        guard let editor = makeEditor() else {
+            message = MacMeetingEditError.notFound.message
+            return false
+        }
+        let failure = await Task.detached { () -> MacMeetingEditError? in
+            do {
+                try editor.rename(key: key, to: title)
+                return nil
+            } catch let error as MacMeetingEditError {
+                return error
+            } catch {
+                return .couldNotSave
+            }
+        }.value
+        if let failure {
+            message = failure.message
+            return false
+        }
+        refresh()
+        if isSearching { await search() }
+        return true
+    }
+
+    /// True when the meeting was deleted; a refusal is shown in `message`.
+    func delete(key: String) async -> Bool {
+        guard let editor = makeEditor() else {
+            message = MacMeetingEditError.notFound.message
+            return false
+        }
+        let failure = await Task.detached { () -> MacMeetingEditError? in
+            do {
+                _ = try await editor.delete(key: key)
+                return nil
+            } catch let error as MacMeetingEditError {
+                return error
+            } catch {
+                return .couldNotDelete
+            }
+        }.value
+        if let failure {
+            message = failure.message
+            return false
+        }
+        if selection == key { select(nil) }
+        transcription.runPass()
+        refresh()
+        if isSearching { await search() }
+        return true
+    }
+
+    // MARK: Finder and pasteboard
+
+    func revealInFinder(key: String) {
+        guard let root = rootProvider(), let folder = MacMeetingsLocation.folder(key: key, in: root) else { return }
+        NSWorkspace.shared.activateFileViewerSelecting([folder.url])
+    }
+
+    func copyRecordingPointer(key: String) {
+        guard let root = rootProvider(), let folder = MacMeetingsLocation.folder(key: key, in: root) else { return }
+        pasteboard.clearContents()
+        pasteboard.setString(RecordingPointer.line(for: folder.url), forType: .string)
+    }
+
+    // MARK: For the debug support
+
+    var openDetailTask: Task<Void, Never>? { detailTask }
+    var openRefreshTask: Task<Void, Never>? { refreshTask }
+    var pasteboardString: String? { pasteboard.string(forType: .string) }
+    func releasePasteboard() { pasteboard.releaseGlobally() }
+}

@@ -14,6 +14,7 @@ the planner's job, written to `apps/steps/NN-<slug>.md`.
 | 04 | Job runner | 02, 03 | done |
 | 05 | Meeting folder format | 01 | done |
 | 06 | Library queries: list, pending, search | 05 | done |
+| 06a | Run the library scale tests on their own | 06 | done |
 | 07 | Meeting bundle | 05 | done |
 | 08 | earmark client: two-channel calls | 04, 05, G1 | done |
 | 09 | Settings, connection check, retention | 02 | done |
@@ -257,6 +258,33 @@ does, so both can work on the same archive.
 - A folder that is not a meeting, or has unreadable JSON, is skipped and
   reported, never fatal.
 - A scan of 2000 synthetic meetings completes within a bound the plan sets.
+
+## Step 06a: Run the library scale tests on their own
+
+Added by the orchestrator in dark mode on 2026-11-30, after
+`LibraryScaleTests` failed CI's macOS job on PR #21 (scan 13.8 s against a
+5 s bound, search 17.2 s against 10 s) while about 900 other tests ran in
+parallel on the same runner. On Linux the same work takes about 0.6 s, and
+the macOS times have grown with the suite (7.8 s, 11.4 s, then over 30 s
+including setup). The bounds are not loosened.
+
+**Goal.** The scale bounds measure the library code, not the runner's load.
+
+**Build.** `apps/EarshotCore/Tests`, `apps/ci/check-core.sh`,
+`apps/ci/check-apple.sh`.
+
+**Acceptance.**
+- The main `swift test` run, on Linux and on CI's macOS job, does not run the
+  scale tests' timed work, and says so in its output (a skip with a reason,
+  not a silent omission).
+- Both scripts then run the scale tests alone, in a second `swift test`
+  invocation filtered to them, with the bounds unchanged (5 s scan, 10 s
+  search), and fail the script if they fail.
+- The switch between the two runs is an environment variable read by the
+  tests, documented in the scripts. With the variable unset, a developer's
+  plain `swift test` still runs the scale tests (so nothing is hidden by
+  default); only the scripts' main run sets it.
+- No test is weakened, deleted or loosened.
 
 ## Step 07: Meeting bundle
 

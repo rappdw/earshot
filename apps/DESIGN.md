@@ -350,7 +350,9 @@ Pinned by step 16:
   after first unlock so a background upload can finish on a locked phone.
 - **In app preferences:** the earmark URL, the user's name, the glossary, the
   language, the default context, audio retention days, and on the Mac a
-  security-scoped bookmark for the meetings folder.
+  security-scoped bookmark for the meetings folder. On the Mac these are
+  `UserDefaults`; on the iPhone they are a file excluded from backup (step
+  16a), because iOS always backs up `UserDefaults`.
 - The URL must be `https`. The setup check calls earmark before saving.
 
 Pinned by step 09:
@@ -428,7 +430,32 @@ Pinned by step 12:
   At launch the bookmark is resolved, access is started and held for the
   life of the process, and a stale bookmark is replaced.
 - **Privacy manifest.** Both apps declare `NSPrivacyAccessedAPICategoryUserDefaults`
-  with reason `CA92.1` (the app's own defaults).
+  with reason `CA92.1` (the app's own defaults). The iPhone keeps it after
+  step 16a: its migration still reads and removes its own old keys.
+
+Pinned by step 16a:
+
+- **iPhone preferences file.** On the iPhone every preference key
+  (`PreferenceKey.all`, and Debug builds' own keys) lives in
+  `<Application Support>/Settings/preferences.json`, through EarshotCore's
+  `FilePreferenceStore`, never in `UserDefaults`. The `Settings` folder is
+  excluded from backup and protected until first unlock (step 11's
+  `DeviceFileProtection.protectFolder`) at every launch, before the file is
+  written. The file is
+  `{"schema":1,"values":{"<key>":{"string":"<text>"}|{"data":"<base64>"}}}`,
+  keys sorted, written with `AtomicFile`. A missing or unparseable file reads
+  as empty; a file that exists but cannot be read (before first unlock) reads
+  as empty and is never overwritten until it can be read.
+- **Migration.** At the first use of the iPhone store in each process,
+  `PreferenceMigration` copies each `PreferenceKey.all` value found in
+  `UserDefaults.standard` that the file lacks (the file wins), in one atomic
+  write, and only then removes from `UserDefaults.standard` exactly the keys
+  it read as a String or Data value in that run. It never removes from a
+  store that reads empty (a relaunch before first unlock), and it leaves a
+  value of another type in place. It runs on every launch, so a kill at any
+  point is finished by the next. The Mac never migrates.
+- **Debug launch arguments** (`-earshot.debug.free-bytes` and the like) stay
+  in `UserDefaults`' argument domain, which is volatile and never written.
 
 ### 4.6 Library queries
 
@@ -625,8 +652,9 @@ Every step is held to these. The verifier checks them.
 1. No network destination other than the configured earmark URL. No analytics,
    crash reporting, telemetry or remote configuration.
 2. No iCloud: no ubiquity or CloudKit entitlement or API, no synchronizable
-   Keychain item. On the iPhone, every meeting file is excluded from backup and
-   protected until first unlock or stronger.
+   Keychain item. On the iPhone, every meeting file and the preferences file
+   are excluded from backup and protected until first unlock or stronger, and
+   nothing earshot writes is kept in `UserDefaults` on the iPhone (step 16a).
 3. The token exists only in the Keychain and in memory. Never in a file,
    preferences, a log line, an error message or a test fixture that looks real.
 4. No transcript text, summary text or audio content in a log line. All

@@ -25,7 +25,8 @@ the planner's job, written to `apps/steps/NN-<slug>.md`.
 | 14 | iPhone upload and transcript | 04, 13 | done |
 | 15 | iPhone library, reading and summaries | 03, 06, 14 | done |
 | 16 | iPhone sharing and audio retention | 07, 09, 15 | done |
-| 17 | iPhone milestone: release runbook and device checklist | 16 | todo |
+| 16a | iPhone settings out of backup; debug exit switch | 16 | done |
+| 17 | iPhone milestone: release runbook and device checklist | 16a | todo |
 | 18 | Mac capture spike | 10 | done |
 | 18b | Capture spike: input selection | 18 | done |
 | 19 | Mac recorder | 05, 12, 18, G3 | todo |
@@ -500,6 +501,43 @@ is cleaned up.
   expired audio. The meeting then shows "audio removed"; transcript and notes
   are unaffected.
 - Checklist items cover AirDrop of a bundle to a Mac and Save to Files.
+
+## Step 16a: iPhone settings out of backup; debug exit switch
+
+Added by the orchestrator in dark mode on 2026-12-01, from the step 17
+planner's findings, choosing the recommended option for each.
+
+1. **Settings in backups.** On the iPhone the earmark address, the user's
+   name, the glossary, the language and the retention days are kept in
+   `UserDefaults`, which iOS always includes in iCloud and Finder backups.
+   That conflicts with DESIGN section 2 decision 1 (nothing off user-owned
+   hardware). Meeting files and the token are already excluded.
+2. **U9 has no faithful check.** Apple documents that only an app calling
+   `exit()` imitates the system ending it during a background upload.
+
+**Goal.** No earshot setting leaves the phone in a backup, and the background
+relaunch check can be run faithfully.
+
+**Build.** `apps/EarshotCore`, `apps/Shared`, `apps/iOS`, tests,
+`apps/LIVE-CHECKLIST.md` items.
+
+**Acceptance.**
+- On the iPhone, every setting earshot stores (the server address, name,
+  glossary, language, default context, retention days, and any other
+  preference key in `PreferenceKey`, plus the retention sweep date and any
+  other value step 12 to 16 code writes to `UserDefaults.standard`) lives in
+  a file in Application Support that is excluded from backup and protected
+  until first unlock, written atomically. Nothing earshot-specific is left in
+  `UserDefaults.standard` on the iPhone.
+- A first launch after updating moves any values already in
+  `UserDefaults.standard` into the file, then removes them from
+  `UserDefaults.standard`. The move is safe to repeat after a kill.
+- The Mac is unchanged (its preferences stay in `UserDefaults`; a Mac backup
+  is the operator's own Time Machine).
+- A debug-only switch (absent from Release builds) makes the iPhone app call
+  `exit(0)` a set time after an upload starts, so U9 can be run as Apple
+  describes. The checklist's U9 item uses it.
+- No new entitlement, Info.plist key or background mode.
 
 ## Step 17: iPhone milestone: release runbook and device checklist
 

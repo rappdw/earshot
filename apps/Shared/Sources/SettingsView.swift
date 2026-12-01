@@ -52,6 +52,9 @@ struct SettingsView: View {
                     Text("0 keeps audio forever.").font(.footnote)
                 }
             }
+            #if os(iOS) && DEBUG
+            DebugExitSection()
+            #endif
             #if os(macOS)
             if model.showsMeetingsFolder {
                 Section {

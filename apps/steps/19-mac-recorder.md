@@ -1531,3 +1531,22 @@ Round 4's kill fuzzing found no violations; two test gaps remained.
   folder (no audio lost); two app instances delivering at once could
   duplicate a recording.
 
+### Orchestrator addition 4: CI fix, Darwin copyItem needs an existing parent
+
+CI's macOS job failed four `RecordingDeliveryTests`
+(`aMarkerForAnotherDestinationNamesNothing`,
+`aMarkerNamingAnIncomingFolderIsNeverDelivered`,
+`killAfterFullCopyBeforeRenameDeliversOnce`,
+`killAfterTheMarkerBeforeTheRenameDeliversOnce`) with Cocoa error 4 naming the
+source: Apple's `FileManager.copyItem` needs the destination's parent to
+exist, and swift-corelibs on Linux does not. The tests copied into
+`<root>/business/...` without creating `business`. Fix: each now creates the
+parent first. Every other `copyItem`, `moveItem` and `createSymbolicLink` in
+the new suites already had its parent. Production code was checked and is
+unchanged: `RecordingDelivery.deliver` creates the destination parent before
+copying into it and renaming within it (`deliveryCreatesMissingContextFolder`
+runs with the parent absent and would fail on Darwin otherwise);
+`MacRecorder.createStagedFolder` creates the destination folder before making
+the hidden folder and renames inside it (every start test begins with no
+staging folder); `MacRecordingFinisher` only removes and renames files within
+an existing folder.

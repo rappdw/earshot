@@ -282,6 +282,7 @@ struct RecordingDeliveryTests {
         let payload = "the-full-audio"
         try env.stage(name, payload: payload)
         let business = env.root.appendingPathComponent("business", isDirectory: true)
+        try FileManager.default.createDirectory(at: business, withIntermediateDirectories: true)
         let hidden = business.appendingPathComponent(".earshot-incoming-\(name)", isDirectory: true)
         try FileManager.default.copyItem(at: env.staging.parent(for: .context(.business))
             .appendingPathComponent(name), to: hidden)
@@ -390,6 +391,7 @@ struct RecordingDeliveryTests {
         let payload = "the-full-audio"
         let staged = try env.stage(name, payload: payload)
         let business = env.root.appendingPathComponent("business", isDirectory: true)
+        try FileManager.default.createDirectory(at: business, withIntermediateDirectories: true)
         let hiddenName = ".earshot-incoming-\(name)"
         try FileManager.default.copyItem(at: staged.folder.url, to: business.appendingPathComponent(hiddenName))
         try writeMarker(staged, final: hiddenName)
@@ -403,6 +405,7 @@ struct RecordingDeliveryTests {
         let payload = "the-full-audio"
         let staged = try env.stage(name, payload: payload)
         let business = env.root.appendingPathComponent("business", isDirectory: true)
+        try FileManager.default.createDirectory(at: business, withIntermediateDirectories: true)
         try FileManager.default.copyItem(at: staged.folder.url, to: business.appendingPathComponent(name))
         try writeMarker(staged, destination: "personal", final: name)
         RecordingDelivery.cleanUpIncoming(in: env.meetingsRoot, staging: env.staging)
@@ -415,6 +418,7 @@ struct RecordingDeliveryTests {
         let payload = "the-full-audio"
         let staged = try env.stage(name, payload: payload)
         let business = env.root.appendingPathComponent("business", isDirectory: true)
+        try FileManager.default.createDirectory(at: business, withIntermediateDirectories: true)
         let hidden = business.appendingPathComponent(".earshot-incoming-\(name)", isDirectory: true)
         try FileManager.default.copyItem(at: staged.folder.url, to: hidden)
         try writeMarker(staged, final: name)

@@ -63,3 +63,5 @@ final class BackgroundUploads: Sendable {
         await uploader.runningTaskDescriptions().compactMap { UploadTicket(taskDescription: $0) }
     }
 }
+
+extension BackgroundUploads: BackgroundUploading {}

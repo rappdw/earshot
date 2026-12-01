@@ -103,6 +103,13 @@ public enum RecordingFinisher {
             return (.encoded(frames: frames), false)
         }
 
+        // Killed between creating the file and writing its header: nothing to keep.
+        let wavSize = ((try? FileManager.default.attributesOfItem(atPath: wav.path))?[.size] as? NSNumber)?.int64Value
+        if let wavSize, wavSize < Int64(WAVRecording.headerSize) {
+            try FileManager.default.removeItem(at: folder.url)
+            return (.discarded, false)
+        }
+
         // Read before repair: repair writes the file and moves the date.
         let wavDate = modificationDate(wav)
         let frames: Int64

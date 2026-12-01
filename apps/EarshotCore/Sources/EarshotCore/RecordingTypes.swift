@@ -134,4 +134,11 @@ public enum PhoneMeetingsLocation {
     public static func root(applicationSupport: URL) -> URL {
         applicationSupport.appendingPathComponent(folderName, isDirectory: true)
     }
+
+    public static let uploadStagingFolderName = "Uploads"
+
+    /// applicationSupport/Uploads. Not inside Meetings, so the library never sees it.
+    public static func uploadStaging(applicationSupport: URL) -> URL {
+        applicationSupport.appendingPathComponent(uploadStagingFolderName, isDirectory: true)
+    }
 }

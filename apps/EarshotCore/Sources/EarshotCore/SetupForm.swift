@@ -77,6 +77,8 @@ public enum SetupStatus: Sendable, Equatable {
 /// the fields as they are now.
 public struct SetupForm: Sendable, Equatable, CustomStringConvertible, CustomReflectable {
     public static let acceptedMessage = "earmark accepted the address and the token."
+    public static let linkNotice =
+        "This address came from a setup link. Check that it is the address the operator gave you, then enter your token."
 
     public let mode: SetupMode
     public let platform: AppPlatform
@@ -96,6 +98,8 @@ public struct SetupForm: Sendable, Equatable, CustomStringConvertible, CustomRef
     public private(set) var saveIssue: SetupIssue?
     public private(set) var meetingsFolderPath: String?
     public private(set) var meetingsFolderBookmark: Data?
+    /// The normalized address a link put in the field; nil when none.
+    public private(set) var linkedAddressText: String?
     private let hasStoredAddress: Bool
     private var isSettling = false
 
@@ -111,6 +115,7 @@ public struct SetupForm: Sendable, Equatable, CustomStringConvertible, CustomRef
         self.saveIssue = nil
         self.meetingsFolderPath = nil
         self.meetingsFolderBookmark = nil
+        self.linkedAddressText = nil
     }
 
     public var isAddressEditable: Bool { mode != .replaceToken || !hasStoredAddress }
@@ -185,6 +190,22 @@ public struct SetupForm: Sendable, Equatable, CustomStringConvertible, CustomRef
     public mutating func cancelCheck(_ request: SetupCheckRequest) {
         guard case .checking(let current) = status, current == request else { return }
         status = .editing
+    }
+
+    /// Only in .firstRun: sets addressText to endpoint.description (an edit like
+    /// any other: a different value bumps generation and undoes a check) and
+    /// remembers it. Returns false and changes nothing in any other mode.
+    public mutating func fillAddressFromLink(_ endpoint: EarmarkEndpoint) -> Bool {
+        guard mode == .firstRun else { return false }
+        addressText = endpoint.description
+        linkedAddressText = endpoint.description
+        return true
+    }
+
+    /// linkNotice while addressText equals linkedAddressText, else nil.
+    public var linkNoticeText: String? {
+        guard let linkedAddressText, addressText == linkedAddressText else { return nil }
+        return Self.linkNotice
     }
 
     public mutating func chooseMeetingsFolder(path: String, bookmark: Data) {

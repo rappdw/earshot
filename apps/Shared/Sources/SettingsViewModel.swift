@@ -6,18 +6,24 @@ import Observation
 @MainActor @Observable
 final class SettingsViewModel {
     private let services: AppServices
+    /// Where the whoami lookup goes: the 401 watch in the app, the plain
+    /// transport when nil.
+    private let earmarkTransport: (any HTTPTransport)?
     private var editor: SettingsEditor
     private var folderIssue: SetupIssue?
 
     private(set) var serverText: String = SettingsViewModel.notSetUpText
     private(set) var tokenStatusText: String = ""
+    /// Whose token is stored, as earmark's whoami says; nil when not asked.
+    private(set) var holderText: String?
     private(set) var hasStoredToken = false
     private(set) var meetingsFolderPath: String?
 
     static let notSetUpText = "Not set up"
 
-    init(services: AppServices) {
+    init(services: AppServices, earmarkTransport: (any HTTPTransport)? = nil) {
         self.services = services
+        self.earmarkTransport = earmarkTransport
         self.editor = SettingsEditor(saved: StoredConfiguration.settings(in: services.preferences))
         refreshStored()
     }
@@ -66,6 +72,28 @@ final class SettingsViewModel {
         editor = SettingsEditor(saved: StoredConfiguration.settings(in: services.preferences))
         folderIssue = nil
         refreshStored()
+        await loadHolder(state)
+    }
+
+    /// Asks earmark whose token is stored. Nothing is sent without a stored
+    /// token and a stored address. The label is shown only after
+    /// TokenHolder.displayLabel, and is never kept or logged.
+    private func loadHolder(_ state: StoredTokenState) async {
+        guard case .present = state,
+              let endpoint = StoredConfiguration.endpoint(in: services.preferences) else {
+            holderText = nil
+            return
+        }
+        holderText = TokenHolderStatus.checking.text
+        let store = services.tokenStore
+        let token = await Task.detached { try? store.read() }.value
+        guard let token else {
+            holderText = nil
+            return
+        }
+        let transport = earmarkTransport ?? services.transport
+        let status = try? await TokenHolder.lookUp(endpoint: endpoint, token: token, transport: transport)
+        holderText = status?.text
     }
 
     func save() -> Bool {

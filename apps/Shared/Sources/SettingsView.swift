@@ -18,6 +18,11 @@ struct SettingsView: View {
                 LabeledContent("Address", value: model.serverText)
                 Button("Change\u{2026}") { present(.changeServer) }
                 Text(model.tokenStatusText)
+                if let holder = model.holderText {
+                    Text(verbatim: holder)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
                 Button("Replace\u{2026}") { present(.replaceToken) }
             }
             Section("You") {

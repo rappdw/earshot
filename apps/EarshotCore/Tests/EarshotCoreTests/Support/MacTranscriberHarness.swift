@@ -25,6 +25,7 @@ final class MacTranscriberHarness: @unchecked Sendable {
     private var isRootAvailable = true
     private var currentSettings = EarshotSettings()
     private var meetingCount = 0
+    private var currentToken = TestEnv.token
     private var otherTransport: (any HTTPTransport)?
     private var hook: (@Sendable (MacTranscriptWriteStep) -> Void)?
     private var linker: (@Sendable (String, String) -> Int32)?
@@ -50,6 +51,12 @@ final class MacTranscriberHarness: @unchecked Sendable {
     var configured: Bool {
         get { lock.withLock { isConfigured } }
         set { lock.withLock { isConfigured = newValue } }
+    }
+
+    /// The token `makeClient` uses; a test changes it to model a rotation.
+    var token: EarmarkToken {
+        get { lock.withLock { currentToken } }
+        set { lock.withLock { currentToken = newValue } }
     }
 
     var rootAvailable: Bool {
@@ -170,7 +177,7 @@ final class MacTranscriberHarness: @unchecked Sendable {
             logger: AppLogger(category: "test", sink: sink),
             makeClient: { [self] in
                 guard configured else { return nil }
-                return EarmarkClient(endpoint: TestEnv.endpoint, token: TestEnv.token,
+                return EarmarkClient(endpoint: TestEnv.endpoint, token: token,
                                      transport: overrideTransport ?? transport)
             },
             settings: { [self] in settings },

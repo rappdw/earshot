@@ -40,6 +40,65 @@ import Testing
         #expect(!model.hasStoredToken)
     }
 
+    @Test func showsWhoseTokenFromWhoami() async {
+        let t = TestServices(storedToken: TestServices.tokenText)
+        defer { t.tearDown() }
+        t.storeServer()
+        let model = SettingsViewModel(services: t.services)
+        await model.load()
+        #expect(model.holderText == "The stored token belongs to alex.")
+        #expect(t.requestLines == ["GET /v1/whoami"])
+        #expect(t.stubRequests.first?.header("Authorization") == "Bearer " + TestServices.tokenText)
+    }
+
+    @Test func noTokenAsksNothing() async {
+        let t = TestServices()
+        defer { t.tearDown() }
+        t.storeServer()
+        let model = SettingsViewModel(services: t.services)
+        await model.load()
+        #expect(model.holderText == nil)
+        #expect(t.requestLines.isEmpty)
+    }
+
+    @Test func noServerAsksNothing() async {
+        let t = TestServices(storedToken: TestServices.tokenText)
+        defer { t.tearDown() }
+        let model = SettingsViewModel(services: t.services)
+        await model.load()
+        #expect(model.holderText == nil)
+        #expect(t.requestLines.isEmpty)
+    }
+
+    @Test func rejectedTokenShowsRejectedText() async {
+        let t = TestServices(storedToken: TestServices.tokenText, handler: { _ in .answer(status: 401) })
+        defer { t.tearDown() }
+        t.storeServer()
+        let model = SettingsViewModel(services: t.services)
+        await model.load()
+        #expect(model.holderText == "earmark no longer accepts the stored token.")
+    }
+
+    @Test func unreachableEarmarkShowsUnreachableText() async {
+        let t = TestServices(storedToken: TestServices.tokenText, handler: { _ in .fail(URLError(.notConnectedToInternet)) })
+        defer { t.tearDown() }
+        t.storeServer()
+        let model = SettingsViewModel(services: t.services)
+        await model.load()
+        #expect(model.holderText == "Could not reach earmark to ask whose token this is.")
+        #expect(!(model.holderText ?? "").contains(TestServices.tokenText))
+    }
+
+    @Test func holderTextIsAskedAgainOnEachLoad() async {
+        let t = TestServices(storedToken: TestServices.tokenText)
+        defer { t.tearDown() }
+        t.storeServer()
+        let model = SettingsViewModel(services: t.services)
+        await model.load()
+        await model.load()
+        #expect(t.requestLines == ["GET /v1/whoami", "GET /v1/whoami"])
+    }
+
     @Test func savesSettingsAsJSON() async throws {
         let t = TestServices()
         defer { t.tearDown() }

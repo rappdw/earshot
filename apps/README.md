@@ -10,7 +10,8 @@ Both link the local Swift package `EarshotCore` and compile the shared code in
 ## Requirements
 
 macOS 26 and Xcode 26, opened once so it finishes its first-run setup. To run
-on a device, follow `APPLE-SETUP.md`; to ship through TestFlight, `RELEASE.md`.
+on a device, follow `APPLE-SETUP.md`; to ship through TestFlight, `RELEASE.md`;
+to add a family member or replace their token, `FAMILY-SETUP.md`.
 
 ## One-time local config
 

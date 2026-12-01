@@ -17,6 +17,11 @@ struct SetupView: View {
                 } else {
                     Text(model.addressText)
                 }
+                if let linkNotice = model.linkNoticeText {
+                    Text(verbatim: linkNotice)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
             }
             Section("Token") {
                 tokenField

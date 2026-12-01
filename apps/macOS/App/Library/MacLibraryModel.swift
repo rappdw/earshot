@@ -213,6 +213,8 @@ final class MacLibraryModel {
         recorder.onDeliveryPassFinished = { [weak self] in
             previous?()
             self?.refresh()
+            // A summary held on a rejected token resumes once a new token is saved.
+            self?.runSummaryPass()
         }
     }
 

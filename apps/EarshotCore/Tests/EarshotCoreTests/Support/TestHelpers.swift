@@ -4,6 +4,8 @@ import EarshotCore
 enum TestEnv {
     static let tokenText = "test-token-not-real-0001"
     static let token = EarmarkToken(tokenText)!
+    static let rotatedTokenText = "test-token-not-real-0002"
+    static let rotatedToken = EarmarkToken(rotatedTokenText)!
     static let endpoint = EarmarkEndpoint(string: "https://earmark.example.invalid")!
     static let jobID = JobID("3f9c2a7e5b1d4c8e9a6f0b2d4e6a8c01")!
 

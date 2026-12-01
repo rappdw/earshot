@@ -26,6 +26,7 @@ struct PhoneRootView: View {
                 retention.scenePhaseChanged(isActive: scenePhase == .active,
                                             isBackground: scenePhase == .background)
             }
+            .onOpenURL { url in _ = model.takeSetupLink(url) }
             .onChange(of: model.route) {
                 transcriptions.runPass()
                 library.runPass()

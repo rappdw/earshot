@@ -7,6 +7,7 @@ struct EarshotMacApp: App {
     var body: some Scene {
         Window("earshot", id: "library") {
             RootView(model: delegate.app)
+                .environment(delegate.transcription)
                 .frame(minWidth: 480, minHeight: 320)
         }
         .commands {
@@ -18,7 +19,7 @@ struct EarshotMacApp: App {
             CaptureSpikeView()
         }
         MenuBarExtra {
-            RecorderMenuView(recorder: delegate.recorder, app: delegate.app)
+            RecorderMenuView(recorder: delegate.recorder, app: delegate.app, transcription: delegate.transcription)
         } label: {
             RecorderMenuBarLabel(recorder: delegate.recorder)
         }

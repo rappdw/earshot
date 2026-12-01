@@ -78,7 +78,7 @@ private struct ReadyView: View {
             }
         }
         #else
-        PlaceholderView()
+        TranscriptionListView()
         #endif
     }
 }

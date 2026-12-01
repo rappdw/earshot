@@ -201,7 +201,8 @@ job is submitted again, as the CLI does.
 
 A call sent to `/v1/calls` is one job, saved under the channel name `call`
 in `.earmark.json` (`{"jobs": {"call": {...}}}`). The CLI never makes such a
-job and passes the entry over. Its request key is the SHA-256 (first 16 hex
+job and passes the entry over, but a CLI run that finishes deletes the whole
+file, `call` entry included (step 20 says what the Mac does about it). Its request key is the SHA-256 (first 16 hex
 digits) of the UTF-8 bytes `call|<near name>|<near size>|<near mtime>|<far
 name>|<far size>|<far mtime>|<prompt>|<language>|<harmonize>`, with sizes and
 whole-second mtimes as `request_key` reads them, the trimmed prompt and the
@@ -492,7 +493,10 @@ Pinned by step 12:
   resolves into a Trash folder (a path component `.Trash` or `.Trashes`)
   counts as not resolving (step 19). The bookmark is resolved again before
   each delivery of a recording (step 19), so a folder moved on the same
-  volume is followed and a deleted one is detected.
+  volume is followed and a deleted one is detected. When it is resolved
+  again, access to the newly resolved folder is started before access to the
+  previous one is stopped, so a transcription writing into the folder at that
+  moment never finds itself without access (step 20).
 - **Microphone (Mac, step 19).** `earshot.microphone` holds the chosen
   input as a JSON object `{"name", "uid"}`; absent means the system default
   input, read at each Start. It is not in `PreferenceKey.all` (that list is
@@ -714,6 +718,85 @@ the app wires them.
   back counts as due), and an hourly check while the app stays active runs
   the same test. A row shows "Audio removed" when the meeting has
   `transcript.json` and no `far_remote` or `near_me` audio.
+
+### 4.11 Mac transcription
+
+Pinned by step 20. EarshotCore's `MacTranscriber` decides; the app wires it.
+
+- **Which meetings.** Only the app's own recordings: a meeting in the
+  meetings folder (its own entries, `business/`, `personal/`, as 4.6 scans
+  them, so hidden folders such as `.earshot-incoming-*` are never seen) whose
+  `meeting.json` is readable and has `profile` `mac`, with no
+  `transcript.json`, no `.earshot-recording`, no `.earshot-ignore`, and the
+  route's channel audio at 1024 bytes or more each. Meetings the CLI or the
+  iPhone made are left alone, pending or not; the pending view (step 22) is
+  where they are transcribed. A pass never reads or writes their files.
+- **When.** A pass runs after every delivery pass of the recorder (so after
+  each stop, after launch recovery and after a folder is chosen), on Retry,
+  when the app becomes active, when the Mac wakes, and every 300 seconds while
+  a meeting is waiting for an unreachable earmark. Only while the app's route
+  is ready.
+- **Route.** A meeting whose `mode` is not `in-person` and that has both
+  channels (each `find_audio`'s file, 1024 bytes or more) goes to
+  `POST /v1/calls` as one job in the `call` slot, with the user's name (or
+  `YOU`) for near and `REMOTE` for far. Otherwise the one usable channel goes
+  to `POST /v1/transcriptions` in its own slot (`far` or `near`): far is
+  `ROOM` in person and `REMOTE` for a call, near is the user's label. The
+  apps never merge channels (decision 12): against a server without
+  `/v1/calls` a call is refused with step 08's message and nothing is
+  uploaded, until Retry.
+- **Upload.** Foreground, through `JobRunner.run` and the app's
+  `TokenRejectionWatch` transport. The Mac app is never suspended, so the
+  background session is not used; the token stays in earshot's own process.
+  Staged bodies are in `<Application Support>/Transcription/Uploads` in the
+  container, and a pass that starts with no job running removes every file
+  there. Quitting during an upload costs that upload: the state stays
+  `submitting` and the next launch sends it again. While jobs run, the app
+  holds a `userInitiatedAllowingIdleSystemSleep` activity so App Nap does not
+  slow them.
+- **Settings at upload time** as on the iPhone (4.8): glossary and language
+  are read for each pass; a changed request key starts the job over, and the
+  old job id goes to the deletion queue first.
+- **Results.** As step 05 (single channel) and step 08 (call) write them,
+  with the injected clock and time zone. If `transcript.json` appeared while
+  the job ran (the CLI wrote it), it is kept, not overwritten, the app's job
+  is still deleted, and no notification is shown. Every transcript write
+  (a result or a skipped single channel) goes through one path that never
+  replaces a file: transcript.json and then transcript.md are each published
+  by linking a temporary file into place, and an existing file at either name
+  means someone else wrote it, so both files are kept and the job still ends
+  with no notification. If transcript.md cannot be written after the app's
+  own transcript.json was published, that json is removed, only while it is
+  still the same file and holds exactly the bytes the app wrote (a writer that
+  rewrites a file in place keeps its inode), so the folder is not read as
+  finished. The app never unlinks at the public name: it renames its json to
+  a hidden `.transcript.json.discard-<UUID>` in the same folder and checks it
+  there. If it is ours it is unlinked; if not (a writer replaced or rewrote
+  it), it is linked back to `transcript.json`, and if something new has
+  appeared there it stays hidden under that name, visible to the user and
+  never deleted. Before each write the app removes only its own
+  `.transcript.json.tmp-*` and `.transcript.md.tmp-*` files that a crash left
+  and that are older than a minute. Where the volume cannot make hard links (link fails with
+  ENOTSUP, EOPNOTSUPP, EPERM, EXDEV, EMLINK or ENOSYS), the app checks that the
+  target is absent and renames the temporary file onto it, and logs one fixed
+  line. A crash between the json and md writes leaves a json-only folder,
+  which the next pass treats as already transcribed. After a transcript is
+  written, every other entry of `.earmark.json` (`near`, `far` or `call` jobs
+  another run left) has its job id queued for deletion and is removed. Then
+  the job is deleted on earmark and the notification of 4.8 is shown (same
+  text, asked for after the first recording is saved, shown in the
+  foreground too). A `skipped` single-channel job is written as on the
+  iPhone; a `skipped` call is a failure.
+- **Statuses** are 4.8's, with Mac wording: "Waiting for earmark. earshot
+  tries again every few minutes." and "click Retry". A call refused for an
+  old server shows step 08's message. A done meeting shows the skip notices
+  of its `transcript.json` (step 08). The menu shows the three newest rows;
+  the main window lists every row of this run.
+- **Deletion queue** (4.9's rules) is
+  `<Application Support>/Transcription/earmark-deletions.json`, drained at
+  every pass. A job whose meeting folder disappears while it runs is queued.
+  A job whose `.earmark.json` entry the CLI removed while the app was not
+  running is not known to the app and stays on earmark.
 
 ## 5. Privacy and security rules
 

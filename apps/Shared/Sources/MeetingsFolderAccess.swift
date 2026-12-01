@@ -21,15 +21,15 @@ final class MeetingsFolderAccess {
         self.preferences = preferences
     }
 
-    /// Resolves the stored bookmark, stops access to the previous folder,
-    /// starts access to the new one, and replaces a stale bookmark.
+    /// Resolves the stored bookmark, starts access to the new folder, then
+    /// stops access to the previous one (so a transcription that writes into
+    /// the folder at this moment never finds itself without access), and
+    /// replaces a stale bookmark.
     func restore() -> MeetingsFolderStatus {
-        if let previous = current {
-            previous.stopAccessingSecurityScopedResource()
-            current = nil
-        }
+        let previous = current
         let bookmark = StoredConfiguration.meetingsFolderBookmark(in: preferences)
         guard let bookmark else {
+            release(previous)
             return MeetingsFolderStatus.from(platform: .mac, bookmark: nil, resolution: nil)
         }
         var isStale = false
@@ -39,19 +39,28 @@ final class MeetingsFolderAccess {
                               relativeTo: nil, bookmarkDataIsStale: &isStale)
             if MeetingsFolderLocation.isInTrash(url) {
                 // A folder that was moved to the Trash is gone: no access, no new bookmark.
+                release(previous)
                 resolution = .failed
             } else {
                 let granted = url.startAccessingSecurityScopedResource()
-                if granted { current = url }
+                previous?.stopAccessingSecurityScopedResource()
+                current = granted ? url : nil
                 resolution = .resolved(isStale: isStale, accessGranted: granted)
                 if MeetingsFolderLocation.needsBookmarkRefresh(resolution) {
                     refreshBookmark(of: url)
                 }
             }
         } catch {
+            release(previous)
             resolution = .failed
         }
         return MeetingsFolderStatus.from(platform: .mac, bookmark: bookmark, resolution: resolution)
+    }
+
+    /// Stops access to the previous folder and holds none.
+    private func release(_ previous: URL?) {
+        previous?.stopAccessingSecurityScopedResource()
+        current = nil
     }
 
     /// Resolves the bookmark again (so a folder moved on the same volume is

@@ -68,6 +68,10 @@ final class MacRecorderModel {
     @ObservationIgnored private var orphanNoticeShown = false
     @ObservationIgnored private var pendingStop: PendingStop?
     @ObservationIgnored private var sleepObserver: (any NSObjectProtocol)?
+    /// Called at the end of every delivery pass (transcription runs a pass then).
+    @ObservationIgnored var onDeliveryPassFinished: (@MainActor () -> Void)?
+    /// Called at the end of a stop that saved a recording.
+    @ObservationIgnored var onRecordingSaved: (@MainActor () -> Void)?
     #if DEBUG
     /// The synthetic input of a test model, so a test can feed it audio.
     @ObservationIgnored var syntheticInput: SyntheticCaptureInput?
@@ -329,6 +333,7 @@ final class MacRecorderModel {
         await deliverPass()
         form.reset(settings: settings())
         activity = .idle
+        if case .saved = outcome.result { onRecordingSaved?() }
     }
 
     // MARK: Delivery
@@ -375,6 +380,7 @@ final class MacRecorderModel {
             deliveryNotice = nil
         }
         if report.orphanedCount > 0 { logger.error("incoming folders without a source \(report.orphanedCount)") }
+        onDeliveryPassFinished?()
     }
 
     // MARK: Quit

@@ -12,6 +12,8 @@ public enum TranscriptionProblem: Error, Sendable, Equatable {
     case earmarkError(status: Int?, detail: String)
     case couldNotSave
     case unexpected
+    /// earmark has no POST /v1/calls; nothing was uploaded (the Mac, step 20).
+    case callsUnsupported(serverVersion: EarmarkAPIVersion?)
 
     /// `.failed` becomes jobFailed, `.refused` refused, `.lost` lost; the
     /// other reasons are unexpected here.
@@ -44,6 +46,20 @@ public enum TranscriptionProblem: Error, Sendable, Equatable {
             return "earshot could not save the transcript."
         case .unexpected:
             return "Something went wrong. Tap Retry."
+        case .callsUnsupported(let serverVersion):
+            return CallsUnsupportedError(serverVersion: serverVersion).description
+        }
+    }
+
+    /// The iPhone's wording, or the Mac's: two messages say "click" there.
+    public func message(for platform: AppPlatform) -> String {
+        switch (platform, self) {
+        case (.mac, .couldNotStage):
+            return "earshot could not prepare the upload. Free some space and click Retry."
+        case (.mac, .unexpected):
+            return "Something went wrong. Click Retry."
+        default:
+            return message
         }
     }
 
@@ -81,6 +97,19 @@ public enum TranscriptionStatus: Sendable, Equatable {
         case .waitingForEarmark(.tokenRejected):
             return "Waiting for earmark. It did not accept the token."
         case .failed(let problem): return "Failed: " + problem.message
+        }
+    }
+
+    /// The iPhone's `text`, or the Mac's wording for the two statuses that differ.
+    public func text(for platform: AppPlatform) -> String {
+        guard platform == .mac else { return text }
+        switch self {
+        case .waitingForEarmark(.unreachable):
+            return "Waiting for earmark. earshot tries again every few minutes."
+        case .failed(let problem):
+            return "Failed: " + problem.message(for: .mac)
+        default:
+            return text
         }
     }
 

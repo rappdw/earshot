@@ -24,12 +24,14 @@ struct RecorderMenuBarLabel: View {
 struct RecorderMenuView: View {
     @Bindable var recorder: MacRecorderModel
     let app: AppModel
+    let transcription: MacTranscriptionModel
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             content
             messages
+            TranscriptionMenuSection(model: transcription)
             Divider()
             footer
         }

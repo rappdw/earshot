@@ -46,6 +46,17 @@ Each item is an action and the expected result.
 - [ ] Record a call with your mic muted the whole time. → the near channel
       is skipped and the app shows "Your microphone was silent."
 
+## Step 09: Settings, connection check, retention
+
+- [ ] (At step 12.) On an iPhone without your CA profile, enter the earmark
+      URL and a token and tap Check. → the TLS message, not "could not
+      reach".
+- [ ] With WireGuard off and away from home, tap Check. → "Could not reach
+      earmark".
+- [ ] Against earmark 1.3 with a person's token, tap Check. → accepted, with
+      that person's label and API version 1.3. With a revoked token → "did
+      not accept this token".
+
 ## Step 10: Xcode project skeleton
 
 - [ ] Copy `apps/local.xcconfig.example` to `apps/local.xcconfig`, set your

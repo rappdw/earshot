@@ -44,7 +44,7 @@ public struct EarmarkEndpoint: Sendable, Equatable, CustomStringConvertible {
 
     public var description: String { baseURL.absoluteString }
 
-    /// prefix + path, with query items; `path` starts with "/v1/".
+    /// prefix + path, with query items; `path` starts with "/" ("/v1/..." or "/healthz").
     func url(path: String, query: [URLQueryItem] = []) -> URL {
         var c = URLComponents()
         c.scheme = "https"

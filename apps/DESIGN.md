@@ -791,12 +791,86 @@ Pinned by step 20. EarshotCore's `MacTranscriber` decides; the app wires it.
   tries again every few minutes." and "click Retry". A call refused for an
   old server shows step 08's message. A done meeting shows the skip notices
   of its `transcript.json` (step 08). The menu shows the three newest rows;
-  the main window lists every row of this run.
+  the library window (4.12) shows each meeting's status in its row and its
+  detail, with Retry.
 - **Deletion queue** (4.9's rules) is
   `<Application Support>/Transcription/earmark-deletions.json`, drained at
   every pass. A job whose meeting folder disappears while it runs is queued.
   A job whose `.earmark.json` entry the CLI removed while the app was not
   running is not known to the app and stays on earmark.
+
+### 4.12 Mac library
+
+Pinned by step 21. EarshotCore decides (`MacMeetingsLocation`,
+`MacLibrarySection`, `MacLibraryRow`, `MacMeetingDetail`, `RecordingPointer`,
+`LibraryChanges`, `MacMeetingEditor`, and `PhoneSummarizer` with a
+`MeetingLocator`); the app wires it.
+
+- **Window.** A sidebar (All meetings, Business, Personal, and Other for
+  meetings directly in the meetings folder, shown only when there are any),
+  each with its count; the list of the chosen section, newest first (4.6); a
+  detail with the transcript and the notes. The scan is 4.6's over the
+  meetings folder.
+- **Key.** A meeting is known as `business/<folder>`, `personal/<folder>` or
+  `<folder>`, as `MacTranscriptionItem` keys it (4.11). A key that comes back
+  from the screen is parsed and checked before any file is touched: one
+  optional context prefix, then a name that is not empty, holds no `/` or
+  NUL, does not start with `.`, and is not `business` or `personal` at the
+  top level, naming an existing directory.
+- **Row.** Title (`meeting.json`'s, else the folder name), date, duration,
+  context, and one status line: the transcription status (4.11, Mac wording)
+  while one is shown and not Done; else the summary status (Mac wording);
+  else "Not transcribed" without `transcript.json`; else "Summarized" with
+  `notes.md`; else nothing.
+- **Detail.** The transcript is `transcript.json` as `TranscriptPage` lines
+  (speaker labels verbatim, `REMOTE-1` and the like included, shown when
+  there is more than one speaker); when `transcript.json` is missing or
+  cannot be read, `transcript.md` verbatim; the notes are `notes.md` verbatim,
+  as its Markdown source. A done meeting shows its skip notices (step 08).
+  Transcript and notes are shown in a read-only plain-text `NSTextView`: not
+  rich text, no link detection, no data detection, no text checking, set
+  through `string`; every other user or earmark string is `Text(verbatim:)`.
+- **Search** is `LibrarySearch` over the whole meetings folder whatever the
+  sidebar shows, as the user types (after a 250 ms pause), with no context
+  lines and the default limit of 500 hits, as on the iPhone (4.9).
+- **Summaries** as 4.9, by key, through `PhoneSummarizer` with
+  `MeetingLocator.mac`, and with Mac wording ("click", and "earshot tries
+  again every few minutes"). A pass runs when the library starts, when the app
+  becomes active, when the Mac wakes, and every 300 seconds while a summary
+  waits for an unreachable earmark. On the Mac a pass resumes or finishes only a saved
+  summary state an app wrote (it has `started_at`); a state the CLI wrote is
+  left to the CLI until the user clicks Summarize.
+- **Rename** is 4.9's: `meeting.json`'s `title` only. It is also refused while
+  the CLI is still recording into the folder (4.6's still-recording rule). It
+  never touches the folder name or `.earmark.json`; a running transcription
+  job keeps its state, since its request key reads only the audio files.
+- **Delete**, after a confirmation, is refused when the folder is gone, when
+  the recording is unfinished (`.earshot-recording`), while the CLI is still
+  recording into it (4.6), while it is being delivered (a staged recording's
+  `.earshot-delivering` marker names this folder in this destination, 4.3), or
+  while it is being transcribed (`MacTranscriber` has a task for it). The
+  transcription check reserves the meeting, so no pass starts a job for it
+  until the delete ends. Then the summarizer forgets it and 4.9's delete runs
+  with the Mac's deletion queue (4.11): job ids queued first, the folder
+  renamed to `.deleting-<UUID>` beside it and removed (not moved to the
+  Trash). A transcriber pass then drains the queue. `.deleting-*` leftovers in
+  the meetings folder, `business/` and `personal/` are removed at each library
+  refresh.
+- **Reveal in Finder** selects the meeting folder in Finder.
+- **Copy recording pointer** puts exactly `earshot rec`'s line on the
+  pasteboard: `**Recording**: ` then the meeting folder's absolute path as the
+  app resolved the meetings folder, then `/`, with no newline.
+- **Changes on disk.** An FSEvents stream on the meetings folder
+  (directory-level events, 1 s latency, `WatchRoot`, CF types, on a private
+  serial queue) feeds `LibraryChanges`: an event in a meeting folder reloads
+  the list and, when it is the open meeting, its detail; an event in the
+  meetings folder or a context folder reloads the list; hidden names are
+  ignored; a path outside the folder, coalesced or dropped events reload
+  everything; a changed root resolves the bookmark again (a lost folder sends
+  the user to the folder chooser) and starts a new stream. Rescans are
+  coalesced (one runs, one more is queued). The list is also reloaded when the
+  app becomes active. If the stream cannot start, the library also reloads
+  every 60 seconds.
 
 ## 5. Privacy and security rules
 

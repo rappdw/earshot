@@ -1,0 +1,119 @@
+import Foundation
+
+public enum TranscriptContent: Sendable, Equatable {
+    case none
+    case page(TranscriptPage)
+    /// transcript.md verbatim (transcript.json missing or unreadable).
+    case markdown(String)
+    case unreadable
+
+    public static let noTranscriptText = "There is no transcript yet."
+    public static let unreadableText = "The transcript could not be read."
+
+    /// page: TranscriptPage.plainText; markdown: the text; none: noTranscriptText;
+    /// unreadable: unreadableText.
+    public var displayText: String {
+        switch self {
+        case .none: return Self.noTranscriptText
+        case .page(let page): return page.plainText
+        case .markdown(let text): return text
+        case .unreadable: return Self.unreadableText
+        }
+    }
+
+    /// page or markdown.
+    public var hasTranscript: Bool {
+        switch self {
+        case .page, .markdown: return true
+        case .none, .unreadable: return false
+        }
+    }
+}
+
+public enum NotesContent: Sendable, Equatable {
+    case none, text(String), unreadable
+
+    public static let noNotesText = "There is no summary yet."
+    public static let unreadableText = "The summary could not be read."
+
+    public var displayText: String {
+        switch self {
+        case .none: return Self.noNotesText
+        case .text(let text): return text
+        case .unreadable: return Self.unreadableText
+        }
+    }
+
+    /// text.
+    public var hasNotes: Bool {
+        if case .text = self { return true }
+        return false
+    }
+}
+
+/// Everything the detail pane shows for one meeting. Text passes through byte
+/// for byte; nothing is parsed as Markdown, HTML or links.
+public struct MacMeetingDetail: Sendable, Equatable {
+    public let key: String
+    public let folderName: String
+    /// entry.title ?? folderName
+    public let title: String
+    public let context: MeetingContext?
+    public let startedAt: Date?
+    public let durationText: String
+    public let transcript: TranscriptContent
+    public let notes: NotesContent
+    /// transcript.json's channelSkipNotices messages; [] otherwise.
+    public let notices: [String]
+    public let recordingPointer: String
+    public let folderURL: URL
+
+    /// nil when the key does not parse or the folder is not a meeting directory.
+    public static func load(key: String, root: URL, timeZone: TimeZone) -> MacMeetingDetail? {
+        guard let parsed = MacMeetingsLocation.parse(key),
+              let folder = MacMeetingsLocation.folder(key: key, in: root) else { return nil }
+        let (found, _) = MeetingLibrary(roots: [MeetingsRoot(url: root)], timeZone: timeZone)
+            .entry(for: folder.url, context: parsed.context)
+        guard let entry = found else { return nil }
+
+        var transcript = TranscriptContent.none
+        var notices: [String] = []
+        var jsonUnreadable = false
+        do {
+            if let document = try folder.readTranscript() {
+                transcript = .page(TranscriptPage(document: document, folderName: folder.name))
+                notices = document.channelSkipNotices.map(\.message)
+            }
+        } catch {
+            jsonUnreadable = true
+        }
+        if !transcript.hasTranscript {
+            let markdownURL = folder.fileURL(MeetingFolder.transcriptMarkdownFileName)
+            var isDirectory: ObjCBool = false
+            if FileManager.default.fileExists(atPath: markdownURL.path, isDirectory: &isDirectory), !isDirectory.boolValue {
+                if let data = FileManager.default.contents(atPath: markdownURL.path),
+                   String(data: data, encoding: .utf8) != nil {
+                    transcript = .markdown(String(decoding: data, as: UTF8.self))
+                } else {
+                    transcript = .unreadable
+                }
+            } else {
+                transcript = jsonUnreadable ? .unreadable : .none
+            }
+        }
+
+        var notes = NotesContent.none
+        do {
+            if let text = try folder.readNotes() { notes = .text(text) }
+        } catch {
+            notes = .unreadable
+        }
+
+        return MacMeetingDetail(
+            key: key, folderName: folder.name, title: entry.title ?? folder.name, context: entry.context,
+            startedAt: entry.startedAt,
+            durationText: entry.durationSeconds.map { RecordingTimeText.elapsed($0) } ?? "",
+            transcript: transcript, notes: notes, notices: notices,
+            recordingPointer: RecordingPointer.line(for: folder.url), folderURL: folder.url)
+    }
+}

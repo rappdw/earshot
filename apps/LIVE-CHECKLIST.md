@@ -605,11 +605,58 @@ Collected as steps merge; step 23 orders them into one sitting.
       transcript (`earshot pending` lists it). Launch earshot and wait 5
       minutes. → It gets no `.earmark.json`, no transcript, no row, and
       earmark's log shows no upload for it.
-- [ ] T9 (Step 20.) Open the earshot window. → A list of this run's
-      transcriptions with title, date and status; a failed one has Retry.
+- [ ] T9 (Step 20; since step 21 the window is the library, see L1.) Open
+      the earshot window. → A meeting that is being transcribed shows its
+      status in its list row and in its detail; a failed one has Retry in the
+      detail.
 - [ ] T10 (Step 20.) Close every earshot window, record a 20-minute call,
       Stop, and leave the Mac idle with the screen on (not asleep). → The
       transcript arrives as quickly as in T1 (App Nap does not hold it back).
+- [ ] L1 (Step 21.) Open the earshot window with the existing CLI archive
+      chosen as the meetings folder. → The sidebar shows All meetings,
+      Business, Personal (and Other only if `~/Notes/meetings` has meetings
+      of its own) with counts; the list matches `earshot list`.
+- [ ] L2 (Step 21.) Open an old CLI call meeting with `.wav` audio and
+      `REMOTE-1` labels. → Its duration shows; the transcript lines show
+      `REMOTE-1`, `REMOTE-2` and `YOU` as written; the notes show as
+      Markdown source.
+- [ ] L3 (Step 21.) With Business selected, search a word you know is in an
+      old personal meeting. → The personal meeting is found; clicking it
+      opens it.
+- [ ] L4 (Step 21.) Summarize a transcribed meeting. → "Sending for a
+      summary", then the notes appear without a relaunch. Quit during it and
+      reopen. → It resumes.
+- [ ] L5 (Step 21.) Rename a meeting. → The new title shows in the list and in
+      `meeting.json`; the folder name and `transcript.md` are unchanged.
+- [ ] L6 (Step 21.) Rename a meeting while its transcription shows Waiting or
+      Transcribing. → It finishes normally, with no second upload in
+      earmark's log.
+- [ ] L7 (Step 21.) Try Delete on a meeting while it shows Uploading or
+      Transcribing. → Refused with "This meeting is being transcribed...".
+- [ ] L8 (Step 21.) Delete a finished meeting. → A confirmation names it;
+      after Delete the folder is gone from Finder and from the list.
+- [ ] L9 (Step 21.) Start `earshot rec` in Terminal and try to delete its
+      folder in the app while it records. → Refused with "This meeting is
+      still being recorded...".
+- [ ] L10 (Step 21.) Reveal in Finder. → Finder opens with the meeting folder
+      selected.
+- [ ] L11 (Step 21.) Copy Recording Pointer and paste into a text editor. →
+      `**Recording**: /Users/<you>/Notes/meetings/<context>/<folder>/`, the
+      same as `earshot rec` prints for that folder, with no extra line.
+- [ ] L12 (Step 21.) With the window open, create a meeting folder from
+      Terminal (copy an old one under a new name), edit its `notes.md` in
+      another editor, then delete it in Finder. → Each change shows within a
+      few seconds, without clicking anything; the open meeting's notes update
+      in place. (This is also the FSEvents check inside the App Sandbox. If
+      nothing updates until you click away and back, report it: the app then
+      relies on its 60 second rescan, and the plan changes.)
+- [ ] L13 (Step 21.) Rename the meetings folder in Finder while the app runs.
+      → The library follows it (or, if it was moved to the Trash, the folder
+      chooser appears).
+- [ ] L14 (Step 21.) A transcript or notes line holding a URL or `<b>tags</b>`.
+      → Shown as typed; clicking the URL does nothing; no link styling.
+- [ ] L15 (Step 21.) Watch Little Snitch or `nettop` during L1 to L12. →
+      Traffic only to the earmark host.
 
 ## Step 18: Mac capture spike (gate G3)
 

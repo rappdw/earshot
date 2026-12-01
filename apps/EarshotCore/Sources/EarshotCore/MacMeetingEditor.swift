@@ -1,0 +1,114 @@
+import Foundation
+
+/// Why a rename or a delete was refused or failed, on the Mac. A separate
+/// enum from MeetingEditError, which the iPhone's tests pin.
+public enum MacMeetingEditError: Error, Sendable, Equatable, CaseIterable {
+    case notFound, stillRecording, beingDelivered, beingTranscribed,
+         noRecord, emptyTitle, couldNotSave, couldNotDelete
+
+    public var message: String {
+        switch self {
+        case .notFound: return "This meeting is no longer in the meetings folder."
+        case .stillRecording: return "This meeting is still being recorded. Try again when the recording has stopped."
+        case .beingDelivered:
+            return "earshot is still moving this recording into the meetings folder. Try again in a moment."
+        case .beingTranscribed: return "This meeting is being transcribed. Try again when it is finished."
+        case .noRecord: return "This meeting's details could not be read, so it cannot be renamed."
+        case .emptyTitle: return "Enter a title."
+        case .couldNotSave: return "earshot could not save the new title."
+        case .couldNotDelete: return "earshot could not delete the meeting."
+        }
+    }
+
+    /// The same-named case.
+    public init(_ error: MeetingEditError) {
+        switch error {
+        case .stillRecording: self = .stillRecording
+        case .notFound: self = .notFound
+        case .noRecord: self = .noRecord
+        case .emptyTitle: self = .emptyTitle
+        case .couldNotSave: self = .couldNotSave
+        case .couldNotDelete: self = .couldNotDelete
+        }
+    }
+}
+
+/// Rename and delete of a Mac meeting, with every refusal. The app only calls it.
+public struct MacMeetingEditor: Sendable {
+    private let root: URL
+    private let staging: MacRecordingStaging
+    private let timeZone: TimeZone
+    private let clock: any Clock
+    private let transcriber: MacTranscriber
+    private let summarizer: PhoneSummarizer
+    private let deletions: EarmarkDeletionQueue
+
+    public init(root: URL, staging: MacRecordingStaging, timeZone: TimeZone, clock: any Clock,
+                transcriber: MacTranscriber, summarizer: PhoneSummarizer, deletions: EarmarkDeletionQueue) {
+        self.root = root
+        self.staging = staging
+        self.timeZone = timeZone
+        self.clock = clock
+        self.transcriber = transcriber
+        self.summarizer = summarizer
+        self.deletions = deletions
+    }
+
+    private func isStillRecording(_ folder: MeetingFolder, context: MeetingContext?) -> Bool {
+        let (entry, _) = MeetingLibrary(roots: [MeetingsRoot(url: root)], timeZone: timeZone)
+            .entry(for: folder.url, context: context)
+        guard let entry else { return false }
+        return LibraryPending.isStillRecording(entry, now: clock.now(), recording: [])
+    }
+
+    /// Refusals that read only the disk, in order: not found, unfinished
+    /// recording, the CLI still recording, being delivered.
+    public func deletionRefusal(key: String) -> MacMeetingEditError? {
+        guard let parsed = MacMeetingsLocation.parse(key),
+              let folder = MacMeetingsLocation.folder(key: key, in: root) else { return .notFound }
+        if RecordingFinisher.isUnfinished(folder) { return .stillRecording }
+        if isStillRecording(folder, context: parsed.context) { return .stillRecording }
+        if RecordingDelivery.isDelivering(folderName: parsed.name, destination: RecordingDestination(parsed.context),
+                                          staging: staging) {
+            return .beingDelivered
+        }
+        return nil
+    }
+
+    /// Rewrites meeting.json's title only. Returns the stored title.
+    @discardableResult
+    public func rename(key: String, to title: String) throws -> String {
+        guard let parsed = MacMeetingsLocation.parse(key),
+              let folder = MacMeetingsLocation.folder(key: key, in: root) else {
+            throw MacMeetingEditError.notFound
+        }
+        if isStillRecording(folder, context: parsed.context) { throw MacMeetingEditError.stillRecording }
+        do {
+            return try MeetingRename.rename(folder, to: title)
+        } catch let error as MeetingEditError {
+            throw MacMeetingEditError(error)
+        } catch {
+            throw MacMeetingEditError.couldNotSave
+        }
+    }
+
+    /// Delete. Returns the queued job ids. The meeting is reserved with the
+    /// transcriber for the whole delete, so no pass starts a job for it.
+    @discardableResult
+    public func delete(key: String) async throws -> [JobID] {
+        if let refusal = deletionRefusal(key: key) { throw refusal }
+        guard let folder = MacMeetingsLocation.folder(key: key, in: root) else { throw MacMeetingEditError.notFound }
+        guard await transcriber.reserveForDeletion(id: key) else { throw MacMeetingEditError.beingTranscribed }
+        await summarizer.forget(folderName: key)
+        let ids: [JobID]
+        do {
+            ids = try await MeetingDeletion.delete(folder, queue: deletions)
+        } catch {
+            await transcriber.endReservation(id: key)
+            if let known = error as? MeetingEditError { throw MacMeetingEditError(known) }
+            throw MacMeetingEditError.couldNotDelete
+        }
+        await transcriber.endReservation(id: key)
+        return ids
+    }
+}

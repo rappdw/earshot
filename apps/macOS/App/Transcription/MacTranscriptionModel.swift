@@ -48,9 +48,12 @@ final class MacTranscriptionModel {
         let isFailure: Bool
         let canRetry: Bool
         let notices: [String]
+        /// The status the text is made from; the library's row decides what to show.
+        let status: TranscriptionStatus
 
         init(_ item: MacTranscriptionItem) {
             id = item.id
+            status = item.status
             title = item.title
             startedAt = item.startedAt
             statusText = item.status.text(for: .mac)
@@ -70,10 +73,19 @@ final class MacTranscriptionModel {
         MacTranscriptionItem.menuItems(Array(items.values), limit: 3).map(Row.init)
     }
 
+    /// The row for a meeting key, when this run has one.
+    func row(id: String) -> Row? {
+        items[id].map(Row.init)
+    }
+
     private var items: [String: MacTranscriptionItem] = [:]
     private(set) var recordedNotificationIDs: [String] = []
 
     let transcriber: MacTranscriber
+    /// The queue the transcriber drains; the library's delete adds job ids to it.
+    let deletions: EarmarkDeletionQueue
+    /// Called with the key when a row becomes Done.
+    @ObservationIgnored var onRowDone: (@MainActor (String) -> Void)?
     private let isReady: @MainActor () -> Bool
     let onTokenRejected: @MainActor () -> Void
     private let askForNotifications: @Sendable () async -> Void
@@ -81,10 +93,11 @@ final class MacTranscriptionModel {
     @ObservationIgnored private var observers: [any NSObjectProtocol] = []
     @ObservationIgnored private var retryLoop: Task<Void, Never>?
 
-    init(transcriber: MacTranscriber, isReady: @escaping @MainActor () -> Bool,
+    init(transcriber: MacTranscriber, deletions: EarmarkDeletionQueue, isReady: @escaping @MainActor () -> Bool,
          onTokenRejected: @escaping @MainActor () -> Void,
          askForNotifications: @escaping @Sendable () async -> Void) {
         self.transcriber = transcriber
+        self.deletions = deletions
         self.isReady = isReady
         self.onTokenRejected = onTokenRejected
         self.askForNotifications = askForNotifications
@@ -115,7 +128,7 @@ final class MacTranscriptionModel {
             itemChanged: { item in await relay.itemChanged(item) },
             deletions: deletions)
         let model = MacTranscriptionModel(
-            transcriber: MacTranscriber(environment: environment), isReady: isReady,
+            transcriber: MacTranscriber(environment: environment), deletions: deletions, isReady: isReady,
             onTokenRejected: onTokenRejected, askForNotifications: askForNotifications)
         relay.set(model)
         return model
@@ -217,7 +230,9 @@ final class MacTranscriptionModel {
         if item.status == .notNeeded {
             items[item.id] = nil
         } else {
+            let wasDone = items[item.id]?.status == .done
             items[item.id] = item
+            if item.status == .done, !wasDone { onRowDone?(item.id) }
         }
     }
 

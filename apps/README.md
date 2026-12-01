@@ -53,6 +53,14 @@ and checks the signed Mac entitlements and the privacy manifests.
   allowlist in `apps/ci/apple_config.py`, together. `make check` enforces this.
 - Nothing may name or use the Apple cloud sync services. The check scans for
   their names, so even a comment that mentions them fails.
+- All logging goes through `AppLogger` (EarshotCore). Its messages take only
+  fixed text, numbers, booleans and enum names, so a token, a path or meeting
+  text cannot be logged. `make check` refuses `print`, `NSLog`, `os_log` and
+  `Logger` outside `Shared/Sources/OSLogSink.swift`, and any synchronizable
+  Keychain item.
+- App test code does not `import EarshotCore` or name its types. The test
+  bundles reach it only through the host app, so app-layer types expose
+  Foundation-typed seams for tests.
 - Do not put a bundle id or team in `project.yml`. They come from the xcconfig
   files.
 

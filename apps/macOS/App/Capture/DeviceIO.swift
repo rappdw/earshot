@@ -1,4 +1,5 @@
 import CoreAudio
+import EarshotCore
 import Foundation
 import os
 
@@ -14,7 +15,7 @@ final class DeviceIO: @unchecked Sendable {
     private let overloads = OSAllocatedUnfairLock(initialState: 0)
     private let listenerQueue = DispatchQueue(label: "earshot.capture.overload")
     private var listenerBlock: AudioObjectPropertyListenerBlock?
-    private static let logger = Logger(subsystem: "earshot", category: "capture")
+    private static let logger = AppLogger.app("capture")
 
     /// Creates the IO proc. On a first use this can trigger the system
     /// permission prompt and block until it is answered or about 60 s pass.

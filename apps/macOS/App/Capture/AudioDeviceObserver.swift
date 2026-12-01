@@ -1,7 +1,7 @@
 import CoreAudio
 import Dispatch
+import EarshotCore
 import Foundation
-import os
 
 /// Calls `onChange` on the main actor when the device list, the default input or
 /// the default output changes. Nothing else. Registered only while the Capture
@@ -15,7 +15,7 @@ final class AudioDeviceObserver {
 
     private var registrations: [Registration] = []
     private let queue = DispatchQueue.main
-    private static let logger = Logger(subsystem: "earshot", category: "capture")
+    private static let logger = AppLogger.app("capture")
 
     init(onChange: @escaping @MainActor @Sendable () -> Void) {
         let selectors: [AudioObjectPropertySelector] = [

@@ -1,0 +1,36 @@
+import Foundation
+
+/// Where the earmark token lives. Calls block; make them off the main actor.
+public protocol TokenStore: Sendable {
+    /// nil when nothing is stored, or what is stored is not a valid token.
+    func read() throws -> EarmarkToken?
+    /// Adds the token, or replaces the stored one.
+    func save(_ token: EarmarkToken) throws
+    /// Removes the token. Nothing stored is not an error.
+    func delete() throws
+}
+
+/// A token store call failed. Holds the operation and the OSStatus only, never
+/// the token.
+public struct TokenStoreError: Error, Sendable, Equatable, CustomStringConvertible {
+    public enum Operation: String, Sendable { case read, save, delete }
+
+    public let operation: Operation
+    /// The OSStatus.
+    public let status: Int32
+
+    public init(operation: Operation, status: Int32) {
+        self.operation = operation
+        self.status = status
+    }
+
+    public var message: String {
+        switch operation {
+        case .read: return "earshot could not read the token from the Keychain (error \(status))."
+        case .save: return "earshot could not save the token in the Keychain (error \(status))."
+        case .delete: return "earshot could not remove the token from the Keychain (error \(status))."
+        }
+    }
+
+    public var description: String { "TokenStoreError(\(operation.rawValue), \(status))" }
+}

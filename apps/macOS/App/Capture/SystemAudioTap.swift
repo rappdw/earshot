@@ -1,7 +1,6 @@
 import CoreAudio
 import EarshotCore
 import Foundation
-import os
 
 /// One private process tap and the private aggregate device that exposes it as
 /// input. Lists are set only in the creation dictionary, never edited after.
@@ -16,7 +15,7 @@ final class SystemAudioTap {
     let aggregateID: AudioObjectID
     let tapID: AudioObjectID
     private var destroyed = false
-    private static let logger = Logger(subsystem: "earshot", category: "capture")
+    private static let logger = AppLogger.app("capture")
 
     /// Does not start anything. Throws tapCreationFailed or aggregateCreationFailed.
     init(layout: Layout, excluding processObjects: [AudioObjectID]) throws {

@@ -81,13 +81,15 @@ xcodebuild -version
 DERIVED="${EARSHOT_DERIVED_DATA:-${APPS}/DerivedData}"
 COMMON=(-project "${APPS}/Earshot.xcodeproj" -derivedDataPath "${DERIVED}" -quiet)
 
-# Run xcodebuild test. -quiet hides the issue text, so on a failure print the
-# failed tests' messages from the result bundle (needs Xcode 16 or later).
+# Run xcodebuild test: scheme, destination, then the signing settings as extra
+# arguments. -quiet hides the issue text, so on a failure print the failed
+# tests' messages from the result bundle (needs Xcode 16 or later).
 run_tests() {
   local scheme="$1" destination="$2" bundle
+  shift 2
   bundle="${TMP}/${scheme}.xcresult"
   if xcodebuild test -scheme "${scheme}" -destination "${destination}" "${COMMON[@]}" \
-       -resultBundlePath "${bundle}" CODE_SIGNING_ALLOWED=NO; then
+       -resultBundlePath "${bundle}" "$@"; then
     return 0
   fi
   echo "check-apple: ${scheme} tests failed, failing tests and their messages:" >&2
@@ -120,11 +122,19 @@ for root in data.get("testNodes", []):
 
 UDID="$(xcrun simctl list --json devices available | python3 -I "${APPS}/ci/apple_config.py" --pick-simulator)"
 
-echo "check-apple: testing EarshotiOS on simulator ${UDID}"
-run_tests EarshotiOS "id=${UDID}"
+# An unsigned simulator app carries no entitlements, and every Keychain call
+# answers errSecMissingEntitlement (-34018). Signing the simulator build ad hoc
+# (no team, no profile) makes Xcode link simulated entitlements, including the
+# app identifier, so the Keychain tests run. The Mac test host stays unsigned:
+# ad-hoc signing does not give a Mac app the app identifier entitlement (only a
+# provisioning profile does), so its two Keychain tests are skipped here and
+# run in a team-signed run on the operator's Mac.
+echo "check-apple: testing EarshotiOS on simulator ${UDID} (ad-hoc signed)"
+run_tests EarshotiOS "id=${UDID}" CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- \
+  DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER=
 
-echo "check-apple: testing EarshotMac"
-run_tests EarshotMac 'platform=macOS'
+echo "check-apple: testing EarshotMac (unsigned)"
+run_tests EarshotMac 'platform=macOS' CODE_SIGNING_ALLOWED=NO
 
 echo "check-apple: building EarshotiOS for a device (Release, unsigned)"
 xcodebuild build -scheme EarshotiOS -configuration Release -destination 'generic/platform=iOS' \

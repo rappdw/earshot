@@ -18,7 +18,7 @@ the planner's job, written to `apps/steps/NN-<slug>.md`.
 | 08 | earmark client: two-channel calls | 04, 05, G1 | done |
 | 09 | Settings, connection check, retention | 02 | done |
 | 10 | Xcode project skeleton | 01 | done |
-| 11 | Apple platform layer: transport, Keychain, file protection | 02, 10 | todo |
+| 11 | Apple platform layer: transport, Keychain, file protection | 02, 10 | done |
 | 12 | Setup and settings screens | 09, 11 | todo |
 | 13 | iPhone recording | 05, 12 | todo |
 | 14 | iPhone upload and transcript | 04, 13 | todo |

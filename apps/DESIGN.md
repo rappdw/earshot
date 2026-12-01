@@ -110,6 +110,11 @@ each app may have.
   EarshotCore.
 - **No third-party dependencies** in any layer. Apple frameworks and
   Foundation only.
+- **App test code does not import EarshotCore** (step 10). The test bundles
+  reach it only through the host app, so a test cannot name an EarshotCore
+  type. App-layer types therefore expose Foundation-typed seams that tests
+  drive, and the EarshotCore-typed surface on top stays a few lines that are
+  right by reading (step 11).
 
 ## 4. Contracts
 
@@ -327,6 +332,19 @@ Pinned by step 09:
   with neither date, or without a transcript, keeps its audio. The rule runs
   on the iPhone (decision 14).
 
+Pinned by step 11:
+
+- **The Keychain item.** One generic password, service `earshot.earmark`,
+  account `token`, the token's UTF-8 bytes. `kSecAttrAccessible` is
+  `AfterFirstUnlockThisDeviceOnly`, `kSecAttrSynchronizable` is false on add
+  and on every query, and `kSecUseDataProtectionKeychain` is true on both
+  platforms (on the Mac the file-based keychain would ignore the accessibility
+  class). No access group is named, so the app ID is the group. Save adds or
+  replaces. EarshotCore's `TokenStore` is the seam; errors carry only the
+  operation and the status. On the Mac the data protection keychain needs the
+  app ID entitlement, which comes from a provisioning profile (TestFlight
+  builds have one).
+
 ### 4.6 Library queries
 
 The rules of `python/meetings.py`, so the apps and the CLI agree on what is in
@@ -353,6 +371,39 @@ the archive and what is pending:
   segment of `transcript.json` and each line of `notes.md` (its
   generated-by footer excluded). Not a regular expression.
 
+### 4.7 Platform layer
+
+Pinned by step 11 (`apps/Shared/Sources`):
+
+- **Transport.** `URLSessionTransport` is EarshotCore's `HTTPTransport` on an
+  ephemeral session with no URL cache, cookie store or credential store,
+  cookies neither sent nor accepted, TLS 1.2 at least, and every redirect
+  refused (the 3xx is returned). `.file` bodies stream from disk.
+  `Content-Length` is left to URLSession, which reserves it. A cancelled
+  request throws `CancellationError`; other URL errors pass through unchanged.
+- **Background uploads.** One background session per app,
+  `earshot.uploads`, not discretionary, allowed on cellular, expensive and
+  constrained networks (decision 13), with no cache or cookies. Background
+  sessions follow redirects on their own (the delegate is not asked); that is
+  accepted because they carry only uploads to the validated earmark URL. Each
+  task carries an `UploadTicket` (meeting reference, job slot, staged body
+  file name) in its `taskDescription`. `JobRunner.prepareUpload` saves the
+  `submitting` state and stages the body; `JobRunner.recordUpload` turns the
+  answer into `waiting` (accepted), `failed` (413, 415, 422) or leaves
+  `submitting` (anything else), so `run` resumes by polling. The staged body
+  is deleted after the answer is recorded.
+- **File protection.** On the iPhone, meeting folders and the upload staging
+  folder are excluded from backup and set to "complete until first user
+  authentication" (not "complete": a background upload must read its body on
+  a locked phone). Never on the Mac: backup exclusion would drop the archive
+  from Time Machine. The simulator neither sets nor reports protection
+  classes, so that part is checked on a device.
+- **Logging.** All logging goes through EarshotCore's `AppLogger`. Its
+  `LogMessage` accepts only fixed text, integers, doubles, booleans and
+  String-backed `CaseIterable` enums, so a token, a path, a title or earmark
+  text cannot be interpolated. `Shared/Sources/OSLogSink.swift` is the only
+  file that uses `os.Logger`.
+
 ## 5. Privacy and security rules
 
 Every step is held to these. The verifier checks them.
@@ -364,7 +415,9 @@ Every step is held to these. The verifier checks them.
    protected until first unlock or stronger.
 3. The token exists only in the Keychain and in memory. Never in a file,
    preferences, a log line, an error message or a test fixture that looks real.
-4. No transcript text, summary text or audio content in a log line.
+4. No transcript text, summary text or audio content in a log line. All
+   logging goes through `AppLogger` (section 4.7); `make check` refuses any
+   other logging call, and any synchronizable Keychain item.
 5. Text from earmark (transcripts, summaries, error details) is untrusted. It
    is shown as text and never interpreted as a link target, HTML or a command.
 6. No live identifiers in the repo: no real hostname, address, token or
@@ -378,6 +431,12 @@ Every step is held to these. The verifier checks them.
 | EarshotCore | `make check` in the sandbox (the verifier runs it) and CI on Linux. |
 | That both apps compile, and their simulator tests | CI on a macOS runner (`make check-apple`). Not runnable in the sandbox. |
 | Recording, system-audio capture, Keychain on a device, background upload, AirDrop, TestFlight | A real device, by the operator, from `apps/LIVE-CHECKLIST.md` at the milestone gates. |
+
+CI's iOS simulator tests are signed ad hoc, because an unsigned app has no
+entitlements and the Keychain refuses it. The Mac test host stays unsigned, so
+its Keychain round trip runs only in a team-signed run on the operator's Mac.
+Data protection classes cannot be read in the simulator; those tests run on a
+device.
 
 A step whose behaviour needs a device still merges on the verifier's PASS and
 green CI. The verifier lists what it could not check as UNVERIFIED, and the

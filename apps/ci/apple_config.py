@@ -9,8 +9,11 @@ Exit 0 when fine, 1 with one line per problem on stderr, 2 on bad usage.
 
 --check fails on any iCloud, ubiquity or CloudKit key or API, an entitlement
 outside the per-app allowlist, a Mac app without the sandbox, a wrong privacy
-manifest, a bundle id or team hard-coded in project.yml, and generated paths
-that git does not ignore. The word scan is blunt on purpose: a comment that
+manifest, a bundle id or team hard-coded in project.yml, generated paths
+that git does not ignore, a direct logging call (print, NSLog, os_log, Logger,
+OSLog) outside Shared/Sources/OSLogSink.swift (logging goes through
+AppLogger), and a synchronizable Keychain item (the Keychain item must stay
+on this device). The word scan is blunt on purpose: a comment that
 names those services fails too.
 """
 import argparse
@@ -26,7 +29,11 @@ ROOT = Path(__file__).resolve().parents[2]
 FORBIDDEN_CONFIG_WORDS = re.compile(r"(?i)icloud|ubiquit|cloudkit")
 FORBIDDEN_SWIFT = re.compile(
     r"\bimport\s+CloudKit\b|\bCK(Container|Database|Record)\b|NSUbiquitous"
-    r"|ubiquityIdentityToken|forUbiquityContainerIdentifier")
+    r"|ubiquityIdentityToken|forUbiquityContainerIdentifier"
+    r"|kSecAttrSynchronizableAny"
+    r"|kSecAttrSynchronizable(?:\s+as\s+String)?\s*(?:\]\s*=|:)\s*(?:true|kCFBooleanTrue)\b")
+FORBIDDEN_LOGGING = re.compile(r"\b(print|debugPrint|NSLog|os_log|Logger|OSLog)\s*\(")
+LOGGING_EXEMPT = frozenset({"apps/Shared/Sources/OSLogSink.swift"})   # repo-relative
 FORBIDDEN_SETTINGS = re.compile(
     r"\b(ENABLE_APP_SANDBOX|ENABLE_OUTGOING_NETWORK_CONNECTIONS"
     r"|ENABLE_INCOMING_NETWORK_CONNECTIONS|ENABLE_USER_SELECTED_FILES"
@@ -194,6 +201,8 @@ def check_tree(root: Path, use_git: bool = True) -> list[str]:
     swift += _files(apps / "EarshotCore" / "Sources", {".swift"})
     for p in swift:
         _scan(root, p, FORBIDDEN_SWIFT, "forbidden API", problems)
+        if _rel(root, p) not in LOGGING_EXEMPT:
+            _scan(root, p, FORBIDDEN_LOGGING, "direct logging (use AppLogger)", problems)
     # 3. forbidden settings
     for p in top_configs:
         _scan(root, p, FORBIDDEN_SETTINGS, "entitlement-generating setting or key", problems)

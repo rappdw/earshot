@@ -188,6 +188,7 @@ skills keep working:
 | `notes.md` | The summary, with the generated-by footer. |
 | `.earmark.json`, `.earmark-summary.json` | Job state, so an interrupted run resumes. |
 | `.earshot-ignore` | Marks a recording the user chose to leave untranscribed. |
+| `.earshot-recording` | iPhone only: the recording in this folder is not finished (still recording, or cut short and not yet recovered). Removed last when the recording is finished (step 13). |
 
 The job state files keep the CLI's shape: `.earmark.json` is
 `{"jobs": {"<channel>": {"job_id", "key", "submitted_at"}}}` with channel `far`
@@ -250,12 +251,47 @@ which a Python test and a Swift test both check):
   makes a new file, so backup exclusion and data protection are set on the
   meeting folder (exclusion covers what it holds, and a new file takes its
   folder's protection class), not on each file. Steps 11 and 13 confirm this
-  on a device.
+  on a device. Recorded audio is the exception: it is streamed into the
+  folder while recording (on the iPhone as `far_remote.wav`, section 4.3).
 
 ### 4.3 Audio
 
 Recordings are stored and uploaded as 16 kHz mono FLAC, one file per channel:
 lossless at the rate Whisper uses, about 115 MB per hour per channel.
+
+Pinned by step 13 (iPhone recording):
+
+- **Capture file.** While recording, the iPhone writes 16 kHz mono 16-bit
+  PCM to `far_remote.wav` (a 44-byte header, then the samples), updating the
+  header's sizes after every write, so the file is valid up to the last
+  write if the app is killed. When the recording stops (or, after a kill,
+  at the next launch) the WAV header is repaired to the bytes on disk, the
+  audio is encoded to `.far_remote.flac.tmp-<UUID>.flac`, the encoded length
+  is checked against the WAV (within 1600 frames), the file is renamed to
+  `far_remote.flac`, `meeting.json`'s `files.far_remote` becomes
+  `far_remote.flac`, the WAV is deleted, and `.earshot-recording` is
+  removed last. Each step can be repeated, so a kill at any point is
+  finished at the next launch. If encoding fails, `far_remote.wav` stays as
+  the meeting's audio.
+- **`meeting.json` on the iPhone.** Written when capture starts with `mode`
+  `in-person`, `profile` `iphone`, `far_device` the input's name,
+  `sample_rate` 16000, `far_channels` `"1"`, the near fields `null`, and
+  `ended_at`, `duration_sec` and `stop_reason` `null` until it stops.
+  `duration_sec` is the recorded audio in whole seconds (pauses and
+  interruptions excluded). `stop_reason` is `manual`, `low-storage`,
+  `recorder-exited` (the microphone or the file failed), or `interrupted`
+  (the app was killed; `ended_at` is then the WAV's modification time).
+- **Where.** `<Application Support>/Meetings/<folder>`, with no context
+  folders. The `Meetings` folder and each meeting folder are excluded from
+  backup and protected until first unlock before any file is written in
+  them.
+- **A recording with no audio** (stopped, or recovered, with zero frames)
+  is removed with its folder.
+- **Interruptions.** A system interruption (a call) pauses capture into the
+  same file. When it ends with the system's "should resume" hint, capture
+  restarts on its own; if restarting fails (iOS refuses it in the
+  background), it is retried each time the app becomes active. Without the
+  hint, or after a media services reset, the recording waits for Resume.
 
 ### 4.4 Meeting bundle
 

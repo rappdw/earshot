@@ -1,0 +1,137 @@
+import Foundation
+
+public enum RecordingPhaseName: String, Sendable, CaseIterable { case idle, recording, paused, interrupted }
+
+public enum RecordingPhase: Sendable, Equatable {
+    case idle
+    case recording
+    /// Paused by the user.
+    case paused
+    /// Paused by the system.
+    case interrupted(autoResume: Bool)
+
+    public var name: RecordingPhaseName {
+        switch self {
+        case .idle: return .idle
+        case .recording: return .recording
+        case .paused: return .paused
+        case .interrupted: return .interrupted
+        }
+    }
+}
+
+public enum RecordingStopReason: String, Sendable, CaseIterable {
+    case manual
+    /// Recovered after the app was killed.
+    case interrupted
+    case lowStorage = "low-storage"
+    case recorderExited = "recorder-exited"
+}
+
+public enum RecordingNotice: String, Sendable, CaseIterable {
+    case waitingForInterruption, tapResumeAfterInterruption, couldNotResume, storageLow,
+         stoppedLowStorage, stoppedRecorderFailed, recoveredAfterClose
+
+    public var message: String {
+        switch self {
+        case .waitingForInterruption:
+            return "Recording is paused while another app uses the microphone. It continues when that ends."
+        case .tapResumeAfterInterruption:
+            return "Recording is paused because another app used the microphone. Tap Resume to continue."
+        case .couldNotResume:
+            return "earshot could not restart the microphone. It tries again when you open earshot, or tap Resume."
+        case .storageLow:
+            return "Storage is almost full. earshot stops the recording before it runs out."
+        case .stoppedLowStorage:
+            return "The recording stopped because storage is almost full. What was recorded is saved."
+        case .stoppedRecorderFailed:
+            return "The recording stopped because the microphone or the file failed. What was recorded is saved."
+        case .recoveredAfterClose:
+            return "A recording that was cut short when earshot closed has been saved."
+        }
+    }
+}
+
+public enum RecordingStartError: Error, Sendable, Equatable, CustomStringConvertible, CaseIterable {
+    case alreadyRecording, microphoneDenied, notEnoughSpace, couldNotStartMicrophone, couldNotCreateFolder
+
+    public var message: String {
+        switch self {
+        case .alreadyRecording:
+            return "A recording is already running."
+        case .microphoneDenied:
+            return "earshot is not allowed to use the microphone. Tap Open Settings and turn on Microphone."
+        case .notEnoughSpace:
+            return "There is not enough free space to record. Free at least 200 MB and try again."
+        case .couldNotStartMicrophone:
+            return "earshot could not start the microphone. If a call is active, end it and try again."
+        case .couldNotCreateFolder:
+            return "earshot could not create the meeting folder."
+        }
+    }
+
+    public var description: String { message }
+}
+
+public enum MicrophonePermission: String, Sendable, CaseIterable { case undetermined, denied, granted }
+
+public enum MicrophoneGate: Sendable, Equatable {
+    case ask, refuse, proceed
+
+    public static func decide(_ permission: MicrophonePermission) -> MicrophoneGate {
+        switch permission {
+        case .undetermined: return .ask
+        case .denied: return .refuse
+        case .granted: return .proceed
+        }
+    }
+}
+
+public enum RecordingStorage {
+    public static let minimumBytesToStart: Int64 = 200_000_000
+    public static let lowBelowBytes: Int64 = 200_000_000
+    public static let stopBelowBytes: Int64 = 50_000_000
+    /// 10 s of audio.
+    public static let checkEveryFrames: Int64 = 160_000
+
+    public enum Level: Sendable, Equatable { case ok, low, critical }
+
+    /// nil (unknown) is ok; below stopBelowBytes is critical; below lowBelowBytes is low.
+    public static func level(availableBytes: Int64?) -> Level {
+        guard let bytes = availableBytes else { return .ok }
+        if bytes < stopBelowBytes { return .critical }
+        if bytes < lowBelowBytes { return .low }
+        return .ok
+    }
+
+    /// nil is allowed.
+    public static func canStart(availableBytes: Int64?) -> Bool {
+        guard let bytes = availableBytes else { return true }
+        return bytes >= minimumBytesToStart
+    }
+}
+
+public enum RecordingTimeText {
+    /// Whole seconds, floored: "M:SS" under an hour, "H:MM:SS" from one hour.
+    /// Negative and non-finite values give "0:00".
+    public static func elapsed(_ seconds: Double) -> String {
+        guard seconds.isFinite, seconds >= 1 else { return "0:00" }
+        let total = Int(min(seconds, 359_999 * 3600 + 3599).rounded(.down))
+        let hours = total / 3600
+        let minutes = (total % 3600) / 60
+        let secs = total % 60
+        let ss = secs < 10 ? "0\(secs)" : "\(secs)"
+        if hours == 0 { return "\(minutes):\(ss)" }
+        let mm = minutes < 10 ? "0\(minutes)" : "\(minutes)"
+        return "\(hours):\(mm):\(ss)"
+    }
+}
+
+public enum PhoneMeetingsLocation {
+    public static let folderName = "Meetings"
+
+    /// applicationSupport/Meetings
+    public static func root(applicationSupport: URL) -> URL {
+        applicationSupport.appendingPathComponent(folderName, isDirectory: true)
+    }
+}

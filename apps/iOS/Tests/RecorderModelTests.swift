@@ -1,0 +1,105 @@
+import Foundation
+import Testing
+@testable import EarshotiOS
+
+#if targetEnvironment(simulator)
+private let runsInSimulator = true
+#else
+private let runsInSimulator = false
+#endif
+private let simulatorReason =
+    "the simulator neither sets nor reports data protection classes (swift-foundation skips "
+    + ".protectionKey under targetEnvironment(simulator)); run this on a device"
+
+@Suite(.serialized) @MainActor struct RecorderModelTests {
+    private func makeRoot() throws -> URL {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("earshot-test-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        return root
+    }
+
+    private func folders(in root: URL) throws -> [URL] {
+        try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
+            .filter { $0.lastPathComponent.hasPrefix("2") }
+    }
+
+    private func record(of folder: URL) throws -> [String: Any] {
+        let data = try Data(contentsOf: folder.appendingPathComponent("meeting.json"))
+        return try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+    }
+
+    @Test func recordsInPersonMeetingAsFLAC() async throws {
+        let root = try makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let model = RecorderModel.forTesting(root: root, freeBytes: 10_000_000_000, permission: "granted")
+        model.titleText = "Weekly sync"
+        await model.startTapped()
+        #expect(model.phaseName == "recording")
+        model.deliverForTesting(seconds: 2)
+        await model.stopTapped()
+        #expect(model.phaseName == "idle")
+
+        let made = try folders(in: root)
+        let folder = try #require(made.first)
+        #expect(made.count == 1)
+        #expect(folder.lastPathComponent.hasSuffix("_weekly-sync"))
+        let json = try record(of: folder)
+        #expect(json["mode"] as? String == "in-person")
+        #expect(json["stop_reason"] as? String == "manual")
+        #expect(json["duration_sec"] as? Int == 2)
+        let files = try #require(json["files"] as? [String: Any])
+        #expect(files["far_remote"] as? String == "far_remote.flac")
+
+        let flac = folder.appendingPathComponent("far_remote.flac")
+        let contents = try AudioFileReader.read(flac)
+        #expect(contents.formatName == "flac")
+        #expect(contents.sampleRate == 16_000)
+        #expect(contents.channelCount == 1)
+        #expect(abs(contents.samples.count - 32_000) <= 1_600)
+        #expect(!FileManager.default.fileExists(atPath: folder.appendingPathComponent("far_remote.wav").path))
+        #expect(!FileManager.default.fileExists(atPath: folder.appendingPathComponent(".earshot-recording").path))
+        #expect(try DeviceFileProtection.isExcludedFromBackup(folder))
+        #expect(try DeviceFileProtection.isExcludedFromBackup(root))
+        #expect(model.rows.count == 1)
+        #expect(model.rows.first?.statusText == "")
+    }
+
+    @Test func deniedMicrophoneShowsSettingsHint() async throws {
+        let root = try makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let model = RecorderModel.forTesting(root: root, freeBytes: 10_000_000_000, permission: "denied")
+        await model.startTapped()
+        #expect(model.microphoneDenied)
+        #expect(model.startErrorText?.contains("Open Settings") == true)
+        #expect(model.phaseName == "idle")
+        #expect(try folders(in: root).isEmpty)
+    }
+
+    @Test func lowStorageRefusesStart() async throws {
+        let root = try makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let model = RecorderModel.forTesting(root: root, freeBytes: 150_000_000, permission: "granted")
+        await model.startTapped()
+        #expect(model.startErrorText?.contains("200 MB") == true)
+        #expect(!model.microphoneDenied)
+        #expect(try folders(in: root).isEmpty)
+    }
+
+    @Test(.disabled(if: runsInSimulator, Comment(rawValue: simulatorReason)))
+    func recordingFolderIsProtectedUntilFirstUnlock() async throws {
+        let root = try makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let model = RecorderModel.forTesting(root: root, freeBytes: 10_000_000_000, permission: "granted")
+        model.titleText = "Protected"
+        await model.startTapped()
+        model.deliverForTesting(seconds: 1)
+        await model.stopTapped()
+        let folder = try #require(try folders(in: root).first)
+        #expect(try DeviceFileProtection.protection(of: folder) == .completeUntilFirstUserAuthentication)
+        #expect(try DeviceFileProtection.protection(of: folder.appendingPathComponent("far_remote.flac"))
+                == .completeUntilFirstUserAuthentication)
+        #expect(try DeviceFileProtection.protection(of: folder.appendingPathComponent("meeting.json"))
+                == .completeUntilFirstUserAuthentication)
+    }
+}

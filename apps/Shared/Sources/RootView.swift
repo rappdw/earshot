@@ -56,7 +56,7 @@ private struct ReadyView: View {
     var body: some View {
         #if os(iOS)
         NavigationStack {
-            PlaceholderView()
+            PhoneHomeView()
                 .toolbar {
                     ToolbarItem(placement: .primaryAction) {
                         Button {

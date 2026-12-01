@@ -703,6 +703,15 @@ copies it into place from the Mac when it changes.
   with Xcode 26's compiler. The package's tools version stays at 6.0.
 - **CI is the first compiler the app layer meets.** A red macOS job caused by
   a step's own diff goes back to the implementer as a failed round.
+- **Backup exclusion is guidance, not a guarantee.** On the iPhone, meeting
+  folders, uploads and (since step 16a) the settings file are kept out of
+  iCloud and Finder backups only through `isExcludedFromBackup`, which Apple
+  describes as guidance to the system, not a mechanism that guarantees an
+  item never appears in a backup. Outgoing shares are in `tmp` and the token
+  is a device-only Keychain item. A backup's contents cannot be listed file by
+  file from the phone, so the gate G4 sitting checks earshot's size in the
+  iCloud backup list, and the device tests check that the folders are
+  marked.
 
 ## 8. Decisions made by the agent, open to revision
 

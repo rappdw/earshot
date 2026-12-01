@@ -1,107 +1,499 @@
 # Live checklist
 
-Checks that need a real device, Xcode, or the real earmark, collected from the
-verifiers' UNVERIFIED lists as each step merges. The operator runs them at the
-milestone gates (G3, G4, G5 in `apps/PLAN.md`). Steps 17 and 23 reorganize
-this list into one runnable sitting per app.
+Checks that need a real device, Xcode, or the real earmark. The operator runs
+a section at its gate (G3, G4, G5 in `apps/PLAN.md`). Each item is an action
+and the expected result (`→`). "Covers:" names the earlier check IDs it
+carries (D, R, U, L, S from steps 11 to 16, P from step 16a; "step NN" for
+older items), so each can be traced to its plan in `apps/steps/`.
+Sub-bullets and code blocks inside an item are indented under its `- [ ]`
+line, so only item lines start at the left margin.
 
-Each item is an action and the expected result.
+## iPhone (gate G4)
 
-## Step 02: earmark client: transcriptions
+One sitting of about 8.5 hours on one day, including a 2-hour recording (part
+D) during which the phone is not used. Run the parts in order. You need: the
+Mac with Xcode and the repo, the iPhone with a cable, the Spark, a second
+phone that can call this one, wired headphones and AirPods, a podcast or
+video on another device for talk, and this sentence to read aloud where
+asked: "The notes are at www.example.com and example.com/notes." Watch
+earmark's request log on the Spark throughout (POST, GET and DELETE lines are
+how several items are judged). Part A uses the Xcode (Debug) build because it
+needs device test runs, DEBUG-only hooks or the container; parts B to I use
+the TestFlight build. Meeting titles named below ("Address test" and so on)
+are used by later items.
 
-- [ ] Submit a short real audio file through `EarmarkClient` to your earmark
-      (for example from the first app build that uploads). → earmark answers
-      202 with a `job_id`; the job view, the JSON transcript and `DELETE` all
-      succeed, and the transcript text matches the audio.
+### Before the sitting (about 30 minutes)
 
-## Step 03: earmark client: summaries
+- [ ] **1.** Mac: `apps/local.xcconfig` set (bundle id prefix, team), then
+      `make apple-project` and `make check-apple`. → ends with
+      `check-apple: OK`.
+      Covers: step 10.
+- [ ] **2.** `RELEASE.md` section 3 (the app record and your tester group)
+      must be done before item 15, which needs the group. Do its step 1 now.
+      Its step 2 (run the app once from Xcode) must wait until after item 5,
+      because it installs the current build; item 7 does it, so skip it
+      unless the bundle ID is still unregistered after item 7. Do steps 3
+      and 4 after item 7 if they are not done (an upload also creates the
+      app record if it is missing). Upload a build as `RELEASE.md` section 4
+      says, now, so Apple processes it during part A. → the upload completes; the processing
+      email may come later.
+      Covers: RELEASE.
+- [ ] **3.** Spark: earmark 1.3 running with summaries on. Run `earmark token
+      add alex-phone` (any label) and keep the token for items 5, 8, 16 and 17 (items 9 and 10 reuse what item 8
+      entered). Then
+      on the Mac run
+      `curl -s -H "Authorization: Bearer <token>" https://<earmark-host>/v1/whoami`.
+      → a JSON answer with the label `alex-phone` and `api_version` 1.3.
+      Covers: step 09.
+- [ ] **4.** iPhone: `APPLE-SETUP.md` sections 3 and 6 done (paired,
+      Developer Mode, WireGuard On-Demand, your CA trusted). Do not delete
+      earshot yet if it is on the phone (item 5 decides). Settings > Privacy
+      & Security > App Privacy Report > Turn On App Privacy Report (if it is
+      already on, leave it). Install TestFlight. → App Privacy Report shows
+      it is recording.
+      Covers: brief.
 
-- [ ] Ask for a summary of a real transcript through the client. → earmark
-      answers 202 with a `job_id`, then the summary fetch returns 200 with
-      `model`, `text` and `warnings`; `text` reads as meeting notes.
-- [ ] With summaries switched off on the Spark (`EARMARK_LLM_BACKEND=none`),
-      ask for a summary. → the app says summaries are not set up on earmark
-      (a 503 mapped to `.summariesNotConfigured`), with no retry loop.
+### A. The Xcode build (about 1.5 hours, cable connected)
 
-## Step 05: Meeting folder format
+- [ ] **5.** Update over a build from before step 16a. Decide which case
+      applies:
+    - earshot is not on the phone: write "first install" for this item and
+      go to item 6. Its container half runs in item 12.
+    - earshot is on the phone and is from step 16a or later (a build run
+      from Xcode whose Settings shows a "Testing (Debug build)" section, or a
+      TestFlight build uploaded on or after 2026-12-01): delete it, write
+      "first install", and go to item 6.
+    - earshot is on the phone from before step 16a (run from Xcode with no
+      "Testing (Debug build)" section in Settings, or a TestFlight build
+      uploaded before 2026-12-01): run this item.
 
-- [ ] On an iPhone build (steps 11 and 13), write a meeting file through
-      `AtomicFile` into a meeting folder. → the renamed file is still excluded
-      from backup and has the folder's data protection class.
+    Open the old earshot. If it shows setup, enter the earmark URL and the
+    item 3 token, Check, Save. In its Settings set your name to Alex and
+    audio retention to 30 days, Save. In Xcode pick scheme EarshotiOS and
+    your iPhone and press Cmd-R (this installs the current build over the
+    old one). → the meetings list, not setup; Settings shows Alex, 30 days,
+    "A token is stored on this device." and a "Testing (Debug build)"
+    section. On the Mac:
 
-## Step 06: Library queries
+    ```
+    xcrun devicectl device copy from --device <iPhone name> --domain-type appDataContainer --domain-identifier <prefix>.earshot.ios --source Library/Preferences/<prefix>.earshot.ios.plist --destination /tmp/earshot-prefs.plist
+    plutil -p /tmp/earshot-prefs.plist | grep '"earshot\.'
+    xcrun devicectl device copy from --device <iPhone name> --domain-type appDataContainer --domain-identifier <prefix>.earshot.ios --source "Library/Application Support/Settings/preferences.json" --destination /tmp/earshot-preferences.json
+    python3 -I -c 'import json,sys; print(sorted(json.load(open(sys.argv[1]))["values"]))' /tmp/earshot-preferences.json
+    ```
 
-- [ ] (At step 21.) Open the Mac library on your existing `~/Notes/meetings`
-      archive. → every CLI meeting is listed, newest first, within about a
-      second, with titles and lengths.
-- [ ] (At step 15.) The same on the iPhone, including through the chosen
-      folder's bookmark. → similar speed.
+    (If `--source` needs another form, `xcrun devicectl help device copy
+    from` says.) → the first copy reports that the file does not exist, or
+    `grep` prints nothing (no key starting `earshot.` is left in the
+    preferences plist); the last line prints
+    `['earshot.server-url', 'earshot.settings']` (so no token is in the
+    file). Then delete earshot from the phone, so item 7 starts at setup.
+    Covers: P2.
+- [ ] **6.** In Xcode pick scheme EarshotiOS and your iPhone, press Cmd-U. →
+      all tests pass; none of these is skipped: `KeychainItemTests`, the
+      three `DeviceFileProtectionTests` (including
+      `protectFolderSetsUntilFirstUnlock` and
+      `newFileTakesFolderProtectionClass`),
+      `recordingFolderIsProtectedUntilFirstUnlock`, the six
+      `SharingWiringTests`, and `PhonePreferencesTests`
+      (`migratesSuiteIntoExcludedFile`, `folderIsProtectedUntilFirstUnlock`,
+      `appDefaultsHoldNoEarshotKeys`).
+      Covers: D1, R6, S5 (tests), U10, P1, step 05.
+- [ ] **7.** Press Cmd-R. → earshot installs under your team, is labelled
+      "earshot" under the icon, and opens on the setup screen.
+      Covers: step 10.
+- [ ] **8.** Turn on Airplane Mode. Enter the earmark URL and the item 3
+      token, tap Check. → "Could not reach earmark at this address. Check the
+      address, and that WireGuard or the home network is connected." Turn
+      Airplane Mode off.
+      Covers: step 09.
+- [ ] **9.** Settings > General > About > Certificate Trust Settings: turn
+      off full trust for your CA. In earshot tap Check. → "The secure
+      connection failed. Check that the certificate profile from the operator
+      is installed and trusted on this device." Turn full trust back on.
+      Covers: step 09.
+- [ ] **10.** Tap Check, then Save. → "earmark accepted the address and the
+      token.", then the main screen: a title field, Record, "No recordings
+      yet." and a Settings button. Open Settings, set your name to Alex, Save
+      (setup's Save writes only the earmark address; a Settings save writes
+      the rest, so item 12 can see both). → Settings shows Alex.
+      Covers: D3, P2 (container).
+- [ ] **11.** Low storage. Product > Scheme > Edit Scheme > Run > Arguments:
+      add `-earshot.debug.free-bytes 150000000`, Cmd-R, tap Record (allow the
+      microphone). → "There is not enough free space to record. Free at least
+      200 MB and try again." and no new row. Replace the argument with
+      `-earshot.debug.free-bytes-after-start 40000000`, Cmd-R, Record and
+      talk. → within about 10 s: "The recording stopped because storage is
+      almost full. What was recorded is saved." and the meeting is listed with
+      its audio. The Stop brings up the notification permission prompt: tap
+      Allow, so items 12 and 13 are not interrupted (item 14 deletes this
+      build, so the answer does not carry over). Remove the argument and
+      press Cmd-R, because the override is read once at launch and would stop
+      item 12's recording after about 10 s.
+      Covers: R5.
+- [ ] **12.** Files, settings file and outgoing shares. Record 30 s, Stop,
+      wait for Done. On the Mac:
+      `xcrun devicectl device info files --device <iPhone name> --domain-type appDataContainer --domain-identifier <prefix>.earshot.ios`
+      (if it lists only the top level, `xcrun devicectl help device info
+      files` names the option for a subfolder). → the meeting's folder under
+      `Library/Application Support/Meetings/` holds `far_remote.flac`,
+      `meeting.json`, `transcript.json` and `transcript.md`, and no
+      `far_remote.wav` or `.earshot-recording`;
+      `Library/Application Support/Settings/preferences.json` is listed. Run
+      item 5's four commands. → the same results as item 5 expects. Then
+      Share > Send to earshot on a Mac, and with the sheet open list again. →
+      `tmp/Outgoing/<UUID>/` holds the `.earshotmeeting` file. Cancel and
+      list. → `tmp/Outgoing` is empty. Share again, AirDrop to your Mac, wait
+      for Sent, list. → empty.
+      Covers: S5, R2 (files), P2 (container).
+- [ ] **13.** Relaunch after earshot quits during an upload. In Xcode press
+      Stop (Cmd-.), then open earshot from the Home screen (under Xcode's
+      debugger iOS never suspends or ends the app, so this item must not run
+      from Xcode). In earshot's Settings > Testing (Debug build) turn on
+      "Quit 2 seconds after the next upload starts". Turn Wi-Fi off so the
+      upload goes over cellular and is slow. On the Mac open Console, select
+      the iPhone, search for subsystem `earshot`, choose Action > Include Info
+      Messages, and start streaming. Record 30 minutes (check for item 2's
+      email meanwhile) and Stop. → about 2 s after the row shows Uploading,
+      earshot closes, and Console shows "debug exit: quitting after an upload
+      started". Do not open earshot. Wait until earmark's log shows that
+      upload's POST finished, then 1 more minute. → Console shows "background
+      upload events arrived" from earshot (iOS relaunched it in the
+      background). Open earshot from the Home screen. → the row is Waiting,
+      Transcribing or Done, never Uploading from 0%; earmark's log has one
+      POST /v1/transcriptions for it; Settings shows the switch off. Turn
+      Wi-Fi on.
+      Covers: U9.
+- [ ] **14.** Delete earshot from the phone. → gone (this also resets its
+      microphone and notification permissions for part B).
+      Covers: R1.
 
-## Step 08: earmark client: two-channel calls
+### B. The TestFlight build, first run (about 20 minutes)
 
-- [ ] (At step 20, against earmark 1.3.) Transcribe a real call from the Mac
-      app. → `whoami` reports 1.3, the call uploads as one `/v1/calls` job,
-      and `transcript.json` labels your side with your name and the other
+- [ ] **15.** When item 2's build has processed: TestFlight > earshot >
+      Install. → TestFlight shows version 0.1.0 and the build number Xcode
+      assigned; the Home screen label is "earshot". If the build is not
+      offered, add it to the tester group by hand (`RELEASE.md` section 4
+      step 7).
+      Covers: RELEASE.
+- [ ] **16.** Open earshot. → the setup screen. Enter the URL and the item 3
+      token, tap Check. → "earmark accepted the address and the token." No
+      "Save Password" prompt and no password AutoFill on the token field at
+      any point. Save. → the main screen with Settings. Swipe earshot away
+      and reopen. → the main screen, not setup.
+      Covers: D4, D3.
+- [ ] **17.** Settings. → "A token is stored on this device." and no token
+      text, and no "Testing (Debug build)" section anywhere in Settings.
+      Replace with a wrong token, Check. → "earmark did not accept this
+      token. Check it, or ask the operator for a new one." and Save stays
+      off. Enter the right token, Check, Save. Set your name, set the
+      language you will speak, leave retention at 14, Save, swipe earshot
+      away, reopen Settings. → the values are kept.
+      Covers: D5, P3.
+
+### C. Recording and transcription (about 1.5 hours)
+
+- [ ] **18.** Title "Address test", tap Record. → the microphone prompt shows
+      "earshot records the room through the microphone so your meeting can be
+      transcribed." Tap Don't Allow. → "earshot is not allowed to use the
+      microphone. Tap Open Settings and turn on Microphone." with Open
+      Settings, which opens earshot's page in Settings. Turn Microphone on.
+      iOS restarts earshot when a privacy permission changes, so on return
+      the title field is empty: type "Address test" again, tap Record. →
+      recording starts. Turn Wi-Fi off. Read the
+      address sentence and talk for a minute, Stop. → a notification prompt;
+      tap Allow. The row shows Uploading with a rising percentage, then
+      Waiting or Transcribing, then Done, with no tap. earmark's log shows
+      one POST /v1/transcriptions answered 202, GETs of the job, the
+      transcript GET and a DELETE. Turn Wi-Fi on.
+      Covers: R1, U1, U6 (allow), step 02.
+- [ ] **19.** Title "Banner test", record 30 s, Stop, and stay in earshot. → a
+      banner "Transcript ready", "A recording has been transcribed. Open
+      earshot to read it.", no title. The title field keeps the last title
+      until earshot is swiped away, so type a new one each time: title it
+      "Lock test", record 30 s, Stop, lock at once. → the same notification on
+      the lock screen if the transcript finished within iOS's grace time,
+      otherwise when earshot is next opened. Settings > Notifications >
+      earshot off, title it "Silent test", record 30 s, Stop. → no
+      notification; the row reaches
+      Done. Turn notifications back on.
+      Covers: U6.
+- [ ] **20.** Open "Address test". → each transcript line shows `[HH:MM:SS]`
+      and the text, which matches what you said; long-press selects a range
+      and Copy works; the web address is plain text, not a link.
+      Covers: U7, step 02.
+- [ ] **21.** Title "Pause test". Record 30 s, Pause for 30 s (elapsed
+      stops), Resume for 30 s, Stop. → one meeting of about 1:00 (its audio
+      is checked in item 39).
+      Covers: R8.
+- [ ] **22.** Clear the title field (it keeps the last title, "Pause test"),
+      so the meeting is untitled. Record, and during it plug in and remove
+      wired headphones, then connect and disconnect AirPods, talking near the
+      phone. Stop after 2 minutes. → the recording kept going (at most a
+      short gap); the transcript has your words, so the phone's mic was used.
+      Covers: R7.
+- [ ] **23.** Interrupting calls. Title it "Call test" (replace the empty
+      title). With earshot on screen recording, call the
+      phone from the other phone, answer, talk 30 s, hang up. → recording
+      resumes on its own. Then record, lock, call, answer, talk 30 s, hang
+      up, wait 30 s, unlock, open earshot. → one meeting; note whether
+      elapsed grew while locked (resumed by itself) or only once opened (iOS
+      refused a background restart): either passes, report which. Set
+      Settings > Apps > Phone > Incoming Calls to Banner, record, call,
+      decline. → the recording does not pause.
+      Covers: R3.
+- [ ] **24.** Title "Kill test". Record 1 minute, swipe earshot away,
+      reopen. → "A recording that was cut short when earshot closed has been
+      saved." and the meeting listed with about 1:00 (its files are checked in
+      item 39).
+      Covers: R4.
+- [ ] **25.** Stop earmark on the Spark, with the phone's network up (a
+      background upload waits for a network that is down, so Airplane Mode
+      would leave the row at Uploading). First wait until every earlier row is
+      Done. Record 30 s, Stop. → "Waiting for
+      earmark. earshot tries again when you open it." Start earmark again,
+      leave earshot, open it. → it uploads and reaches Done, and the row's
+      duration matches what was recorded (about 0:30).
+      Covers: U3.
+- [ ] **26.** Record 20 minutes, Stop; while the row says Uploading, swipe
+      earshot away and reopen. → Uploading again from 0%. When it says
+      Transcribing, swipe it away again, wait 2 minutes, reopen. → Done, with
+      no new upload. earmark's log shows one POST /v1/transcriptions answered
+      202 for it (the cut-off first transfer never completes), GETs for the
+      same job id after the second reopen, and a DELETE. If Transcribing was
+      too short to catch, repeat the second half with a longer recording.
+      Covers: U4, U5.
+- [ ] **27.** Record 5 minutes, Stop, and delete the meeting (swipe, Delete,
+      confirm) while it says Uploading or Transcribing. → it disappears at
+      once. When earmark has finished the job, open earshot again. → earmark's
+      log shows a DELETE answered 409 while the job ran, then one answered
+      200; no job is left.
+      Covers: L7.
+
+### D. The long recording (about 2.5 hours)
+
+- [ ] **28.** Title "Long test", Record, lock the phone, leave it 2 hours
+      where it hears talk. Unlock, open earshot. → still recording, about
+      2:00:00, the meter moves. Stop. → "Saving" briefly, then the row with
+      the title, the date and about 2:00:00. Lock the phone at once, wait 5
+      minutes, unlock, open earshot. → Transcribing or Done, without a second
+      upload (one POST for it).
+      Covers: R2, U2.
+- [ ] **29.** When "Long test" is Done: Summary, Summarize; while it says
+      Summarizing, swipe earshot away, wait a minute, reopen. → the summary
+      arrives; earmark's log has one POST /v1/summaries for it, or a second
+      that returned the same job (deduplicated within 10 minutes).
+      Covers: L8.
+- [ ] **30.** Share "Long test", Send to earshot on a Mac with Include audio
+      on, AirDrop to your Mac. → a progress state while it prepares, then
+      Sent. On the Mac:
+      `cd ~/Downloads && unzip -t <folder>.earshotmeeting && unzip -o -d /tmp/earshot-check <folder>.earshotmeeting`,
+      then `afinfo /tmp/earshot-check/<folder>/far_remote.flac` and
+      `grep -E '"(mode|stop_reason)"' /tmp/earshot-check/<folder>/meeting.json`.
+      → no errors; flac, 1 ch, 16000 Hz, about 7200 s; mode `in-person`,
+      stop_reason `manual`; no `far_remote.wav` in the archive. (That
+      `tmp/Outgoing` is empty afterwards is read in item 12 on the Xcode build; a TestFlight build's
+      container cannot be read, so it is not repeated here.)
+      Covers: S9, R2 (audio).
+
+### E. Library and summaries (about 30 minutes)
+
+- [ ] **31.** Open earshot from the app switcher closed. → within about a
+      second, the list shows every meeting newest first, each with title,
+      date, duration and status; the untitled meetings (item 22 and the ones
+      recorded after item 24) show their folder names.
+      Covers: L1, step 06.
+- [ ] **32.** Open "Address test", Summary, Summarize, go back to the list. →
+      the row shows "Sending for a summary", then "Summary waiting" or
+      "Summarizing", then "Summarized"; Summary shows the notes with the
+      "generated by earshot" line; the web address and any `[text](url)` are
+      plain text, tapping does nothing, long-press selects and Copy works;
+      earmark's log shows the summary job's DELETE.
+      Covers: L3, L4, step 03.
+- [ ] **33.** Search a word said only in one meeting, then a word only in
+      "Long test"'s summary. → each time that meeting with the matching line;
+      clearing the field brings the list back.
+      Covers: L2.
+- [ ] **34.** On the Spark set `EARMARK_LLM_BACKEND=none` and restart
+      earmark. Summarize a transcribed meeting with no summary. → "Summary
+      failed: Summaries are not set up on earmark.", "earmark said: " with
+      earmark's text, and the hint; no retry loop. Swipe earshot away,
+      reopen. → the same failure; earmark's log shows nothing new until
+      Summarize is tapped again. Restore the backend and restart earmark.
+      Covers: L5, step 03.
+- [ ] **35.** Swipe the "Banner test" meeting (item 19; it is the only
+      one with that title), Rename, new title, Save. → the row shows it. Swipe it, Delete. → a confirmation; Cancel keeps it. Delete.
+      → removed. Its jobs were already deleted when its transcript arrived,
+      so earmark's log shows no request for it, or a DELETE answered 200 or
+      404 if one was still recorded.
+      Covers: L6.
+
+### F. Sharing and the backup check (about 45 minutes)
+
+- [ ] **36.** Open both share choices on "Address test". → AirDrop and Save
+      to Files are offered; Mail, Messages, Copy, Print, Markup, Books,
+      SharePlay, Reading List, Save Image and any social service are not; no
+      row of suggested people; the notice "Choose AirDrop or Save to Files.
+      Other apps can send it off this iPhone." is shown. Third-party apps or
+      Notes may appear in the app row (the documented limit).
+      Covers: S4.
+- [ ] **37.** Share "Address test", Send to earshot on a Mac, Include audio
+      on, AirDrop to your Mac. → `unzip -t` reports no errors and lists
+      `meeting.json`, `transcript.json`, `transcript.md`, `notes.md` and
+      `far_remote.flac` under one folder.
+      Covers: S1.
+- [ ] **38.** The same with Include audio off. → no audio file, a few KB to a
+      few hundred KB.
+      Covers: S2.
+- [ ] **39.** AirDrop "Pause test" and "Kill test" with audio and extract both
+      as in item 30. → `afplay` of Pause test's `far_remote.flac` lasts about
+      1:00 with no paused part; `afinfo` reads Kill test's `far_remote.flac`,
+      and its `meeting.json` has stop_reason `interrupted`.
+      Covers: R8, R4.
+- [ ] **40.** Share "Address test" > Share as text > Save to Files > On My
+      iPhone > Save; then Send to earshot on a Mac > Save to Files > On My
+      iPhone. → Files shows `<folder>-transcript.md`, `<folder>-notes.md` and
+      the bundle; the Markdown opens with the same text as the meeting
+      screen; the bundle's size matches item 37's.
+      Covers: S3.
+
+- [ ] **41.** Meetings and settings absent from an iCloud backup. If this
+      iPhone uses iCloud Backup: on Wi-Fi, Settings > [your name] > iCloud >
+      iCloud Backup > Back Up Now, and wait until it ends, so the backup
+      includes this sitting. Then Settings > [your name] > iCloud > Storage
+      (or Manage Account Storage) > Backups > this iPhone. → earshot is
+      absent from the list, or its entry is well under 1 MB, while Settings >
+      General > iPhone Storage > earshot shows Documents & Data well over 50
+      MB. The list shows sizes only, and `preferences.json` is a few hundred
+      bytes, so its absence rests on this figure together with item 6
+      (`migratesSuiteIntoExcludedFile` read the `Settings` folder's backup
+      exclusion on this phone) and items 5 and 12 (the settings are in
+      `Settings/preferences.json` and not in the preferences plist, which iOS
+      always backs up). If this iPhone does not use iCloud Backup, write
+      "iCloud Backup off": nothing goes to iCloud, and item 6's
+      `protectFolderExcludesFromBackup` and `migratesSuiteIntoExcludedFile`
+      proved the exclusion. Do not turn iCloud Backup on for this check. This runs before part G
+      because retention there removes the audio, and the figure must still
+      include it.
+      Covers: brief, U10, P2 (backup).
+
+### G. Audio retention, with the clock moved (about 20 minutes)
+
+- [ ] **42.** Turn the WireGuard tunnel off and its On-Demand off, then
+      Airplane Mode on. Keep them so until item 45. Reason, in one sentence:
+      WireGuard's server refuses handshakes older than one it has seen, so a
+      handshake made with the clock ahead would lock the phone out after the
+      clock is restored. → the tunnel is off and Airplane Mode is on.
+      Covers: S6, S7, S8.
+- [ ] **43.** earshot Settings: retention 0, Save. Settings > General > Date &
+      Time: Set Automatically off, date 2 days ahead. Open earshot. → no row
+      shows "Audio removed".
+      Covers: S8.
+- [ ] **44.** Record 30 s, Stop. → "Uploading" with no percentage, or "Waiting for
+      earmark. earshot tries again when you open it." (offline, a
+      background upload waits). Settings:
+      retention 1, Save. Date 30 days ahead. Leave earshot and open it. →
+      every transcribed meeting shows "Audio removed" and the new one does
+      not; transcripts and summaries open unchanged; Share on an "Audio
+      removed" meeting shows "Audio removed" instead of the Include audio
+      switch.
+      Covers: S6, S7.
+- [ ] **45.** Set the date back to today by hand, then Set Automatically on,
+      Airplane Mode off, WireGuard On-Demand on. Open earshot, so the waiting meeting
+      retries ("Waiting for earmark" retries when the app is opened). → it
+      uploads and reaches Done. AirDrop one "Audio removed" meeting's bundle;
+      `unzip -l` lists no audio file. Set retention back to 14. If WireGuard
+      will not connect, restart the tunnel on the server.
+      Covers: S7, S6.
+
+### H. A revoked token (about 10 minutes)
+
+- [ ] **46.** On the Spark run `earmark token revoke alex-phone` (this also
+      deletes that token's jobs, which is why it comes last). Record 30 s,
+      Stop. → earshot shows the token screen: "earmark no longer accepts the
+      stored token. Enter a new one from the operator." Enter the revoked
+      token, Check. → "earmark did not accept this token. Check it, or ask
+      the operator for a new one." Run `earmark token add alex-phone-2`, enter
+      it, Check, Save. → the meeting uploads and reaches Done.
+      Covers: U8, step 09, step 12 (401).
+
+### I. Privacy evidence (about 30 minutes)
+
+- [ ] **47.** No host but earmark. Settings > Privacy & Security > App
+      Privacy Report > earshot. → under network activity only
+      `<earmark-host>`; under data and sensor access only Microphone. Then
+      Share the report, AirDrop it to the Mac, and run:
+
+    ```
+    python3 -I -c 'import json,sys
+    for line in open(sys.argv[1]):
+        try: d = json.loads(line)
+        except ValueError: continue
+        if d.get("type") == "networkActivity" and d.get("bundleID","").endswith(".earshot.ios"): print("domain", d.get("domain"))
+        if d.get("type") == "access" and d.get("accessor",{}).get("identifier","").endswith(".earshot.ios"): print("access", d.get("category"))' ~/Downloads/<report>.ndjson | sort -u
+    ```
+
+    → only `domain <earmark-host>` and `access microphone`. Any other domain
+    fails the item. (Uploads made by iOS's background transfer service may
+    not be counted under earshot; that is expected.)
+    Covers: brief.
+
+### Report back
+
+After item 47, for each item report pass or fail and what you saw, with a
+screenshot of any unexpected message. Also report: item 5's case ("first
+install" or the update was run); item 23's resume case; item 15's version and
+build; item 47's output; item 41's figure or "iCloud Backup off". Replace any
+personal name in device names or labels with "Alex".
+
+### Passing G4
+
+Every item passes. Item 5 passes as "first install" when no build from before
+step 16a was on the phone; item 23 passes with either resume case. Then G4 is
+done; the operator (or the main session) flips it in `apps/PLAN.md`.
+
+Gate G4 is yours.
+
+## Mac (gate G5)
+
+Collected as steps merge; step 23 orders them into one sitting.
+
+- [ ] (Step 06, at step 21.) Open the Mac library on your existing
+      `~/Notes/meetings` archive. → every CLI meeting is listed, newest first,
+      within about a second, with titles and lengths.
+- [ ] (Step 08, at step 20, against earmark 1.3.) Transcribe a real call from
+      the Mac app. → `whoami` reports 1.3, the call uploads as one `/v1/calls`
+      job, and `transcript.json` labels your side with your name and the other
       side `REMOTE`, with a `channels` block.
-- [ ] Record a call with your mic muted the whole time. → the near channel
-      is skipped and the app shows "Your microphone was silent."
-
-## Step 09: Settings, connection check, retention
-
-- [ ] (At step 12.) On an iPhone without your CA profile, enter the earmark
-      URL and a token and tap Check. → the TLS message, not "could not
-      reach".
-- [ ] With WireGuard off and away from home, tap Check. → "Could not reach
-      earmark".
-- [ ] Against earmark 1.3 with a person's token, tap Check. → accepted, with
-      that person's label and API version 1.3. With a revoked token → "did
-      not accept this token".
-
-## Step 10: Xcode project skeleton
-
-- [ ] Copy `apps/local.xcconfig.example` to `apps/local.xcconfig`, set your
-      bundle id prefix and team, run `make apple-project` and open the
-      project. → EarshotMac's Signing & Capabilities shows your team, App
+- [ ] (Step 08.) Record a call with your mic muted the whole time. → the near
+      channel is skipped and the app shows "Your microphone was silent."
+- [ ] (Step 09.) With WireGuard off and away from home, tap Check. → "Could
+      not reach earmark".
+- [ ] (Step 09.) Against earmark 1.3 with a person's token, tap Check on the
+      Mac setup screen. → accepted. With a revoked token → "did not accept
+      this token".
+- [ ] (Step 10.) Copy `apps/local.xcconfig.example` to `apps/local.xcconfig`,
+      set your bundle id prefix and team, run `make apple-project` and open
+      the project. → EarshotMac's Signing & Capabilities shows your team, App
       Sandbox with Outgoing Connections, Audio Input and User Selected File
       read/write, and no iCloud capability.
-- [ ] Run EarshotMac on My Mac. → a window titled "earshot" opens (since
-      step 12 it shows the setup screen, D6); Activity Monitor's Sandbox
-      column reads "Yes".
-- [ ] Run EarshotiOS on the iPhone. → it installs under your team, opens on
-      the setup screen (D4), and is labelled "earshot" under the icon.
-- [ ] On the Mac, run `make check-apple`. → it ends with `check-apple: OK`.
-
-## Step 11: Apple platform layer
-
-- [ ] D1, iPhone: with `apps/local.xcconfig` set, run the EarshotiOS tests
-      (Cmd-U) on the phone. → all pass; `KeychainItemTests` and all three
-      `DeviceFileProtectionTests` run (none skipped), including
-      `newFileTakesFolderProtectionClass`. This also closes the step 05 item.
+- [ ] (Step 10.) Run EarshotMac on My Mac. → a window titled "earshot" opens
+      (since step 12 it shows the setup screen, D6); Activity Monitor's
+      Sandbox column reads "Yes".
+- [ ] (Step 10.) (Done in the iPhone sitting's item 1; repeat if the code
+      changed.) On the Mac, run `make check-apple`. → it ends with
+      `check-apple: OK`.
 - [ ] D2, Mac: run the EarshotMac tests (Cmd-U) on My Mac. →
       `roundTripSaveReadReplaceDelete` and `storedItemIsDeviceOnly` run and
       pass. If they are skipped, run
       `codesign -d --entitlements - --xml <EarshotMac.app>` and report whether
       `com.apple.application-identifier` is present (step 12 then needs the
       `keychain-access-groups` decision).
-- [ ] D3, both, after step 12: the setup check against your earmark is
-      accepted. → the token reaches earmark through the app's transport and
-      your private CA is trusted.
-
-## Step 12: Setup and settings screens
-
-- [ ] D4, iPhone first run: install fresh, enter the earmark URL and your
-      token, tap Check, then Save. → "earmark accepted the address and the
-      token.", then the main screen with a Settings button; no "Save
-      Password" prompt or password AutoFill on the token field; a relaunch
-      goes straight to the main screen.
-- [ ] D5, iPhone settings: open Settings. → "A token is stored on this
-      device." and no token text. Replace with a wrong token → the rejected
-      message and Save stays off; the right token saves. Name, language and
-      retention edits survive a relaunch.
 - [ ] D6, Mac first run (TestFlight build): the folder panel opens at
       `~/Notes/meetings` with New Folder. Choose, Check, Save. → the main
       window; a relaunch goes straight there; Cmd-, shows `~/Notes/meetings`
       and no retention field; the token field offers no password AutoFill.
+      The setup check is accepted on the Mac (the Mac half of D3).
 - [ ] D7, Mac run from Xcode with your team: Save. → either it works, or it
       shows "earshot could not save the token in the Keychain (error
       -34018) ... Install earshot through TestFlight." and stays on setup
@@ -109,205 +501,6 @@ Each item is an action and the expected result.
       decision.
 - [ ] D8, Mac lost folder: move or delete the meetings folder, relaunch. →
       "earshot can no longer open the meetings folder..." with Choose.
-
-## Step 13: iPhone recording
-
-- [ ] R1, permission. Install fresh, finish setup, tap Record. → the
-      microphone prompt shows "earshot records the room through the
-      microphone so your meeting can be transcribed." Tap Don't Allow. →
-      "earshot is not allowed to use the microphone. Tap Open Settings and
-      turn on Microphone." with Open Settings; it opens earshot's page in
-      Settings. Turn Microphone on, return, tap Record. → recording starts.
-- [ ] R2, 2 hours locked. Type a title, tap Record, lock the phone, leave it
-      for 2 hours in a room with talk (a podcast on another device is fine).
-      Unlock, open earshot. → still recording, elapsed about 2:00:00, the
-      meter moves. Tap Stop. → "Saving" briefly, then the row shows the
-      title, the date and about 2:00:00. In Xcode, Window > Devices and
-      Simulators > earshot > Download Container; in the container's
-      `Library/Application Support/Meetings/<folder>` run `afinfo
-      far_remote.flac`. → flac, 1 ch, 16000 Hz, about 7200 s; no
-      `far_remote.wav` or `.earshot-recording`; `meeting.json` has mode
-      `in-person` and stop_reason `manual`.
-- [ ] R3, an interrupting call. Record, lock the phone, call it from another
-      phone, answer, talk 30 s, hang up, wait 30 s, unlock and open earshot.
-      → one meeting; report whether the recording resumed by itself after
-      the call (elapsed grew while locked) or only when earshot was opened
-      (iOS may refuse a background restart). Repeat with earshot open on
-      screen. → it resumes on its own when the call ends. With "Incoming
-      calls: Banner" set, a declined call does not pause the recording.
-- [ ] R4, killed. Record for 1 minute, swipe earshot away in the app
-      switcher, reopen. → "A recording that was cut short when earshot
-      closed has been saved." and the meeting is listed with about 1:00.
-      Download the container. → `far_remote.flac` reads with `afinfo`;
-      `meeting.json` stop_reason `interrupted`.
-- [ ] R5, low storage. Run from Xcode (Debug) with the launch argument
-      `-earshot.debug.free-bytes 150000000` and tap Record. → "There is not
-      enough free space to record. Free at least 200 MB and try again." and
-      no new row. Run again with only
-      `-earshot.debug.free-bytes-after-start 40000000`, tap Record and talk.
-      → within about 10 s the recording stops with "The recording stopped
-      because storage is almost full. What was recorded is saved." and the
-      meeting is listed with its audio.
-- [ ] R6, file protection. Run the EarshotiOS tests (Cmd-U) on the phone. →
-      `recordingFolderIsProtectedUntilFirstUnlock` runs (not skipped) and
-      passes.
-- [ ] R7, input changes. While recording, plug in and remove wired
-      headphones, and connect and disconnect AirPods. → the recording keeps
-      going (at most a short gap); the room mic is still used (talk near the
-      phone, not the headset).
-- [ ] R8, pause. Record 30 s, Pause for 30 s (elapsed stops), Resume for
-      30 s, Stop. → one meeting of about 1:00, and `afplay far_remote.flac`
-      (after Download Container) has no paused part.
-
-## Step 14: iPhone upload and transcript
-
-- [ ] U1, cellular. Turn Wi-Fi off (WireGuard on demand over cellular). Record
-      1 minute, Stop. → the row shows Uploading with a rising percentage, then
-      Waiting or Transcribing, then Done, with no tap.
-- [ ] U2, locked upload. Record 10 minutes, Stop, lock the phone at once, wait
-      5 minutes, unlock and open earshot. → the row is Transcribing or Done
-      without a second upload (earmark's log shows one POST for it).
-- [ ] U3, unreachable. Turn off WireGuard (or stop earmark). Record 30 s, Stop.
-      → the row shows "Waiting for earmark. earshot tries again when you open
-      it." Turn WireGuard back on, leave earshot and open it again. → it
-      uploads and reaches Done; the recording plays the same length.
-- [ ] U4, killed while uploading. Record 20 minutes, Stop, and while the row
-      says Uploading, open the app switcher and swipe earshot away. Open it.
-      → the row uploads again (Uploading from 0%) and reaches Done once;
-      earmark has no job left for it afterwards.
-- [ ] U5, killed while polling. Record 5 minutes, Stop, wait for Transcribing,
-      swipe earshot away, wait 2 minutes, open it. → Done without a new upload
-      (no second POST in earmark's log); `GET /v1/jobs/<id>` resumes for the
-      same id.
-- [ ] U6, notification. Allow notifications when asked after the first Stop.
-      Record 30 s, Stop, and stay in earshot. → a banner "Transcript ready"
-      with "A recording has been transcribed. Open earshot to read it." and no
-      meeting title. Record 30 s again, Stop, and lock the phone at once. →
-      the same notification on the lock screen if the transcript finished
-      within iOS's grace time; otherwise it appears when earshot is next
-      opened. Deny notifications in Settings and repeat: no notification, the
-      row still reaches Done.
-- [ ] U7, transcript screen. Tap a Done meeting. → each line shows
-      `[HH:MM:SS]` and the text; long-press selects a range and Copy works; a
-      URL spoken into the recording is plain text, not a link.
-- [ ] U8, token revoked. Revoke the phone's token on earmark, record 30 s,
-      Stop. → earshot goes to the token screen; after entering a valid token
-      the meeting uploads and reaches Done.
-- [ ] U9, relaunch delivery. Run a Debug build on the phone from Xcode once,
-      then Product > Stop. Open earshot from the Home screen (the debugger
-      stops iOS from suspending or ending the app). In Settings turn on "Quit
-      2 seconds after the next upload starts". Turn Wi-Fi off so the upload
-      goes over cellular and is slow. On the Mac, open Console, select the
-      phone, filter on subsystem `earshot`, and turn on Action > Include Info
-      Messages. Record 30 minutes and Stop. → about 2 seconds after the row
-      shows Uploading, earshot closes. Do not open it. Wait until earmark's
-      log shows the upload's POST finished, then 1 minute. → Console shows
-      "background upload events arrived" from earshot, which means iOS
-      relaunched it in the background. Open earshot. → the row is Waiting,
-      Transcribing or Done; earmark's log shows one POST for it; the switch in
-      Settings is off.
-- [ ] U10, protection. On a device, while an upload runs, check (Run tests on
-      device, or Files via Xcode container download) that
-      `Library/Application Support/Uploads` is excluded from backup with
-      protection "complete until first user authentication".
-
-## Step 15: iPhone library
-
-- [ ] L1, list. With five or more meetings, open earshot. → newest first, each
-      row with title, date, duration and its status; a row without a title
-      shows its folder name.
-- [ ] L2, search. Type a word said in one meeting, then a word only in another
-      meeting's summary. → each time the matching meeting appears with the
-      line that matched; clearing the field brings the list back.
-- [ ] L3, summarize. Open a transcribed meeting, Summary, tap Summarize, go
-      back to the list. → the row shows "Sending for a summary", then "Summary
-      waiting" or "Summarizing", then "Summarized"; the Summary tab shows the
-      notes with the "generated by earshot" line; earmark has no job left for
-      it.
-- [ ] L4, no links. Record a meeting where someone says a web address,
-      transcribe and summarize it. → in the summary the address and any
-      `[text](url)` are plain text; tapping does nothing; long-press selects
-      and Copy works.
-- [ ] L5, failure. With summaries turned off on earmark (or a meeting too long
-      for its model), tap Summarize. → "Summary failed: Summaries are not set
-      up on earmark." (or the too-long message), "earmark said: " with
-      earmark's text, and the hint. Close and reopen earshot. → the same
-      failure shows; nothing is sent until Summarize is tapped again.
-- [ ] L6, rename and delete. Swipe a meeting, Rename, enter a new title, Save.
-      → the row shows the new title. Swipe, Delete. → a confirmation appears;
-      Cancel keeps the meeting; Delete removes it, and earmark's log shows the
-      DELETE of its jobs.
-- [ ] L7, delete while working. Record 5 minutes, Stop, and delete the meeting
-      while it says Uploading or Transcribing. → it disappears at once. Open
-      earshot again after earmark has finished the job. → earmark has no job
-      left for it (a 409 was answered first, then 200).
-- [ ] L8, resume. Tap Summarize on a long meeting, swipe earshot away while it
-      says Summarizing, wait a minute, open earshot. → the summary arrives
-      without a second job in earmark's log (one POST, or a deduplicated
-      second one within 10 minutes).
-
-## Step 16: iPhone sharing and audio retention
-
-- [ ] S1, AirDrop a bundle to a Mac. Open a transcribed and summarized
-      meeting, Share, leave Include audio on, Send to earshot on a Mac,
-      AirDrop, choose your Mac, and keep the sheet open until it says Sent.
-      → On the Mac, `~/Downloads/<folder>.earshotmeeting` exists; `unzip -t`
-      reports no errors and lists `meeting.json`, `transcript.json`,
-      `transcript.md`, `notes.md` and `far_remote.flac` under one folder.
-      (Step 22 imports it.)
-- [ ] S2, bundle without audio. Same, with Include audio off. → The archive
-      lists no audio file and is a few KB to a few hundred KB.
-- [ ] S3, Save to Files. Share, Share as text, Save to Files, On My iPhone,
-      Save. Then the same with Send to earshot on a Mac. → Files shows
-      `<folder>-transcript.md`, `<folder>-notes.md` and the bundle; the
-      Markdown files open with the same text as the meeting screen; the
-      bundle's size in Files matches what S1 produced.
-- [ ] S4, the share sheet. Open each share choice. → AirDrop and Save to Files
-      are offered; Mail, Messages, Copy, Print, Markup, Books, SharePlay,
-      Reading List, Save Image and any social service are not; no row of
-      suggested people. The notice "Choose AirDrop or Save to Files. Other
-      apps can send it off this iPhone." is shown. (Third-party apps or Notes
-      may appear in the app row; that is the documented limit.)
-- [ ] S5, cleanup and protection. Run the iOS tests on the device (Xcode, the
-      phone as destination): `SharingWiringTests` and
-      `DeviceFileProtectionTests` pass. Then start a share and, with the sheet
-      open, download the app container (Xcode, Devices, the app, Download
-      Container): `tmp/Outgoing/<UUID>/` holds the file. Cancel the sheet and
-      download again. → `tmp/Outgoing` is empty. Repeat after a completed
-      AirDrop. → empty.
-- [ ] S6, retention. In Settings set audio retention to 1 day. Pick a
-      transcribed meeting recorded more than a day ago (or turn off automatic
-      date and time and set the date 2 days ahead), then bring earshot to the
-      foreground. → The row shows "Audio removed"; the transcript and summary
-      open unchanged; Share shows "Audio removed" instead of the switch, and a
-      bundle holds no audio. Restore automatic date and time.
-- [ ] S7, retention keeps pending audio. With WireGuard off, record 30 seconds
-      and stop (it waits for earmark). Set the date 30 days ahead and open
-      earshot. → No "Audio removed" on that row. Restore the date and turn
-      WireGuard on. → It uploads and is transcribed.
-- [ ] S8, retention off. Set retention to 0 days and repeat S6's date change.
-      → No audio is removed.
-- [ ] S9, a long share. Share a 2-hour meeting with audio by AirDrop to the
-      Mac. → The sheet shows a progress state while it prepares, the transfer
-      completes, `unzip -t` passes on the Mac, and `tmp/Outgoing` is empty
-      afterwards.
-
-## Step 16a: iPhone settings out of backup
-
-- [ ] P1, protection. Run the iOS tests on the phone (Xcode, the phone as
-      destination). → `PhonePreferencesTests.folderIsProtectedUntilFirstUnlock`
-      runs (not skipped) and passes.
-- [ ] P2, update keeps settings. On a phone set up with a build from before
-      step 16a, set your name to Alex and audio retention to 30 days. Install
-      this build over it and open earshot. → the meetings list (not setup);
-      Settings shows Alex and 30 days, and the stored token. Download the
-      container (Xcode, Devices, earshot, Download Container). Run
-      `plutil -p "Library/Preferences/<bundle id>.plist"`. → no key starting
-      `earshot.`. `Library/Application Support/Settings/preferences.json`
-      exists and holds `earshot.server-url` and `earshot.settings`, and no
-      token.
-- [ ] P3, Release build. Install the TestFlight (Release) build and open
-      Settings. → no "Testing" section.
 
 ## Step 18: Mac capture spike (gate G3)
 

@@ -26,7 +26,7 @@ the planner's job, written to `apps/steps/NN-<slug>.md`.
 | 15 | iPhone library, reading and summaries | 03, 06, 14 | done |
 | 16 | iPhone sharing and audio retention | 07, 09, 15 | done |
 | 16a | iPhone settings out of backup; debug exit switch | 16 | done |
-| 17 | iPhone milestone: release runbook and device checklist | 16a | todo |
+| 17 | iPhone milestone: release runbook and device checklist | 16a | done |
 | 18 | Mac capture spike | 10 | done |
 | 18b | Capture spike: input selection | 18 | done |
 | 19 | Mac recorder | 05, 12, 18, G3 | todo |
@@ -527,7 +527,7 @@ relaunch check can be run faithfully.
   preference key in `PreferenceKey`, plus the retention sweep date and any
   other value step 12 to 16 code writes to `UserDefaults.standard`) lives in
   a file in Application Support that is excluded from backup and protected
-  until first unlock, written atomically. Nothing earshot-specific is left in
+  until first unlock, written atomically. Nothing earshot writes is left in
   `UserDefaults.standard` on the iPhone.
 - A first launch after updating moves any values already in
   `UserDefaults.standard` into the file, then removes them from

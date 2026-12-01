@@ -22,6 +22,27 @@ each job on earmark once the transcript is on the Mac. The only optional
 exception is `summarize --backend claude`, which is opt-in per run and warns
 loudly.
 
+## The iPhone app
+
+The iPhone app records a room on the phone's microphone. It keeps recording
+while the phone is locked, through calls and app switches. When recording
+stops it uploads to your earmark over WireGuard on its own, shows the
+transcript, and makes a summary when you tap Summarize. You can search,
+rename and delete meetings, and send one to a Mac by AirDrop or Save to Files
+(a `.earshotmeeting` bundle or Markdown).
+
+Audio is deleted from the phone after a set number of days (14 by default);
+transcripts and notes stay. Each person has their own earmark token. The app
+contacts no host but earmark: no iCloud, analytics or crash reporting. It is
+installed through TestFlight and needs iOS 26 or later. The Mac app is being
+built and will replace the command-line tool, which keeps working until then.
+
+- [`apps/README.md`](apps/README.md): building the apps.
+- [`apps/APPLE-SETUP.md`](apps/APPLE-SETUP.md): one-time Apple and iPhone setup.
+- [`apps/RELEASE.md`](apps/RELEASE.md): TestFlight.
+- [`apps/LIVE-CHECKLIST.md`](apps/LIVE-CHECKLIST.md): device checks.
+- [`apps/DESIGN.md`](apps/DESIGN.md): design and privacy rules.
+
 ## How it works
 
 Capture records two separate channels:
@@ -317,7 +338,8 @@ Skills:
 
 ## Roadmap
 
-- iPhone capture (record on the phone, ingest on the Mac).
+- The Mac app (menu-bar recorder and library), which imports meetings sent
+  from the iPhone.
 - Convenience: auto-detect call start, hotkey trigger, calendar-based titling.
 
 ## License

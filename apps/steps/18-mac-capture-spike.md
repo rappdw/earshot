@@ -1134,3 +1134,36 @@ rules that had none. Each was checked against its mutant.
 - **Watch at G3:** the looser quiet rule makes speech onsets easier to
   detect, so speech heard on both channels could push the spread past 40 ms
   (a false FAIL, never a false PASS). The report shows the offsets.
+
+## G3 result (2026-11-30)
+
+The operator ran the G3 checklist on a MacBook Air with macOS 27.2.1
+(build 26B131), lid open and closed, with the built-in microphone and a
+Logitech HD Pro Webcam C920, playing through the built-in speakers. The
+operator flipped G3 to `done` on 2026-11-30.
+
+| Check | Result |
+|---|---|
+| System audio capture in the sandbox, Separate clocking | Pass. Far holds the video and pings; no overloads, gaps, drops or discontinuities. |
+| Alignment, Separate | Pass. Real pings 46 to 77 ms (mic behind system audio), spread 25 to 30 ms. |
+| 15-minute run, Separate | Pass. 987.8 s and 987.9 s files; real pings 46.3 ms at the start and 46.2 to 46.6 ms at the end (about 0.3 ms drift). `silencedetect` (-90 dB, 2 s) finds silence only in the first 33.5 s and the last 37.4 s, all of it the operator's own pauses and ping gaps: the tap never dropped out. |
+| In-person | Pass. Only `far_remote.flac`, from the room mic. |
+| App's own output excluded from Far | Pass. 6.5 s of test tone: Near -18.8 dBFS, Far -100.0 dBFS, 1 excluded process object. |
+| Combined clocking | **Fail on macOS 27.** With the mic and the tap in one aggregate (built-in mic or C920 as clock), the tap delivers exact zeros for the whole run. |
+| System Audio Recording permission | Granted; listed under "System Audio Recording Only". |
+
+**For step 19**
+- Use Separate clocking. Delete the Combined path and its picker option.
+- Detector fixes, besides the eight surviving tuning-constant mutants above:
+  - An onset in the first 300 ms of a file is not a ping. Today the
+    start of a file counts as quiet, so audio already playing at Start
+    pairs as a ping at 0.0 s.
+  - Measure alignment only around the ping loops, not across the whole
+    recording. In the 15-minute run, 104 onsets from the played content
+    paired with offsets from -28 to 235 ms and failed the report,
+    while the 10 real pings agreed within 1 ms.
+  - Skip the test-tone check in in-person mode (there is no tap, so the
+    room mic always hears it), and do not fail on a tone under 1 s there.
+- Most reports said RESULT: FAIL for the reasons above although the
+  capture was sound; read the `diag` lines and the real pings, not only
+  the RESULT line, until these fixes land.

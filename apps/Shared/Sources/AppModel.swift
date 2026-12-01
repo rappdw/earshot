@@ -13,6 +13,12 @@ final class AppModel {
     private(set) var folderMessage: String?
 
     @ObservationIgnored private var tokenState: StoredTokenState = .absent
+    #if os(macOS)
+    /// Called at the end of launch() when the meetings folder is available:
+    /// the recorder delivers waiting recordings then, which includes a new
+    /// folder having been chosen.
+    @ObservationIgnored var onMeetingsFolderAvailable: (@MainActor () -> Void)?
+    #endif
     @ObservationIgnored private var settingsModel: SettingsViewModel?
 
     init(services: AppServices) {
@@ -64,6 +70,9 @@ final class AppModel {
         #endif
         route = AppRouting.launch(serverURLText: StoredConfiguration.serverURLText(in: services.preferences),
                                   token: state, meetingsFolder: folder)
+        #if os(macOS)
+        if folder == .available { onMeetingsFolderAvailable?() }
+        #endif
     }
 
     func tokenRejected() {
@@ -92,6 +101,12 @@ final class AppModel {
     }
 
     #if os(macOS)
+    /// A recording could not be delivered: the meetings folder is gone. The
+    /// window switches to the folder chooser unless a setup screen is showing.
+    func meetingsFolderLost() {
+        route = AppRouting.afterMeetingsFolderLost(route)
+    }
+
     /// The folder chooser screen: pick the folder, keep the bookmark, launch again.
     func chooseMeetingsFolder() async {
         guard let choice = services.meetingsFolder.choose() else { return }

@@ -138,57 +138,27 @@ struct CaptureDevicesTests {
 
     // MARK: Report
 
-    private let devices = CaptureDevices(input: "USB Camera", output: "External Headphones", clock: "USB Camera")
+    private let devices = CaptureDevices(input: "USB Camera", output: "External Headphones")
 
-    @Test func callCombinedLines() {
-        let lines = devices.lines(mode: .call, clocking: .combined)
-        #expect(lines.map(\.key) == ["near input", "output", "aggregate clock"])
-        #expect(lines.map(\.value) == ["USB Camera", "External Headphones", "USB Camera"])
-    }
-
-    @Test func callSeparateHasNoClockLine() {
-        let lines = devices.lines(mode: .call, clocking: .separate)
+    @Test func callLines() {
+        let lines = devices.lines(mode: .call)
         #expect(lines.map(\.key) == ["near input", "output"])
+        #expect(lines.map(\.value) == ["USB Camera", "External Headphones"])
     }
 
     @Test func inPersonSaysRoomInput() {
-        let lines = devices.lines(mode: .inPerson, clocking: .combined)
+        let lines = devices.lines(mode: .inPerson)
         #expect(lines.map(\.key) == ["room input", "output"])
-    }
-
-    @Test func combinedWithoutClockSaysNotReported() {
-        let d = CaptureDevices(input: "A", output: "B", clock: nil)
-        #expect(d.lines(mode: .call, clocking: .combined).last == .init(key: "aggregate clock", value: "not reported"))
-    }
-
-    @Test func clockNameFindsDeviceName() {
-        #expect(CaptureDevices.clockName(mainSubDeviceUID: "a", devices: [dev("a", "USB Camera")]) == "USB Camera")
-    }
-
-    @Test func clockNameNilIsNotReported() {
-        #expect(CaptureDevices.clockName(mainSubDeviceUID: nil, devices: []) == "not reported")
-    }
-
-    @Test func clockNameUnknownUIDIsNotPrinted() {
-        let name = CaptureDevices.clockName(mainSubDeviceUID: "00-11-22-AA:input", devices: [dev("a", "A")])
-        #expect(name == "a device not in the device list")
-        #expect(!name.contains("00-11-22"))
-    }
-
-    @Test func clockNameNeverMatchesOwnAggregate() {
-        let uid = InputDeviceChoice.ownAggregateUIDPrefix + "9"
-        let name = CaptureDevices.clockName(mainSubDeviceUID: uid, devices: [dev(uid, "earshot capture", inputs: 2)])
-        #expect(name == "a device not in the device list")
     }
 
     @Test func deviceLinesRenderInHeaderOrder() {
         let header = [CaptureSpikeReport.Line(key: "app", value: "0.1.0"), .init(key: "macOS", value: "26")]
-            + devices.lines(mode: .call, clocking: .combined)
-        let text = CaptureSpikeReport(mode: .call, clocking: .combined, header: header).render()
+            + devices.lines(mode: .call)
+        let text = CaptureSpikeReport(mode: .call, header: header).render()
         let lines = text.split(separator: "\n").map(String.init)
-        #expect(Array(lines.prefix(7)) == [
+        #expect(Array(lines.prefix(6)) == [
             "earshot capture spike", "app: 0.1.0", "macOS: 26", "near input: USB Camera",
-            "output: External Headphones", "aggregate clock: USB Camera", "mode: call",
+            "output: External Headphones", "mode: call",
         ])
     }
 }

@@ -18,7 +18,7 @@ struct CaptureSpikeReportTests {
 
     private func goodCall() -> CaptureSpikeReport {
         CaptureSpikeReport(
-            mode: .call, clocking: .combined,
+            mode: .call,
             header: [.init(key: "app", value: "0.1.0 (1)"), .init(key: "macOS", value: "Version 26.0")],
             files: [file("near_me.flac"), file("far_remote.flac", peak: -20, rms: -40)],
             alignment: alignment(offsets: [23.1, 24.0, 23.6, 23.9, 24.2]),
@@ -34,7 +34,6 @@ struct CaptureSpikeReportTests {
             "app: 0.1.0 (1)",
             "macOS: Version 26.0",
             "mode: call",
-            "clocking: combined",
             "file near_me.flac: 16000 Hz, 1 ch, flac, 62.3 s, peak -12.0 dBFS, rms -38.2 dBFS",
             "file far_remote.flac: 16000 Hz, 1 ch, flac, 62.3 s, peak -20.0 dBFS, rms -40.0 dBFS",
             "alignment: 5 pings paired, 0 unpaired, offsets ms 23.1 24.0 23.6 23.9 24.2, spread 1.1 ms",
@@ -71,7 +70,7 @@ struct CaptureSpikeReportTests {
     }
 
     @Test func inPersonNeedsOnlyFar() {
-        let r = CaptureSpikeReport(mode: .inPerson, clocking: nil, files: [file("far_remote.flac")])
+        let r = CaptureSpikeReport(mode: .inPerson, files: [file("far_remote.flac")])
         #expect(r.passed)
         let text = r.render()
         #expect(text.contains("mode: in-person"))
@@ -109,5 +108,11 @@ struct CaptureSpikeReportTests {
         r.alignment = nil
         #expect(!r.render().contains("\u{2014}"))
         #expect(!goodCall().render().contains("\u{2014}"))
+    }
+
+    @Test func exclusionIsCheckedForCallsOnly() {
+        #expect(!CaptureSpikeReport.checksExclusion(mode: .inPerson, toneIntervals: [0...5]))
+        #expect(!CaptureSpikeReport.checksExclusion(mode: .call, toneIntervals: []))
+        #expect(CaptureSpikeReport.checksExclusion(mode: .call, toneIntervals: [0...5]))
     }
 }

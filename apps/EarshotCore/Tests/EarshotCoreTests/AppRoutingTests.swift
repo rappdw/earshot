@@ -55,4 +55,19 @@ struct AppRoutingTests {
             #expect(AppRouting.afterTokenRejected(route) == route)
         }
     }
+
+    @Test func lostFolderSendsToChooser() {
+        let target = AppRoute.chooseMeetingsFolder(notice: .meetingsFolderUnavailable)
+        #expect(AppRouting.afterMeetingsFolderLost(.ready) == target)
+        #expect(AppRouting.afterMeetingsFolderLost(.loading) == target)
+        #expect(AppRouting.afterMeetingsFolderLost(.chooseMeetingsFolder(notice: .meetingsFolderMissing)) == target)
+        #expect(AppRouting.afterMeetingsFolderLost(target) == target)
+    }
+
+    @Test func lostFolderKeepsSetupRoutes() {
+        for route in [AppRoute.setup(.firstRun, notice: nil), .setup(.changeServer, notice: nil),
+                      .setup(.replaceToken, notice: .tokenRejected)] {
+            #expect(AppRouting.afterMeetingsFolderLost(route) == route)
+        }
+    }
 }

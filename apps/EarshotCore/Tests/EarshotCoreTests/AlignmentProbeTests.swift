@@ -61,13 +61,39 @@ struct AlignmentProbeTests {
 
     @Test func quietLeadIs300ms() {
         // A loud tone to 1.05 s, then a ping at 1.2 s: only 150 ms of quiet
-        // before it, so the ping is not an onset.
+        // before it, so the ping is not an onset. The tone that starts at 0 s
+        // is not one either: no quiet lead fits before it in the file.
         let tone = SyntheticAudio.sine(freq: 500, amp: 0.3, seconds: 1.05, rate: rate)
         let ping = pings([1.2], seconds: 3)
         let signal = SyntheticAudio.mixed(tone, ping)
         let found = AlignmentProbe.onsets(in: signal, sampleRate: rate)
+        #expect(found == [])
+    }
+
+    @Test func audioPlayingAtStartIsNotAPing() {
+        let tone = SyntheticAudio.sine(freq: 440, amp: 0.3, seconds: 0.5, rate: rate)
+        let signal = SyntheticAudio.mixed(tone, pings([1, 3, 5], seconds: 7))
+        let found = AlignmentProbe.onsets(in: signal, sampleRate: rate)
+        #expect(found.count == 3)
+        for (n, t) in zip(found, [1.0, 3.0, 5.0]) {
+            #expect(abs(Double(n) / Double(rate) - t) < 0.001)
+        }
+    }
+
+    @Test func pingAt290msIsNotAnOnset() {
+        #expect(AlignmentProbe.onsets(in: pings([0.29], seconds: 3), sampleRate: rate) == [])
+    }
+
+    @Test func pingAt300msIsAnOnset() {
+        let found = AlignmentProbe.onsets(in: pings([0.30], seconds: 3), sampleRate: rate)
         #expect(found.count == 1)
-        #expect(Double(found[0]) / Double(rate) < 0.01)
+        if let first = found.first { #expect(abs(Double(first) / Double(rate) - 0.30) < 0.001) }
+    }
+
+    @Test func pingAt310msIsAnOnset() {
+        let found = AlignmentProbe.onsets(in: pings([0.31], seconds: 3), sampleRate: rate)
+        #expect(found.count == 1)
+        if let first = found.first { #expect(abs(Double(first) / Double(rate) - 0.31) < 0.001) }
     }
 
     @Test func onsetsOffTheWindowGridAreWithin1ms() {

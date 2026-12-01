@@ -5,7 +5,8 @@ import Foundation
 
 /// Calls `onChange` on the main actor when the device list, the default input or
 /// the default output changes. Nothing else. Registered only while the Capture
-/// Spike window is open; the model calls `invalidate()` when it closes.
+/// Spike window or the Settings microphone picker is open; the owning model
+/// calls `invalidate()` when it closes.
 @MainActor
 final class AudioDeviceObserver {
     private struct Registration {

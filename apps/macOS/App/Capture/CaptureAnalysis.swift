@@ -11,7 +11,7 @@ struct CaptureAnalysisResult: Sendable {
 /// Reads a capture folder back and builds the report. Everything that decides
 /// pass or fail lives in EarshotCore; this only reads files.
 enum CaptureAnalysis {
-    static func analyze(folder: URL, isCall: Bool, clocking: String?,
+    static func analyze(folder: URL, isCall: Bool,
                         toneIntervals: [ClosedRange<Double>],
                         header: [(String, String)],
                         diagnostics: [(String, String)],
@@ -50,14 +50,13 @@ enum CaptureAnalysis {
             alignment = AlignmentProbe.measure(near: near, far: far, sampleRate: CaptureLayout.sampleRate)
         }
         var exclusion: ExclusionReport?
-        if !toneIntervals.isEmpty, let far = samples[.far] {
+        if CaptureSpikeReport.checksExclusion(mode: mode, toneIntervals: toneIntervals), let far = samples[.far] {
             exclusion = ExclusionCheck.measure(far: far, near: samples[.near], sampleRate: CaptureLayout.sampleRate,
                                                toneIntervals: toneIntervals)
         }
 
         let report = CaptureSpikeReport(
             mode: mode,
-            clocking: isCall ? clocking.flatMap { CaptureClocking(rawValue: $0) } : nil,
             header: header.map { CaptureSpikeReport.Line(key: $0.0, value: $0.1) },
             files: files,
             missingFiles: missing,

@@ -63,7 +63,7 @@ public enum AlignmentProbe {
     public static let pairWindow: ClosedRange<Double> = -0.1...0.3
 
     /// Onset sample indexes, ascending. An onset is a 10 ms window that is loud
-    /// against the file's own noise floor, after 300 ms in which no window
+    /// against the file's own noise floor, after 300 ms of the file in which no window
     /// reached the threshold, and at least 1 s after the previous onset.
     /// "Quiet" means below the threshold itself, not 10 dB under it: a resampler
     /// rings a little before a burst, and a 10 dB margin made that ringing hide
@@ -95,6 +95,8 @@ public enum AlignmentProbe {
         var result: [Int] = []
         var lastOnsetWindow: Int?
         for i in 0..<windowCount where dBs[i] >= threshold {
+            // A full quiet lead must fit before the window inside the file.
+            if i < quietWindows { continue }
             if let last = lastOnsetWindow, i - last < refractoryWindows { continue }
             let from = max(0, i - quietWindows)
             var quiet = true

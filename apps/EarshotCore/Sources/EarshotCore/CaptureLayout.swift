@@ -13,13 +13,6 @@ public enum CaptureMode: String, Sendable, CaseIterable {
     }
 }
 
-/// How the two call channels are clocked. `combined` reads the mic and the
-/// system-audio tap through one aggregate device, so both arrive for the same
-/// frames. `separate` reads each on its own device and aligns them on host time.
-public enum CaptureClocking: String, Sendable, CaseIterable {
-    case combined, separate
-}
-
 public enum CaptureSource: String, Sendable { case microphone, systemAudio }
 
 public struct CaptureTrack: Sendable, Equatable {
@@ -33,11 +26,15 @@ public struct CaptureTrack: Sendable, Equatable {
 
     /// "<channel.audioBaseName>.flac"
     public var fileName: String { "\(channel.audioBaseName).\(CaptureLayout.fileExtension)" }
+
+    /// "<channel.audioBaseName>.wav": the live recording's file.
+    public var recordingFileName: String { "\(channel.audioBaseName).\(CaptureLayout.recordingFileExtension)" }
 }
 
 public enum CaptureLayout {
     public static let sampleRate = 16_000
     public static let fileExtension = "flac"
+    public static let recordingFileExtension = "wav"
 
     /// The single source of which files a recording makes, near first.
     /// call: [near/microphone, far/systemAudio]. in-person: [far/microphone],

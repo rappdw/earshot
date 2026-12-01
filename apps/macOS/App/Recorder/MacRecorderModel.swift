@@ -1,0 +1,390 @@
+import AppKit
+import AVFoundation
+import CoreAudio
+import EarshotCore
+import Foundation
+import Observation
+
+/// Lets the recorder, built first, reach the model, built second.
+private final class MacStopRelay: @unchecked Sendable {
+    private let lock = NSLock()
+    private weak var model: MacRecorderModel?
+
+    func set(_ model: MacRecorderModel) { lock.withLock { self.model = model } }
+
+    func fire(reason: RecordingStopReason, notice: MacRecordingNotice) {
+        let target = lock.withLock { model }
+        Task { @MainActor in await target?.stopTapped(reason: reason, notice: notice) }
+    }
+}
+
+/// The devices the menu's microphone line is read from.
+struct MicrophoneDevices {
+    var devices: [AudioDeviceInfo]
+    var defaultUID: String?
+}
+
+/// State and actions behind the menu-bar item. The decisions are in EarshotCore;
+/// capture start, stop, finishing and delivery run off the main actor.
+@MainActor @Observable
+final class MacRecorderModel {
+    var form: RecorderForm
+    private(set) var activity: RecorderActivity = .idle
+    private(set) var startErrorText: String?
+    /// Finished recordings still in the app container.
+    private(set) var waitingCount = 0
+    private(set) var isRecovering = true
+    private(set) var microphoneSummary = ""
+    /// The last delivery pass found no usable meetings folder.
+    private(set) var folderUnavailable = false
+    /// Why the last recording stopped, or that one was recovered.
+    private var eventNotice: MacRecordingNotice?
+    /// The state of delivery: waiting for the meetings folder, or a move that failed.
+    private var deliveryNotice: MacRecordingNotice?
+
+    let recorder: MacRecorder
+    private let staging: MacRecordingStaging
+    private let encoder: any FLACEncoding
+    private let preferences: any PreferenceStore
+    private let clock: any Clock
+    private let timeZone: TimeZone
+    private let logger: AppLogger
+    private let folderProvider: @MainActor () -> URL?
+    private let onFolderLost: @MainActor () -> Void
+    private let microphonePermission: @MainActor () -> MicrophonePermission
+    private let requestMicrophone: @MainActor () async -> Void
+    private let devices: @MainActor () -> MicrophoneDevices
+
+    private struct PendingStop {
+        let reason: RecordingStopReason
+        let notice: MacRecordingNotice?
+    }
+
+    @ObservationIgnored private var pollTask: Task<Void, Never>?
+    @ObservationIgnored private var startTask: Task<Void, Never>?
+    @ObservationIgnored private var stopTask: Task<Void, Never>?
+    @ObservationIgnored private var deliveryTask: Task<Void, Never>?
+    @ObservationIgnored private var deliverAgain = false
+    @ObservationIgnored private var orphanNoticeShown = false
+    @ObservationIgnored private var pendingStop: PendingStop?
+    @ObservationIgnored private var sleepObserver: (any NSObjectProtocol)?
+    #if DEBUG
+    /// The synthetic input of a test model, so a test can feed it audio.
+    @ObservationIgnored var syntheticInput: SyntheticCaptureInput?
+    /// The meetings folder a test model delivers into.
+    @ObservationIgnored var meetingsRootBox: MeetingsRootBox?
+    #endif
+
+    var appearance: MenuBarAppearance { MenuBarAppearance.of(activity) }
+    /// Both lines when both apply: what happened to the recording, then where it is.
+    var noticeText: String? {
+        let lines = [eventNotice, deliveryNotice].compactMap { $0?.message }
+        return lines.isEmpty ? nil : lines.joined(separator: "\n")
+    }
+    /// Idle, and the launch recovery is done.
+    var isIdle: Bool { activity == .idle && !isRecovering }
+    var canStart: Bool { isIdle }
+    var canStop: Bool {
+        if case .recording = activity { return true }
+        return false
+    }
+
+    init(recorder: MacRecorder, staging: MacRecordingStaging, encoder: any FLACEncoding,
+         preferences: any PreferenceStore, clock: any Clock, timeZone: TimeZone, logger: AppLogger,
+         folderProvider: @escaping @MainActor () -> URL?,
+         onFolderLost: @escaping @MainActor () -> Void,
+         microphonePermission: @escaping @MainActor () -> MicrophonePermission,
+         requestMicrophone: @escaping @MainActor () async -> Void,
+         devices: @escaping @MainActor () -> MicrophoneDevices) {
+        self.recorder = recorder
+        self.staging = staging
+        self.encoder = encoder
+        self.preferences = preferences
+        self.clock = clock
+        self.timeZone = timeZone
+        self.logger = logger
+        self.folderProvider = folderProvider
+        self.onFolderLost = onFolderLost
+        self.microphonePermission = microphonePermission
+        self.requestMicrophone = requestMicrophone
+        self.devices = devices
+        self.form = RecorderForm.initial(settings: StoredConfiguration.settings(in: preferences))
+    }
+
+    /// The app's model. Captures nothing and asks for no permission until Record.
+    static func live(app: AppModel) -> MacRecorderModel {
+        let logger = AppLogger.app("recording")
+        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let staging = MacRecordingStaging(applicationSupport: support)
+        let relay = MacStopRelay()
+        let recorder = MacRecorder(
+            staging: staging, input: MacAudioInput(), clock: SystemClock(), timeZone: .current, logger: logger,
+            onStopRequest: { reason, notice in relay.fire(reason: reason, notice: notice) })
+        let model = MacRecorderModel(
+            recorder: recorder, staging: staging, encoder: FLACFileEncoder(),
+            preferences: app.services.preferences, clock: SystemClock(), timeZone: .current, logger: logger,
+            folderProvider: { app.services.meetingsFolder.usableRoot() },
+            onFolderLost: { app.meetingsFolderLost() },
+            microphonePermission: { MacRecorderModel.systemMicrophonePermission() },
+            requestMicrophone: { await MacRecorderModel.requestSystemMicrophone() },
+            devices: {
+                let defaultUID = CoreAudioHAL.defaultInputDevice().flatMap { try? CoreAudioHAL.deviceUID($0) }
+                return MicrophoneDevices(devices: CoreAudioHAL.allDevices(), defaultUID: defaultUID)
+            })
+        relay.set(model)
+        app.onMeetingsFolderAvailable = { [weak model] in
+            Task { await model?.deliverPass() }
+        }
+        model.observeSleep()
+        return model
+    }
+
+    nonisolated private static func systemMicrophonePermission() -> MicrophonePermission {
+        switch AVCaptureDevice.authorizationStatus(for: .audio) {
+        case .authorized: return .granted
+        case .notDetermined: return .undetermined
+        default: return .denied
+        }
+    }
+
+    nonisolated private static func requestSystemMicrophone() async {
+        _ = await AVCaptureDevice.requestAccess(for: .audio)
+    }
+
+    private func observeSleep() {
+        sleepObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in
+                await self?.stopTapped(reason: .interrupted, notice: .macWentToSleep)
+            }
+        }
+    }
+
+    private func settings() -> EarshotSettings { StoredConfiguration.settings(in: preferences) }
+
+    // MARK: Launch
+
+    /// Finishes recordings a kill left behind, then delivers what is finished.
+    /// Record is off until this returns.
+    func launch() async {
+        isRecovering = true
+        let staging = self.staging
+        let encoder = self.encoder
+        let zone = self.timeZone
+        let clock = self.clock
+        let results = await Task.detached(priority: .utility) {
+            MacRecordingFinisher.recover(in: staging, encoder: encoder, timeZone: zone, now: clock.now())
+        }.value
+        logger.info("launch recovered \(results.count) recordings")
+        if results.contains(where: { $0.wasCutShort }) { eventNotice = .recoveredAfterClose }
+        await deliverPass()
+        isRecovering = false
+    }
+
+    /// The menu opened: an untouched destination follows the settings, and the
+    /// microphone line is read from the devices now.
+    func menuOpened() {
+        form.refresh(settings: settings())
+        let now = devices()
+        microphoneSummary = MicrophoneChoice.summary(
+            devices: now.devices, choice: MicrophoneChoice.load(from: preferences), defaultUID: now.defaultUID)
+    }
+
+    // MARK: Record
+
+    /// Returns after the recording has started (or was refused).
+    func startTapped() async {
+        guard canStart, startTask == nil else { return }
+        let task = Task { @MainActor in
+            await self.performStart()
+            self.startTask = nil
+        }
+        startTask = task
+        await task.value
+    }
+
+    private func performStart() async {
+        startErrorText = nil
+        eventNotice = nil
+        pendingStop = nil
+        var permission = microphonePermission()
+        if MicrophoneGate.decide(permission) == .ask {
+            await requestMicrophone()
+            permission = microphonePermission()
+        }
+        guard MicrophoneGate.decide(permission) == .proceed else {
+            startErrorText = MacRecordingStartError.microphoneDenied.message
+            return
+        }
+        activity = .starting
+        let request = MacRecordingRequest(mode: form.mode, title: form.title, destination: form.destination,
+                                          microphone: MicrophoneChoice.load(from: preferences))
+        let recorder = self.recorder
+        let outcome = await Task.detached(priority: .userInitiated) { () -> Result<MeetingFolder, MacRecordingStartError> in
+            do throws(MacRecordingStartError) {
+                return .success(try recorder.start(request))
+            } catch {
+                return .failure(error)
+            }
+        }.value
+        switch outcome {
+        case .failure(let error):
+            startErrorText = error.message
+            activity = .idle
+            return
+        case .success:
+            activity = .recording(elapsedSeconds: 0)
+            startPolling()
+        }
+        // A stop that was asked for while the capture was starting.
+        if let pending = pendingStop {
+            pendingStop = nil
+            await stopTapped(reason: pending.reason, notice: pending.notice)
+        }
+    }
+
+    // MARK: Poll
+
+    private func startPolling() {
+        pollTask?.cancel()
+        pollTask = Task { [weak self] in
+            var ticks = 0
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(500))
+                guard !Task.isCancelled, let self else { return }
+                ticks += 1
+                self.pollOnce(checkInputs: ticks % 2 == 0)
+            }
+        }
+    }
+
+    private func pollOnce(checkInputs: Bool) {
+        let status = recorder.status()
+        if case .recording = activity, status.phase == .recording {
+            activity = .recording(elapsedSeconds: status.elapsedSeconds)
+        }
+        if checkInputs { recorder.checkInputs() }
+    }
+
+    // MARK: Stop
+
+    private struct StopOutcome: Sendable {
+        let result: MacRecordingStopResult
+        let finished: MacFinishOutcome?
+    }
+
+    /// Stops a running recording, finishes it and delivers it. Returns when all
+    /// of that is done. A second call joins the first.
+    func stopTapped(reason: RecordingStopReason = .manual, notice: MacRecordingNotice? = nil) async {
+        if let running = stopTask {
+            await running.value
+            return
+        }
+        switch activity {
+        case .starting:
+            if pendingStop == nil { pendingStop = PendingStop(reason: reason, notice: notice) }
+            return
+        case .recording:
+            break
+        case .idle, .saving:
+            return
+        }
+        let task = Task { @MainActor in
+            await self.performStop(reason: reason, notice: notice)
+            self.stopTask = nil
+        }
+        stopTask = task
+        await task.value
+    }
+
+    private func performStop(reason: RecordingStopReason, notice stopNotice: MacRecordingNotice?) async {
+        activity = .saving
+        pollTask?.cancel()
+        pollTask = nil
+        let recorder = self.recorder
+        let encoder = self.encoder
+        let zone = self.timeZone
+        let clock = self.clock
+        let outcome = await Task.detached(priority: .userInitiated) { () -> StopOutcome in
+            let result = recorder.stop(reason: reason, notice: stopNotice)
+            guard case .saved(let folder, _, _, _) = result else { return StopOutcome(result: result, finished: nil) }
+            let finished = try? MacRecordingFinisher.finish(folder, encoder: encoder, timeZone: zone, now: clock.now())
+            return StopOutcome(result: result, finished: finished)
+        }.value
+        switch outcome.result {
+        case .saved(_, let frames, let savedReason, let savedNotice):
+            logger.info("stopped, frames \(frames), reason \(savedReason)")
+            eventNotice = savedNotice
+            switch outcome.finished {
+            case .finished?: logger.info("finish done")
+            case .discarded?: logger.info("finish discarded")
+            case .alreadyFinished?: logger.info("finish found nothing to do")
+            case nil: logger.error("finish failed; the next launch repeats it")
+            }
+        case .discarded:
+            logger.info("stopped, nothing recorded")
+        case .notRecording:
+            logger.info("stop found no recording")
+        }
+        await deliverPass()
+        form.reset(settings: settings())
+        activity = .idle
+    }
+
+    // MARK: Delivery
+
+    /// Moves finished recordings into the meetings folder, re-resolving its
+    /// bookmark first. Returns when every request made so far is done; a
+    /// request made during a pass runs another pass.
+    func deliverPass() async {
+        if let running = deliveryTask {
+            deliverAgain = true
+            await running.value
+            return
+        }
+        let task = Task { @MainActor in
+            repeat {
+                self.deliverAgain = false
+                await self.runDeliveryPass()
+            } while self.deliverAgain
+            self.deliveryTask = nil
+        }
+        deliveryTask = task
+        await task.value
+    }
+
+    private func runDeliveryPass() async {
+        let root = folderProvider()
+        let staging = self.staging
+        let report = await Task.detached(priority: .utility) {
+            RecordingDelivery.deliverAll(from: staging, to: root.map { MeetingsRoot(url: $0) })
+        }.value
+        waitingCount = report.waitingCount
+        logger.info("delivery delivered \(report.delivered.count), waiting \(report.waitingCount), failed \(report.failedCount)")
+        folderUnavailable = report.folderUnavailable
+        if report.folderUnavailable { onFolderLost() }
+        if report.failedCount > 0 {
+            deliveryNotice = .deliveryFailed
+        } else if report.folderUnavailable {
+            deliveryNotice = .waitingForMeetingsFolder
+        } else if report.orphanedCount > 0, !orphanNoticeShown {
+            // Said once per run; after that the pass only logs it.
+            orphanNoticeShown = true
+            deliveryNotice = .unfinishedCopyKept
+        } else {
+            deliveryNotice = nil
+        }
+        if report.orphanedCount > 0 { logger.error("incoming folders without a source \(report.orphanedCount)") }
+    }
+
+    // MARK: Quit
+
+    /// Called before the app terminates: finishes what is running so nothing is
+    /// left for the next launch. Quit and a Mac going to sleep save with
+    /// stop_reason "interrupted".
+    func prepareForQuit() async {
+        if let starting = startTask { await starting.value }
+        await stopTapped(reason: .interrupted)
+        if let delivering = deliveryTask { await delivering.value }
+    }
+}

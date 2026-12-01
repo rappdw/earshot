@@ -29,7 +29,6 @@ struct CaptureLayoutTests {
 
     @Test func rawValuesAreStable() {
         #expect(CaptureMode.allCases.map(\.rawValue) == ["call", "in-person"])
-        #expect(CaptureClocking.allCases.map(\.rawValue) == ["combined", "separate"])
         #expect(CaptureSource.microphone.rawValue == "microphone")
         #expect(CaptureSource.systemAudio.rawValue == "systemAudio")
     }

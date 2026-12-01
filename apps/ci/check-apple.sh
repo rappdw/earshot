@@ -27,7 +27,22 @@ fi
 # Compile and test the shared package with Xcode's toolchain.
 if [ "${GENERATE_ONLY}" -eq 0 ] && [ -f "${APPS}/EarshotCore/Package.swift" ]; then
   swift --version
-  swift test --package-path "${APPS}/EarshotCore"
+  SCALE_LOG="$(mktemp)"
+  trap 'rm -f "${SCALE_LOG}"' EXIT
+  # EARSHOT_SKIP_SCALE_TESTS=1 makes LibraryScaleTests skip (reported with a
+  # reason) in the main run, so their time bounds are not measured while the
+  # rest of the suite runs in parallel. They then run alone, bounds unchanged.
+  # A plain `swift test` (variable unset) runs them with everything else.
+  EARSHOT_SKIP_SCALE_TESTS=1 swift test --package-path "${APPS}/EarshotCore"
+  echo "check-apple: running the library scale tests alone"
+  # A --filter that matches nothing exits 0, so require the run summary to report
+  # a nonzero test count.
+  env -u EARSHOT_SKIP_SCALE_TESTS swift test --package-path "${APPS}/EarshotCore" \
+    --filter EarshotCoreTests.LibraryScaleTests 2>&1 | tee "${SCALE_LOG}"
+  if ! grep -Eq 'Test run with [1-9][0-9]* tests? ' "${SCALE_LOG}"; then
+    echo "check-apple: the scale test run reported no tests; is the filter right?" >&2
+    exit 1
+  fi
 fi
 if [ ! -f "${APPS}/project.yml" ]; then
   echo "check-apple: no apps/project.yml yet, nothing to build"
@@ -40,6 +55,7 @@ fi
 
 TMP=""
 cleanup() {
+  rm -f "${SCALE_LOG:-}"
   if [ -n "${TMP}" ]; then
     rm -rf "${TMP}"
   fi

@@ -2,6 +2,11 @@ import Foundation
 import Testing
 import EarshotCore
 
+// Skipped when EARSHOT_SKIP_SCALE_TESTS is 1. apps/ci/check-core.sh and
+// check-apple.sh set it for the main run, then run this suite alone.
+@Suite(.serialized,
+       .disabled(if: ProcessInfo.processInfo.environment["EARSHOT_SKIP_SCALE_TESTS"] == "1",
+                 "timed scale tests; the check scripts run them alone after the main run"))
 struct LibraryScaleTests {
     private typealias F = LibraryFixtures
 

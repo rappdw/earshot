@@ -35,7 +35,7 @@ the planner's job, written to `apps/steps/NN-<slug>.md`.
 | 21 | Mac library window | 03, 06, 20 | done |
 | 22 | Mac pending backlog and bundle import | 07, 21 | done |
 | 22a | App icons; Release builds without debug menus | 22 | done |
-| 23 | Mac milestone: release runbook and device checklist | 22a | todo |
+| 23 | Mac milestone: release runbook and device checklist | 22a | done |
 | 24 | Family onboarding | 17, 23, G2 | todo |
 | 25 | Retire the command-line tool | 23, G5 | todo |
 

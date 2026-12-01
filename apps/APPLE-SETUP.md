@@ -64,15 +64,17 @@ When the Xcode projects land in `apps/`:
    global across all developers.
 4. Pick the iPhone (or "My Mac") as the run destination and press Cmd-R. The
    first run from Xcode registers the phone with Apple (its identifiers; see
-   [`RELEASE.md`](RELEASE.md)).
+   [`RELEASE.md`](RELEASE.md)). The Mac app's signing may show "Provisioning
+   Profile: None Required"; see `RELEASE.md` section 6 on ITMS-90889.
 
 With the paid program, a development install keeps working until the profile
 expires a year later. Rebuild from Xcode once a year to renew it.
 
 ## 5. TestFlight
 
-earshot is installed through TestFlight (design decision 6).
-[`RELEASE.md`](RELEASE.md) has the steps. Archiving and uploading sends only
+earshot is installed through TestFlight on both the Mac and the iPhone
+(design decision 6). [`RELEASE.md`](RELEASE.md) sections 4 and 7 have the
+steps. Archiving and uploading sends only
 the app binary (not your data) to App Store Connect, and you install it
 through the TestFlight app as an internal tester. Running from Xcode is for
 development and for the checks in part A of the live checklist. Builds expire
@@ -115,3 +117,28 @@ earshot keeps its meetings and its settings (the earmark address, your name,
 the glossary) in folders marked to stay out of iCloud and Finder backups, and
 the token in a device-only Keychain item. Checklist item 41 checks the
 backup. A file saved to Files or another app is that app's to back up.
+
+## 8. The Mac's network path to earmark
+
+At home the Mac reaches earmark on the home network. Away from home, use the
+WireGuard app for macOS with on-demand turned on, as in section 6.
+
+If earmark's TLS proxy uses a certificate from your own CA (or a self-signed
+one), double-click its `.cer` file, open it in Keychain Access, and under
+Trust set "When using this certificate" to Always Trust. Install only your
+CA: it lets anything signed by that CA pass as trusted on the Mac.
+
+Check it: `curl https://<earmark-host>/healthz` should print a small JSON
+answer.
+
+## 9. Where the Mac keeps meetings
+
+The meetings folder is yours to choose; the default is `~/Notes/meetings`, the
+command-line tool's folder. Do not choose a folder inside iCloud Drive, or
+inside Desktop or Documents while System Settings > [your name] > iCloud >
+Drive > Desktop & Documents Folders is on. Meetings in those places would go
+to iCloud. earshot does not check. Time Machine to your own disk is fine.
+
+earshot's settings, unfinished recordings and upload copies are in
+`~/Library/Containers/<prefix>.earshot.mac`. The token is a device-only
+Keychain item.

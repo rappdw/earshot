@@ -21,7 +21,7 @@ enum LibraryEarmark {
             default:
                 if path == "/v1/jobs/\(jobID)/summary" {
                     return .answer(status: 200, headers: jsonHeaders,
-                                   body: Data(#"{"job_id":"\#(jobID)","text":"## Summary\nWe agreed.","model":"m1"}"#.utf8))
+                                   body: Data(###"{"job_id":"\###(jobID)","text":"## Summary\nWe agreed.","model":"m1"}"###.utf8))
                 }
                 if path == "/v1/jobs/\(jobID)" {
                     return .answer(status: 200, headers: jsonHeaders,

@@ -1042,3 +1042,16 @@ entitlement was added.
   project convention: every throwing call inside them has its own inner
   `try` (Xcode 26.6 requires it).
 
+
+## Orchestrator additions
+
+- CI fix: `apps/macOS/Tests/LibraryWiringTests.swift` line 24 had a raw string
+  closed early by `"#` in `"text":"## Summary`. A `##"..."##` delimiter fails
+  too, since the content holds `"##`. It now uses `###"..."###` with
+  `\###(jobID)` interpolation; the summary text is unchanged. Every other
+  single-`#` raw string under `apps/` was checked: none holds `"#` in its
+  content.
+- Syntax lint (approved): `apps/ci/parse_swift.sh`, called from `make lint`,
+  runs `swiftc -parse` over every tracked and untracked (non-ignored) `.swift` file under `apps/` and skips
+  with a message when `swiftc` is absent. It checks syntax only, because
+  `make check` never parsed `apps/Shared`, `apps/iOS` or `apps/macOS`.

@@ -1,0 +1,63 @@
+import Foundation
+
+public enum MeetingRecorderState: String, Sendable, CaseIterable { case none, recording, saving }
+
+/// One row of the phone's list, from a library scan.
+public struct MeetingListRow: Sendable, Equatable, Identifiable {
+    /// entry.id (the standardized path).
+    public let id: String
+    public let folderName: String
+    /// entry.title, else the folder name.
+    public let title: String
+    public let startedAt: Date?
+    /// RecordingTimeText.elapsed of the duration; "" when unknown.
+    public let durationText: String
+    public let recorderState: MeetingRecorderState
+    public let hasTranscript: Bool
+    public let hasNotes: Bool
+
+    public init(id: String, folderName: String, title: String, startedAt: Date?, durationText: String,
+                recorderState: MeetingRecorderState, hasTranscript: Bool, hasNotes: Bool) {
+        self.id = id
+        self.folderName = folderName
+        self.title = title
+        self.startedAt = startedAt
+        self.durationText = durationText
+        self.recorderState = recorderState
+        self.hasTranscript = hasTranscript
+        self.hasNotes = hasNotes
+    }
+
+    /// "Recording", "Saving" or "".
+    public var statusText: String {
+        switch recorderState {
+        case .none: return ""
+        case .recording: return "Recording"
+        case .saving: return "Saving"
+        }
+    }
+
+    /// Rename, delete and the meeting screen are offered.
+    public var canEdit: Bool { recorderState == .none }
+
+    /// One row per scan entry, in the scan's order. The recorder state is
+    /// .recording for `recordingFolder`, else .saving while the recording is
+    /// unfinished, else .none.
+    public static func rows(from scan: LibraryScan, recordingFolder: String?) -> [MeetingListRow] {
+        scan.entries.map { entry in
+            let name = entry.folder.name
+            let state: MeetingRecorderState
+            if let recordingFolder, recordingFolder == name {
+                state = .recording
+            } else if RecordingFinisher.isUnfinished(entry.folder) {
+                state = .saving
+            } else {
+                state = .none
+            }
+            return MeetingListRow(
+                id: entry.id, folderName: name, title: entry.title ?? name, startedAt: entry.startedAt,
+                durationText: entry.durationSeconds.map { RecordingTimeText.elapsed($0) } ?? "",
+                recorderState: state, hasTranscript: entry.hasTranscript, hasNotes: entry.hasNotes)
+        }
+    }
+}

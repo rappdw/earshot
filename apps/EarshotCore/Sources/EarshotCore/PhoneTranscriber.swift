@@ -40,6 +40,9 @@ public struct PhoneTranscriberEnvironment: Sendable {
     public var tokenRejected: @Sendable () async -> Void
     /// Called with the folder name whenever a meeting's status changes.
     public var statusChanged: @Sendable (String, TranscriptionStatus) async -> Void
+    /// Where the jobs of deleted meetings and superseded uploads wait for their
+    /// DELETE. nil: one DELETE right away.
+    public var deletions: EarmarkDeletionQueue?
 
     public init(root: URL, stagingDirectory: URL, clock: any Clock, timeZone: TimeZone,
                 policy: JobRunnerPolicy = JobRunnerPolicy(), logger: AppLogger,
@@ -48,7 +51,8 @@ public struct PhoneTranscriberEnvironment: Sendable {
                 settings: @escaping @Sendable () async -> EarshotSettings,
                 notify: @escaping @Sendable (TranscriptReadyNotice) async -> Void,
                 tokenRejected: @escaping @Sendable () async -> Void,
-                statusChanged: @escaping @Sendable (String, TranscriptionStatus) async -> Void) {
+                statusChanged: @escaping @Sendable (String, TranscriptionStatus) async -> Void,
+                deletions: EarmarkDeletionQueue? = nil) {
         self.root = root
         self.stagingDirectory = stagingDirectory
         self.clock = clock
@@ -61,6 +65,7 @@ public struct PhoneTranscriberEnvironment: Sendable {
         self.notify = notify
         self.tokenRejected = tokenRejected
         self.statusChanged = statusChanged
+        self.deletions = deletions
     }
 }
 
@@ -116,6 +121,25 @@ public actor PhoneTranscriber {
         await runPass()
     }
 
+    /// Stops the folder's poll and forgets what the transcriber holds for it:
+    /// its held and shown status (statusChanged(name, .notNeeded) when one was
+    /// shown), its key and its upload percent. Awaited uploads are left alone.
+    /// Touches no file. A folder that still exists is picked up by the next pass.
+    public func forget(folderName: String) async {
+        let task = tasks[folderName]
+        task?.cancel()
+        await task?.value
+        held[folderName] = nil
+        for (key, folder) in keyToFolder where folder.name == folderName {
+            keyToFolder[key] = nil
+            lastPercent[key] = nil
+        }
+        if statusMap[folderName] != nil {
+            statusMap[folderName] = nil
+            await env.statusChanged(folderName, .notNeeded)
+        }
+    }
+
     /// The last status of each folder that has one.
     public func statuses() -> [String: TranscriptionStatus] { statusMap }
 
@@ -155,7 +179,7 @@ public actor PhoneTranscriber {
 
         guard let folder = folder(forKey: key) else {
             if awaited[key] == ticket.id { awaited[key] = nil }
-            if let acceptedJob { _ = try? await client.deleteJob(acceptedJob.jobID) }
+            if let acceptedJob { await discard(acceptedJob.jobID, using: client) }
             env.logger.info("upload answer for no meeting")
             return
         }
@@ -194,9 +218,20 @@ public actor PhoneTranscriber {
                 await hold(name, .failed(.earmarkError(status: error.status, detail: error.detail)))
             }
         case .superseded(let orphan):
-            if let orphan { _ = try? await client.deleteJob(orphan) }
+            if let orphan { await discard(orphan, using: client) }
             await runPass()
         }
+    }
+
+    /// Queues the job for deletion and tries at once, or sends one DELETE
+    /// when there is no queue.
+    private func discard(_ id: JobID, using client: EarmarkClient) async {
+        guard let deletions = env.deletions else {
+            _ = try? await client.deleteJob(id)
+            return
+        }
+        try? await deletions.add([id])
+        _ = await deletions.drain(using: client)
     }
 
     // MARK: Pass

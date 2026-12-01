@@ -140,6 +140,17 @@ public struct MeetingFolder: Sendable, Hashable {
                              to: fileURL(Self.notesFileName))
     }
 
+    /// nil when notes.md is not a file; its text verbatim, with no newline change.
+    /// Throws unreadable(file: "notes.md", ...) when it cannot be read or is not UTF-8.
+    public func readNotes() throws -> String? {
+        guard exists(Self.notesFileName) else { return nil }
+        let data = try readFile(Self.notesFileName)
+        guard String(data: data, encoding: .utf8) != nil else {
+            throw MeetingFolderError.unreadable(file: Self.notesFileName, reason: "it is not valid UTF-8")
+        }
+        return String(decoding: data, as: UTF8.self)
+    }
+
     // MARK: Summary input
 
     /// read_transcript: transcript.md (universal newlines) if it is a file, else

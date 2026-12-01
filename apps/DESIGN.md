@@ -517,6 +517,55 @@ Pinned by step 14. EarshotCore's `PhoneTranscriber` decides; the app wires it.
   notifications: title "Transcript ready", body "A recording has been
   transcribed. Open earshot to read it." No meeting title or transcript text.
   Shown in the foreground too.
+- **Orphan jobs** (step 15). An upload answer for a meeting that no longer
+  exists, and a superseded upload's job, go to the deletion queue (4.9), not
+  a single DELETE: a job that is still queued on earmark answers DELETE with
+  409.
+
+### 4.9 iPhone library
+
+Pinned by step 15. EarshotCore decides; the app wires it.
+
+- **List.** The scan of the phone's meetings folder, newest first (4.6). A
+  row shows the title (`meeting.json`'s, else the folder name), the date, the
+  duration (`H:MM:SS` or `M:SS`, blank when unknown), the recorder's state
+  (Recording, Saving), the transcription status (4.8) and the summary status.
+  A row with `transcript.json` opens the meeting screen (transcript and
+  summary).
+- **Search** is `LibrarySearch` over the phone's meetings (4.6), as the user
+  types, with no context lines and the default limit of 500 hits. A result
+  shows the meeting and its first hit, verbatim.
+- **Summaries** (decision 15). Only a tap on Summarize submits. The input is
+  `MeetingFolder.summaryInput()`, the instructions `SummaryInstructions.default`,
+  the job state `.earmark-summary.json`. A pass (when the app becomes active)
+  resumes a job the user started (a saved state that is not failed, whose key
+  still matches the transcript), finishes a saved `deleting` state, and shows
+  a saved failure; it never submits a summary the user did not ask for. On
+  success `notes.md` is written, then the job is deleted. Statuses: sending,
+  waiting, summarizing, waiting for earmark, failed. A failure shows the step
+  03 message, earmark's text verbatim, and the step 03 hint. Summarize again
+  replaces `notes.md`. The summary is shown as its Markdown source, as plain
+  text in a read-only text view with no data detectors.
+- **Rename** rewrites `meeting.json`'s `title` (control characters removed,
+  stripped, not empty), every other field in place. The folder name and an
+  existing transcript keep the old title. Refused while the recording is
+  unfinished or when `meeting.json` is missing or unreadable.
+- **Delete**, after a confirmation, refused while the recording is
+  unfinished: the app stops the transcriber's and summarizer's work on the
+  meeting; every job id in `.earmark.json` and `.earmark-summary.json` is
+  added to the deletion queue (written before anything is removed); the
+  folder is renamed to `.deleting-<UUID>` beside it (hidden, so it leaves
+  the list at once) and removed. A `.deleting-*` folder left by a failed
+  removal is removed at the next pass. An upload still running is not
+  cancelled: its answer finds no meeting and its job is queued (4.8).
+- **Deletion queue.** `<meetings folder>/.earmark-deletions.json`,
+  `{"jobs": [{"job_id", "queued_at"}]}` (`queued_at` ISO 8601 UTC, seconds),
+  written atomically. It is drained on every pass and after each delete: one
+  DELETE per job, in order. Deleted, 404 and 410 remove the entry; 409 (the
+  job is still queued or running) and other answers keep it; no response, a
+  transient status or 401 keep it and stop the drain. An entry still not
+  deleted after an answer that was neither transient nor 401, 30 days after
+  it was queued, is dropped. An unreadable file counts as empty.
 
 ## 5. Privacy and security rules
 

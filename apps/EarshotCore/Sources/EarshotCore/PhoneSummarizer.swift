@@ -1,0 +1,338 @@
+import Foundation
+
+public struct PhoneSummarizerEnvironment: Sendable {
+    /// <Application Support>/Meetings
+    public var root: URL
+    public var clock: any Clock
+    public var timeZone: TimeZone
+    public var policy: JobRunnerPolicy
+    public var logger: AppLogger
+    /// nil when no server or no token is stored. Its transport is a TokenRejectionWatch.
+    public var makeClient: @Sendable () async -> EarmarkClient?
+    /// Called with the folder name whenever a meeting's summary status changes.
+    public var statusChanged: @Sendable (String, SummaryStatus) async -> Void
+    /// Called with the folder name after notes.md was written.
+    public var notesWritten: @Sendable (String) async -> Void
+
+    public init(root: URL, clock: any Clock, timeZone: TimeZone, policy: JobRunnerPolicy = JobRunnerPolicy(),
+                logger: AppLogger,
+                makeClient: @escaping @Sendable () async -> EarmarkClient?,
+                statusChanged: @escaping @Sendable (String, SummaryStatus) async -> Void,
+                notesWritten: @escaping @Sendable (String) async -> Void) {
+        self.root = root
+        self.clock = clock
+        self.timeZone = timeZone
+        self.policy = policy
+        self.logger = logger
+        self.makeClient = makeClient
+        self.statusChanged = statusChanged
+        self.notesWritten = notesWritten
+    }
+}
+
+/// Runs the summary jobs of the phone's meetings. Only a tap submits one; a
+/// pass resumes what the user started (DESIGN 4.9). Every decision is here so
+/// `swift test` reaches it; the app only wires it.
+public actor PhoneSummarizer {
+    private let env: PhoneSummarizerEnvironment
+    private var statusMap: [String: SummaryStatus] = [:]
+    /// In-memory failures and waits; a relaunch forgets them.
+    private var held: [String: SummaryStatus] = [:]
+    private var tasks: [String: Task<Void, Never>] = [:]
+    private var taskTokens: [String: UUID] = [:]
+    private var passRunning = false
+    private var rerun = false
+
+    public init(environment: PhoneSummarizerEnvironment) {
+        env = environment
+    }
+
+    // MARK: Public
+
+    /// The Summarize tap. Returns once the job's task is spawned or a status is shown.
+    public func summarize(folderName: String) async {
+        guard let folder = PhoneMeetingsLocation.folder(named: folderName, in: env.root) else {
+            env.logger.info("summarize: no such meeting")
+            return
+        }
+        held[folderName] = nil
+        guard let client = await env.makeClient() else {
+            await hold(folderName, .failed(.unexpected))
+            return
+        }
+        let read = Self.readInput(folder)
+        let facts = MeetingSummaryFacts(
+            hasTranscript: Self.hasTranscript(folder), isBusy: tasks[folderName] != nil,
+            saved: Self.savedState(folder), currentKey: read.key, held: nil, tapped: true)
+        await act(SummaryPlan.decide(facts), folder: folder, client: client, input: read.input)
+    }
+
+    /// Resumes jobs the user started, finishes deleting states, shows saved
+    /// failures. Never submits a summary nobody asked for.
+    public func runPass() async {
+        if passRunning {
+            rerun = true
+            return
+        }
+        passRunning = true
+        repeat {
+            rerun = false
+            await performPass()
+        } while rerun
+        passRunning = false
+    }
+
+    /// Cancels and awaits the folder's task, then drops its held and shown
+    /// status (statusChanged(name, .none) when one was shown). Touches no file.
+    public func forget(folderName: String) async {
+        let task = tasks[folderName]
+        task?.cancel()
+        await task?.value
+        held[folderName] = nil
+        await setStatus(folderName, .none)
+    }
+
+    /// The status of each folder that shows one.
+    public func statuses() -> [String: SummaryStatus] { statusMap }
+
+    /// True while any task is running.
+    public var hasWork: Bool { !tasks.isEmpty }
+
+    /// Awaits every task spawned so far (and those they spawn) until none is left.
+    public func waitForIdle() async {
+        while true {
+            let pending = Array(tasks.values)
+            if pending.isEmpty { return }
+            for task in pending { await task.value }
+        }
+    }
+
+    // MARK: Pass
+
+    private func performPass() async {
+        guard let client = await env.makeClient() else { return }
+        let scan: LibraryScan
+        do {
+            scan = try MeetingLibrary(roots: [MeetingsRoot(url: env.root)], timeZone: env.timeZone).scan()
+        } catch {
+            return
+        }
+        var handled = Set<String>()
+        for entry in scan.entries {
+            let name = entry.folder.name
+            guard entry.hasSummaryJob || held[name] != nil else { continue }
+            handled.insert(name)
+            let folder = entry.folder
+            let saved = Self.savedState(folder)
+            var key: Result<String, SummaryProblem>?
+            var input: String?
+            if let phase = saved?.phase, phase == .submitting || phase == .waiting || phase == .done {
+                let read = Self.readInput(folder)
+                key = read.key
+                input = read.input
+            }
+            let facts = MeetingSummaryFacts(
+                hasTranscript: Self.hasTranscript(folder), isBusy: tasks[name] != nil, saved: saved,
+                currentKey: key, held: held[name], tapped: false)
+            await act(SummaryPlan.decide(facts), folder: folder, client: client, input: input)
+        }
+        for name in Array(statusMap.keys) where !handled.contains(name) && tasks[name] == nil {
+            held[name] = nil
+            await setStatus(name, .none)
+        }
+    }
+
+    // MARK: Acting
+
+    private func act(_ step: SummaryStep, folder: MeetingFolder, client: EarmarkClient, input: String?) async {
+        let name = folder.name
+        switch step {
+        case .leave:
+            return
+        case .show(let status):
+            if case .failed(let problem) = status {
+                if case .earmark = problem {} else { held[name] = status }
+            }
+            await setStatus(name, status)
+        case .run(let startOver):
+            guard let input else {
+                await hold(name, .failed(.unexpected))
+                return
+            }
+            let runner = makeRunner(folder: folder, client: client, transcript: input)
+            spawn(name) { [self] in await self.runJob(folder: folder, runner: runner, startOver: startOver) }
+        case .finish(let state):
+            let runner = makeRunner(folder: folder, client: client, transcript: "")
+            spawn(name) { [self] in await self.finishOnly(name: name, runner: runner, state: state) }
+        }
+    }
+
+    private func spawn(_ name: String, _ work: @escaping @Sendable () async -> Void) {
+        let token = UUID()
+        taskTokens[name] = token
+        tasks[name] = Task { [self] in
+            await work()
+            self.endTask(name, token)
+        }
+    }
+
+    private func endTask(_ name: String, _ token: UUID) {
+        if taskTokens[name] == token {
+            tasks[name] = nil
+            taskTokens[name] = nil
+        }
+    }
+
+    private func runJob(folder: MeetingFolder, runner: JobRunner<SummaryJob>, startOver: Bool) async {
+        let name = folder.name
+        let (stream, continuation) = AsyncStream.makeStream(of: JobProgress.self)
+        let consumer = Task { [self] in
+            for await progress in stream { await self.applyProgress(progress, to: name) }
+        }
+        let outcome: Result<JobOutcome<EarmarkSummary>, any Error>
+        do {
+            outcome = .success(try await runner.run(startOver: startOver, progress: { continuation.yield($0) }))
+        } catch {
+            outcome = .failure(error)
+        }
+        continuation.finish()
+        await consumer.value
+
+        switch outcome {
+        case .failure(let error):
+            if let status = Self.classify(error) { await hold(name, status) }
+        case .success(.cleanedUp):
+            await setStatus(name, .none)
+        case .success(.failed(let failure, _)):
+            await setStatus(name, .failed(.earmark(failure.summaryFailure)))
+        case .success(.finished(let summary, let state)):
+            do {
+                try folder.writeNotes(summary, generatedAt: MeetingTime.isoSeconds(env.clock.now(), timeZone: env.timeZone))
+            } catch {
+                await hold(name, .failed(.couldNotSave))
+                return
+            }
+            do {
+                if case .failed = try await runner.finish(state) {
+                    env.logger.error("could not delete the finished summary job on earmark")
+                }
+            } catch {
+                env.logger.error("could not clear the finished summary job")
+            }
+            held[name] = nil
+            await setStatus(name, .none)
+            await env.notesWritten(name)
+        }
+    }
+
+    private func finishOnly(name: String, runner: JobRunner<SummaryJob>, state: JobState) async {
+        do {
+            if case .failed = try await runner.finish(state) {
+                env.logger.error("could not delete the finished summary job on earmark")
+            }
+        } catch is CancellationError {
+            return
+        } catch {
+            env.logger.error("could not clear the finished summary job")
+        }
+        held[name] = nil
+        await setStatus(name, .none)
+    }
+
+    private func applyProgress(_ progress: JobProgress, to name: String) async {
+        if let status = Self.status(for: progress) { await setStatus(name, status) }
+    }
+
+    // MARK: Pure helpers
+
+    /// The status a progress report gives; nil leaves the status as it is.
+    static func status(for progress: JobProgress) -> SummaryStatus? {
+        if progress.retrying != nil { return nil }
+        switch progress.phase {
+        case .submitting:
+            return .sending
+        case .waiting:
+            switch progress.status {
+            case .running?, .done?: return .summarizing
+            default: return .queued
+            }
+        case .done:
+            return .summarizing
+        case .deleting, .failed:
+            return nil
+        }
+    }
+
+    /// The status a thrown error gives; nil for a cancelled task.
+    static func classify(_ error: any Error) -> SummaryStatus? {
+        if error is CancellationError { return nil }
+        if let error = error as? EarmarkError {
+            if error.isTokenRejection { return .waitingForEarmark(.tokenRejected) }
+            if JobRunner<SummaryJob>.isTransient(error) { return .waitingForEarmark(.unreachable) }
+            let failure = SummaryFailure(submitError: error)
+                ?? SummaryFailure(reason: .other, detail: error.detail)
+            return .failed(.earmark(failure))
+        }
+        if let error = error as? EarmarkRequestError {
+            if case .emptyTranscript = error { return .failed(.transcriptEmpty) }
+            return .failed(.unexpected)
+        }
+        if error is JobRunnerError { return .failed(.unexpected) }
+        return .failed(.couldNotSave)
+    }
+
+    // MARK: State
+
+    private func setStatus(_ name: String, _ status: SummaryStatus) async {
+        let current = statusMap[name] ?? SummaryStatus.none
+        if current == status { return }
+        statusMap[name] = status == .none ? nil : status
+        await env.statusChanged(name, status)
+    }
+
+    /// Keeps a failure or a wait in memory and shows it.
+    private func hold(_ name: String, _ status: SummaryStatus) async {
+        held[name] = status
+        await setStatus(name, status)
+    }
+
+    private func makeRunner(folder: MeetingFolder, client: EarmarkClient,
+                            transcript: String) -> JobRunner<SummaryJob> {
+        JobRunner(spec: SummaryJob(transcript: transcript, instructions: SummaryInstructions.default),
+                  client: client, clock: env.clock,
+                  store: MeetingJobStateFile(folder: folder.url, slot: .summary), policy: env.policy)
+    }
+
+    private static func savedState(_ folder: MeetingFolder) -> JobState? {
+        try? MeetingJobStateFile(folder: folder.url, slot: .summary).load()
+    }
+
+    private static func hasTranscript(_ folder: MeetingFolder) -> Bool {
+        isFile(folder.fileURL(MeetingFolder.transcriptJSONFileName))
+            || isFile(folder.fileURL(MeetingFolder.transcriptMarkdownFileName))
+    }
+
+    /// The summary input and the request key it gives.
+    private static func readInput(_ folder: MeetingFolder) -> (input: String?, key: Result<String, SummaryProblem>) {
+        let input: String
+        do {
+            guard let text = try folder.summaryInput() else { return (nil, .failure(.transcriptUnreadable)) }
+            input = text
+        } catch {
+            return (nil, .failure(.transcriptUnreadable))
+        }
+        do {
+            return (input, .success(try SummaryJob(transcript: input).requestKey()))
+        } catch let error as EarmarkRequestError {
+            if case .emptyTranscript = error { return (input, .failure(.transcriptEmpty)) }
+            return (input, .failure(.unexpected))
+        } catch {
+            return (input, .failure(.unexpected))
+        }
+    }
+
+    private static func isFile(_ url: URL) -> Bool {
+        var isDirectory: ObjCBool = false
+        return FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) && !isDirectory.boolValue
+    }
+}

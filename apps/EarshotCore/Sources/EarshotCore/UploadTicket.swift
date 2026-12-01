@@ -5,8 +5,9 @@ import Foundation
 public struct UploadTicket: Sendable, Equatable, Codable {
     public static let prefix = "earshot-upload/1 "
     public let id: UUID
-    /// The caller's reference to the meeting (step 14 decides; for example a
-    /// folder name relative to the meetings root). Opaque here, non-empty.
+    /// The caller's reference to the meeting. Step 14 uses the job's request
+    /// key, never a folder name or a title: the description is handed to the
+    /// system's transfer service. Opaque here, non-empty.
     public let meeting: String
     /// The job state slot, for example "far". Opaque here, non-empty.
     public let slot: String

@@ -286,7 +286,9 @@ Pinned by step 13 (iPhone recording):
   backup and protected until first unlock before any file is written in
   them.
 - **A recording with no audio** (stopped, or recovered, with zero frames)
-  is removed with its folder.
+  is removed with its folder. So is a recording whose `far_remote.wav` is
+  shorter than its 44-byte header (a kill before the header was written,
+  step 14).
 - **Interruptions.** A system interruption (a call) pauses capture into the
   same file. When it ends with the system's "should resume" hint, capture
   restarts on its own; if restarting fails (iOS refuses it in the
@@ -458,7 +460,12 @@ Pinned by step 11 (`apps/Shared/Sources`):
   sessions follow redirects on their own (the delegate is not asked); that is
   accepted because they carry only uploads to the validated earmark URL. Each
   task carries an `UploadTicket` (meeting reference, job slot, staged body
-  file name) in its `taskDescription`. `JobRunner.prepareUpload` saves the
+  file name) in its `taskDescription`. The meeting reference is the job's
+  request key, never a folder name or a title, because the description is
+  handed to the system's transfer service (step 14). While a background
+  upload runs, its request, `Authorization` header included, is held by the
+  system's transfer service (another process), not only by earshot; the app
+  never writes the token to a file. `JobRunner.prepareUpload` saves the
   `submitting` state and stages the body; `JobRunner.recordUpload` turns the
   answer into `waiting` (accepted), `failed` (413, 415, 422) or leaves
   `submitting` (anything else), so `run` resumes by polling. The staged body
@@ -474,6 +481,42 @@ Pinned by step 11 (`apps/Shared/Sources`):
   String-backed `CaseIterable` enums, so a token, a path, a title or earmark
   text cannot be interpolated. `Shared/Sources/OSLogSink.swift` is the only
   file that uses `os.Logger`.
+
+### 4.8 iPhone transcription
+
+Pinned by step 14. EarshotCore's `PhoneTranscriber` decides; the app wires it.
+
+- **When.** A pass runs when a recording has been saved, after launch
+  recovery, whenever the app becomes active with the server and token set
+  up, and on Retry. A pass uploads every meeting in the phone's meetings
+  folder that has no `transcript.json`, is finished (no `.earshot-recording`),
+  is not ignored, and has far-channel audio of 1024 bytes or more. Nothing
+  else starts work: an upload that could not reach earmark waits for the next
+  pass.
+- **Upload.** Always through the background session (4.7), never the
+  foreground transport. The body is staged in `<Application Support>/Uploads`,
+  which is excluded from backup and protected until first unlock before any
+  body is written. A staged body that no running upload names is removed at
+  the start of each pass.
+- **Polling, result and DELETE** use the foreground transport behind
+  `TokenRejectionWatch` while the app runs. The job state is the `far` slot
+  of `.earmark.json`. The transcript is written with the speaker `ROOM` for
+  every iPhone recording, then the job is deleted on earmark. A job earmark
+  `skipped` is written as a transcript with no segments and the CLI's
+  warning (`far: earmark skipped the job (<reason>)`), as `python/transcribe.py`
+  does.
+- **Settings at upload time.** The glossary and language are read when a
+  job is prepared. A job whose request key no longer matches the settings is
+  started over (its old job deleted), as the CLI does.
+- **Statuses.** Uploading (with a percentage once bytes move), Waiting,
+  Transcribing, Done, Waiting for earmark (could not reach it, or the token
+  was refused; retried on the next pass), or Failed with the reason and
+  Retry. A failure earmark gave (`failed`, refused, lost) is stored in the
+  job state and survives a relaunch; Retry starts the job over.
+- **Notification.** When a transcript is written and the user allowed
+  notifications: title "Transcript ready", body "A recording has been
+  transcribed. Open earshot to read it." No meeting title or transcript text.
+  Shown in the foreground too.
 
 ## 5. Privacy and security rules
 

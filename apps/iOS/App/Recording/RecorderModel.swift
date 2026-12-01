@@ -10,6 +10,8 @@ struct RecordingRow: Identifiable, Equatable, Sendable {
     let dateText: String
     let durationText: String
     let statusText: String
+    /// The meeting folder's name, the key of its transcription status.
+    let folderName: String
 }
 
 /// Where the microphone permission comes from. Tests pass fixed answers.
@@ -78,24 +80,6 @@ private final class StopRelay: @unchecked Sendable {
     }
 }
 
-/// One background task, ended once. The expiration handler runs on the main thread.
-@MainActor
-private final class BackgroundTaskBox {
-    private var identifier = UIBackgroundTaskIdentifier.invalid
-
-    func begin(name: String) {
-        identifier = UIApplication.shared.beginBackgroundTask(withName: name) {
-            MainActor.assumeIsolated { self.end() }
-        }
-    }
-
-    func end() {
-        guard identifier != .invalid else { return }
-        UIApplication.shared.endBackgroundTask(identifier)
-        identifier = .invalid
-    }
-}
-
 @MainActor @Observable
 final class RecorderModel {
     var titleText = ""
@@ -120,6 +104,10 @@ final class RecorderModel {
     private let timeZone: TimeZone
     private let logger: AppLogger
     @ObservationIgnored private var pollTask: Task<Void, Never>?
+    /// Called once at the end of finish(_:) for a stopped recording, after its FLAC exists.
+    @ObservationIgnored var onRecordingSaved: (@MainActor () -> Void)?
+    /// Called at the end of launch recovery.
+    @ObservationIgnored var onRecordingsChanged: (@MainActor () -> Void)?
 
     var noticeText: String? { (recorderNotice ?? lastNotice)?.message }
     var canStart: Bool { phaseName == RecordingPhaseName.idle.rawValue && !isFinishing && !isRecovering }
@@ -220,6 +208,7 @@ final class RecorderModel {
         if results.contains(where: { $0.wasCutShort }) { lastNotice = .recoveredAfterClose }
         isRecovering = false
         await refreshList()
+        onRecordingsChanged?()
     }
 
     // MARK: Controls
@@ -313,6 +302,7 @@ final class RecorderModel {
         }
         isFinishing = false
         await refreshList()
+        onRecordingSaved?()
     }
 
     // MARK: Status
@@ -366,7 +356,7 @@ final class RecorderModel {
             }
             return RecordingRow(id: entry.id, title: title, dateText: date,
                                 durationText: RecordingTimeText.elapsed(entry.durationSeconds ?? 0),
-                                statusText: status)
+                                statusText: status, folderName: name)
         }
     }
 }

@@ -3,6 +3,7 @@ import SwiftUI
 /// The iPhone's main screen: the record panel and the recordings list.
 struct PhoneHomeView: View {
     @Environment(RecorderModel.self) private var model
+    @Environment(TranscriptionModel.self) private var transcriptions
     @Environment(\.openURL) private var openURL
 
     var body: some View {
@@ -39,23 +40,47 @@ struct PhoneHomeView: View {
                         .foregroundStyle(.secondary)
                 }
                 ForEach(model.rows) { row in
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(verbatim: row.title)
-                        HStack {
-                            Text(verbatim: row.dateText)
-                            Text(verbatim: row.durationText)
-                            if !row.statusText.isEmpty {
-                                Text(verbatim: row.statusText)
-                                    .foregroundStyle(.orange)
-                            }
-                        }
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                    }
+                    rowView(row)
                 }
             }
         }
+        .navigationDestination(for: TranscriptRoute.self) { route in
+            TranscriptScreen(folderName: route.folderName)
+        }
         .task { await model.refreshList() }
+    }
+
+    /// The recorder's own status (Recording, Saving) wins; otherwise the
+    /// transcription status. earmark's text is shown verbatim.
+    @ViewBuilder private func rowView(_ row: RecordingRow) -> some View {
+        let status = row.statusText.isEmpty ? transcriptions.statuses[row.folderName] : nil
+        let content = VStack(alignment: .leading, spacing: 2) {
+            Text(verbatim: row.title)
+            HStack {
+                Text(verbatim: row.dateText)
+                Text(verbatim: row.durationText)
+                if !row.statusText.isEmpty {
+                    Text(verbatim: row.statusText)
+                        .foregroundStyle(.orange)
+                }
+            }
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+            if let status, !status.text.isEmpty {
+                Text(verbatim: status.text)
+                    .font(.footnote)
+                    .foregroundStyle(status.canRetry ? Color.red : Color.secondary)
+            }
+            if let status, status.canRetry {
+                Button("Retry") { transcriptions.retry(folderName: row.folderName) }
+                    .buttonStyle(.borderless)
+            }
+        }
+        if let status, status.isDone {
+            NavigationLink(value: TranscriptRoute(folderName: row.folderName)) { content }
+        } else {
+            content
+        }
     }
 
     private var controls: some View {

@@ -159,6 +159,50 @@ Each item is an action and the expected result.
       30 s, Stop. → one meeting of about 1:00, and `afplay far_remote.flac`
       (after Download Container) has no paused part.
 
+## Step 14: iPhone upload and transcript
+
+- [ ] U1, cellular. Turn Wi-Fi off (WireGuard on demand over cellular). Record
+      1 minute, Stop. → the row shows Uploading with a rising percentage, then
+      Waiting or Transcribing, then Done, with no tap.
+- [ ] U2, locked upload. Record 10 minutes, Stop, lock the phone at once, wait
+      5 minutes, unlock and open earshot. → the row is Transcribing or Done
+      without a second upload (earmark's log shows one POST for it).
+- [ ] U3, unreachable. Turn off WireGuard (or stop earmark). Record 30 s, Stop.
+      → the row shows "Waiting for earmark. earshot tries again when you open
+      it." Turn WireGuard back on, leave earshot and open it again. → it
+      uploads and reaches Done; the recording plays the same length.
+- [ ] U4, killed while uploading. Record 20 minutes, Stop, and while the row
+      says Uploading, open the app switcher and swipe earshot away. Open it.
+      → the row uploads again (Uploading from 0%) and reaches Done once;
+      earmark has no job left for it afterwards.
+- [ ] U5, killed while polling. Record 5 minutes, Stop, wait for Transcribing,
+      swipe earshot away, wait 2 minutes, open it. → Done without a new upload
+      (no second POST in earmark's log); `GET /v1/jobs/<id>` resumes for the
+      same id.
+- [ ] U6, notification. Allow notifications when asked after the first Stop.
+      Record 30 s, Stop, and stay in earshot. → a banner "Transcript ready"
+      with "A recording has been transcribed. Open earshot to read it." and no
+      meeting title. Record 30 s again, Stop, and lock the phone at once. →
+      the same notification on the lock screen if the transcript finished
+      within iOS's grace time; otherwise it appears when earshot is next
+      opened. Deny notifications in Settings and repeat: no notification, the
+      row still reaches Done.
+- [ ] U7, transcript screen. Tap a Done meeting. → each line shows
+      `[HH:MM:SS]` and the text; long-press selects a range and Copy works; a
+      URL spoken into the recording is plain text, not a link.
+- [ ] U8, token revoked. Revoke the phone's token on earmark, record 30 s,
+      Stop. → earshot goes to the token screen; after entering a valid token
+      the meeting uploads and reaches Done.
+- [ ] U9, relaunch delivery. Record 30 minutes, Stop, lock the phone, and from
+      Xcode's Debug menu (or by memory pressure) let the system terminate
+      earshot while the upload runs (not a swipe). → after the upload
+      finishes the app is relaunched in the background; on opening earshot the
+      row is Waiting, Transcribing or Done, never a second upload.
+- [ ] U10, protection. On a device, while an upload runs, check (Run tests on
+      device, or Files via Xcode container download) that
+      `Library/Application Support/Uploads` is excluded from backup with
+      protection "complete until first user authentication".
+
 ## Step 18: Mac capture spike (gate G3)
 
 **Passed 2026-11-30 on macOS 27.2.1 with Separate clocking; Combined fails

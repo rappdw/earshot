@@ -89,6 +89,10 @@ Each item is an action and the expected result.
 
 ## Step 18: Mac capture spike (gate G3)
 
+**Passed 2026-11-30 on macOS 27.2.1 with Separate clocking; Combined fails
+on macOS 27. Results and step 19 follow-ups are in
+`apps/steps/18-mac-capture-spike.md`, "G3 result".**
+
 One sitting of about 30 minutes, on your Mac with macOS 26, in a quiet room.
 Record from the selected input, and play through speakers the mic can hear
 (not headphones), except in the AirPods run. Each item is an action and the

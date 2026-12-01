@@ -910,6 +910,8 @@ entitlement was added (notifications need only the user's permission).
   20,000 runs) and never in 59,000 end-to-end runs. Two uncoordinated writers
   without a lock cannot close it fully; the CLI is retired at step 25. The
   orchestrator accepted it rather than add a deferred-discard design.
+  Step 20a corrects the window: it is a writer still inside `open()`, not any
+  writer holding a handle (see `apps/steps/20a-race-test.md`).
 - Known, not fixed: on a volume without hard links, a swapped CLI file that
   cannot be linked back stays as a hidden `.transcript.json.discard-*` file
   even when `transcript.json` is free (nothing is deleted; the event is

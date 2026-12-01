@@ -142,6 +142,13 @@ public enum PhoneMeetingsLocation {
         applicationSupport.appendingPathComponent(uploadStagingFolderName, isDirectory: true)
     }
 
+    public static let outgoingFolderName = "Outgoing"
+
+    /// temporaryDirectory/Outgoing: the files of a share in progress.
+    public static func outgoing(temporaryDirectory: URL) -> URL {
+        temporaryDirectory.appendingPathComponent(outgoingFolderName, isDirectory: true)
+    }
+
     public static let deletionQueueFileName = ".earmark-deletions.json"
 
     /// root/.earmark-deletions.json. Hidden, so the library never sees it.

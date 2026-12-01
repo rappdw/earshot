@@ -332,6 +332,18 @@ Pinned by step 07:
   goes in under the next free name (`-2`, `-3`, ... after the slug, `_2` when
   there is none), as a new recording does.
 
+Pinned by step 16:
+
+- **Type.** The iPhone app's `Info.plist` exports one type,
+  `UTTypeIdentifier` `$(EARSHOT_BUNDLE_ID_PREFIX).earshot.meeting-bundle`
+  (expanded at build time from the same xcconfig as the bundle ids),
+  `UTTypeDescription` `earshot meeting`, `UTTypeConformsTo` `public.data`
+  only, and `public.filename-extension` `earshotmeeting`. The iPhone declares
+  no document type: it sends bundles and never opens them. The Mac app
+  (step 22) exports the identical declaration and adds a `CFBundleDocumentTypes`
+  entry whose `LSItemContentTypes` is that identifier, so the two match by
+  identifier and by extension.
+
 ### 4.5 Settings
 
 - **In the Keychain:** the token. Device-only, not synchronizable, readable
@@ -566,6 +578,45 @@ Pinned by step 15. EarshotCore decides; the app wires it.
   transient status or 401 keep it and stop the drain. An entry still not
   deleted after an answer that was neither transient nor 401, 30 days after
   it was queued, is dropped. An unreadable file counts as empty.
+
+### 4.10 iPhone sharing and audio retention
+
+Pinned by step 16. EarshotCore decides (`MeetingShare`, `PhoneAudioRetention`);
+the app wires them.
+
+- **Share** (decision 16) offers "Send to earshot on a Mac" (a
+  `.earshotmeeting` bundle, 4.4, with an "Include audio" switch, on by
+  default when the meeting has audio) and "Share as text" (copies of
+  `transcript.md` and `notes.md`, bytes unchanged, named
+  `<folder name>-transcript.md` and `<folder name>-notes.md`, only those that
+  exist). Refused while the recording is unfinished.
+- **Outgoing files.** Each share is prepared in
+  `<tmp>/Outgoing/<UUID>/`. `Outgoing` and the share's folder are excluded
+  from backup and protected until first unlock before any file is written,
+  and the class is set again on the written files. The share's folder is
+  removed when the share sheet completes or is cancelled; anything left in
+  `Outgoing` is removed at launch.
+- **Share sheet.** `UIActivityViewController` with file URLs. Excluded: every
+  `UIActivity.ActivityType` constant Apple documents except `airDrop`
+  (`addToHomeScreen`, `addToReadingList`, `assignToContact`,
+  `collaborationCopyLink`, `collaborationInviteWithLink`, `copyToPasteboard`,
+  `mail`, `markupAsPDF`, `message`, `openInIBooks`, `postToFacebook`,
+  `postToFlickr`, `postToTencentWeibo`, `postToTwitter`, `postToVimeo`,
+  `postToWeibo`, `print`, `saveToCameraRoll`, `sharePlay`), and the people
+  suggestions row (`excludedActivitySectionTypes = .peopleSuggestions`).
+  Save to Files has no constant and stays. App extensions (Apple's and third
+  parties') have no documented constant and cannot be excluded; the options
+  screen says to choose AirDrop or Save to Files.
+- **Retention** (decision 14) applies 4.5's rule to the phone's meetings
+  folder, and also keeps the audio of a meeting whose recording is unfinished
+  (`.earshot-recording`) or that a share is reading. A summary job does not
+  keep audio: its input is the transcript. `meeting.json` is not changed
+  (as `earshot clean --purge-audio` leaves it). A sweep runs when the app
+  becomes active and at least 86,400 seconds have passed since this
+  process's last sweep (the first activation always sweeps; a clock moved
+  back counts as due), and an hourly check while the app stays active runs
+  the same test. A row shows "Audio removed" when the meeting has
+  `transcript.json` and no `far_remote` or `near_me` audio.
 
 ## 5. Privacy and security rules
 

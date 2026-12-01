@@ -16,6 +16,7 @@ struct MeetingScreen: View {
     @State private var tab = Tab.transcript
     @State private var page: TranscriptPageResult?
     @State private var notes: LibraryModel.NotesResult?
+    @State private var sharing: ShareTarget?
 
     private enum Tab: Hashable {
         case transcript
@@ -39,6 +40,18 @@ struct MeetingScreen: View {
         }
         .navigationTitle(route.title)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    sharing = ShareTarget(id: route.folderName, title: route.title)
+                } label: {
+                    Label("Share", systemImage: "square.and.arrow.up")
+                }
+            }
+        }
+        .sheet(item: $sharing) { target in
+            ShareOptionsSheet(target: target)
+        }
         .task { page = await transcriptions.transcriptPage(folderName: route.folderName) }
         .task(id: library.notesRevision[route.folderName] ?? 0) {
             notes = await library.notesText(folderName: route.folderName)

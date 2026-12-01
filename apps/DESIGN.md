@@ -98,6 +98,15 @@ folders (`Shared/Sources` and `Shared/Tests`; `iOS/App`, `iOS/Support` and
 `apps/ci/apple_config.py` (run by `make check`) holds the allowlist of keys
 each app may have.
 
+Each app's icon is an `AppIcon` set in its own asset catalog
+(`iOS/App/Assets.xcassets`, `macOS/App/Assets.xcassets`), drawn by
+`apps/ci/app_icon.py` with the Python standard library; `make check` fails if
+a set lacks a required size or its images differ from what the script draws.
+Developer-only UI (the Mac's Debug menu and its Capture Spike window) is
+compiled only under `#if DEBUG`, so Release and TestFlight builds never
+contain it; `make check` checks the sources and CI's macOS job checks the
+built binaries (step 22a).
+
 - **EarshotCore** owns: the earmark client, the job runner, the meeting folder
   format, library queries (list, pending, search), the meeting bundle,
   settings and retention rules. It reaches the network only through an
@@ -1051,3 +1060,8 @@ These are not the operator's. A planner may change one with a reason.
   device, both placed on one host-time origin ("Separate" clocking). Gate G3
   confirmed it on macOS 27; the "Combined" clocking (mic and tap in one
   aggregate) delivered only zeros there and was removed in step 19.
+- App icons are flat, opaque PNGs in asset catalogs (one 1024 px image for
+  the iPhone, the ten macOS sizes for the Mac), not an Icon Composer `.icon`
+  file (step 22a). A script can draw PNGs reproducibly in the sandbox; the
+  `.icon` format is made with Icon Composer on a Mac, and the system builds
+  the Liquid Glass layers from a flat image.

@@ -1,3 +1,4 @@
+#if DEBUG
 import AVFAudio
 import EarshotCore
 import Foundation
@@ -68,3 +69,4 @@ final class TestTonePlayer: @unchecked Sendable {
         }
     }
 }
+#endif

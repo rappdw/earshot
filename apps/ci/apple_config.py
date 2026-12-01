@@ -5,6 +5,9 @@ Run as `python3 -I apps/ci/apple_config.py` with one of:
   --check-manifest FILE --platform P       check a privacy manifest (iOS, macOS)
   --signed-entitlements FILE --source FILE compare signed entitlements to the file
   --pick-simulator                         simctl JSON on stdin, prints a UDID
+  --debug-marker DIR --expect present|absent
+                                           scan a built Mac app's binaries for the
+                                           Capture Spike type name
 Exit 0 when fine, 1 with one line per problem on stderr, 2 on bad usage.
 
 --check fails on any iCloud, ubiquity or CloudKit key or API, an entitlement
@@ -14,7 +17,9 @@ that git does not ignore, a direct logging call (print, NSLog, os_log, Logger,
 OSLog) outside Shared/Sources/OSLogSink.swift (logging goes through
 AppLogger), and a synchronizable Keychain item (the Keychain item must stay
 on this device). The word scan is blunt on purpose: a comment that
-names those services fails too.
+names those services fails too. It also fails when a Capture Spike name, the
+"Debug" menu or the "capture-spike" window id appears in macOS/App or
+Shared/Sources outside `#if DEBUG`, so Release builds hold no developer-only UI.
 """
 import argparse
 import json
@@ -57,6 +62,13 @@ MANIFEST_REASONS = {"iOS": {"C617.1"}, "macOS": {"C617.1", "3B52.1"}}
 IGNORED_PATHS = ["apps/local.xcconfig", "apps/Earshot.xcodeproj/project.pbxproj",
                  "apps/.tools/xcodegen", "apps/DerivedData/x"]
 SIGNED_EXTRA_ALLOWED = frozenset({"com.apple.security.get-task-allow"})
+
+DEBUG_ONLY_SYMBOLS = re.compile(
+    r"\b(CaptureSpikeView|CaptureSpikeModel|CaptureSpikeScene|TestTonePlayer"
+    r"|OpenCaptureSpikeButton)\b|CommandMenu\(\s*\"Debug\"|\"capture-spike\"")
+DEBUG_ONLY_DIRS = ("macOS/App", "Shared/Sources")     # relative to apps/
+DEBUG_ANCHOR = "macOS/App/EarshotMacApp.swift"         # relative to apps/
+DEBUG_BINARY_MARKER = b"CaptureSpikeView"
 
 SANDBOX = "com.apple.security.app-sandbox"
 FILE_TIMESTAMP = "NSPrivacyAccessedAPICategoryFileTimestamp"
@@ -181,6 +193,53 @@ def pick_simulator(simctl: dict) -> str:
     return best[1]
 
 
+def _debug_condition(condition: str) -> bool:
+    """True when `#if condition` holds only in Debug builds."""
+    if "||" in condition:
+        return False
+    return any(term.strip() == "DEBUG" for term in condition.split("&&"))
+
+
+def check_debug_only(root: Path) -> list[str]:
+    problems: list[str] = []
+    apps = root / "apps"
+    matched = False
+    for d in DEBUG_ONLY_DIRS:
+        for path in _files(apps / d, {".swift"}):
+            stack: list[bool] = []   # True for a Debug-only frame
+            for n, line in enumerate(_read(path).splitlines(), 1):
+                text = line.strip()
+                if text.startswith("#if "):
+                    stack.append(_debug_condition(text[4:].split("//")[0]))
+                elif text.startswith("#elseif") or text.startswith("#else"):
+                    if stack:
+                        stack[-1] = False
+                elif text.startswith("#endif"):
+                    if stack:
+                        stack.pop()
+                if DEBUG_ONLY_SYMBOLS.search(line):
+                    matched = True
+                    if not any(stack):
+                        problems.append(f"{_rel(root, path)}:{n}: "
+                                        f"debug-only symbol outside #if DEBUG: {text}")
+    if (apps / DEBUG_ANCHOR).is_file() and not matched:
+        problems.append("apps/macOS/App: no debug-only symbol found; update DEBUG_ONLY_SYMBOLS")
+    return problems
+
+
+def debug_marker_problems(directory: Path, expect: str) -> list[str]:
+    files = [p for p in sorted(directory.rglob("*")) if p.is_file()] if directory.is_dir() else []
+    if not files:
+        return [f"{directory}: missing or holds no files"]
+    found = any(DEBUG_BINARY_MARKER in p.read_bytes() for p in files)
+    name = DEBUG_BINARY_MARKER.decode()
+    if expect == "present" and not found:
+        return [f"{directory}: {name} not found (expected in a Debug build)"]
+    if expect == "absent" and found:
+        return [f"{directory}: {name} found (Release builds must not contain the Capture Spike)"]
+    return []
+
+
 def check_tree(root: Path, use_git: bool = True) -> list[str]:
     problems: list[str] = []
     apps = root / "apps"
@@ -278,7 +337,10 @@ def check_tree(root: Path, use_git: bool = True) -> list[str]:
         if m and not m.group(1).startswith("$(EARSHOT_BUNDLE_ID_PREFIX)."):
             problems.append(f"apps/project.yml:{n}: bundle id must start with $(EARSHOT_BUNDLE_ID_PREFIX).")
 
-    # 7. ignored paths
+    # 7. developer-only UI only under #if DEBUG
+    problems += check_debug_only(root)
+
+    # 8. ignored paths
     if use_git and (root / ".git").exists():
         for path in IGNORED_PATHS:
             try:
@@ -307,14 +369,18 @@ def main(argv=None) -> int:
     ap.add_argument("--signed-entitlements", metavar="FILE", type=Path)
     ap.add_argument("--source", type=Path)
     ap.add_argument("--pick-simulator", action="store_true")
+    ap.add_argument("--debug-marker", metavar="DIR", type=Path)
+    ap.add_argument("--expect", choices=["present", "absent"])
     try:
         args = ap.parse_args(argv)
     except SystemExit as e:
         return 2 if e.code else 0
     modes = [args.check, args.check_manifest is not None,
-             args.signed_entitlements is not None, args.pick_simulator]
+             args.signed_entitlements is not None, args.pick_simulator,
+             args.debug_marker is not None]
     if sum(modes) != 1:
-        print("usage: give exactly one of --check, --check-manifest, --signed-entitlements, --pick-simulator",
+        print("usage: give exactly one of --check, --check-manifest, --signed-entitlements, "
+              "--pick-simulator, --debug-marker",
               file=sys.stderr)
         return 2
     if args.check:
@@ -328,6 +394,11 @@ def main(argv=None) -> int:
         if data is not None:
             problems += check_manifest(data, args.platform)
         return _report(problems)
+    if args.debug_marker is not None:
+        if args.expect is None:
+            print("--debug-marker needs --expect", file=sys.stderr)
+            return 2
+        return _report(debug_marker_problems(args.debug_marker, args.expect))
     if args.signed_entitlements is not None:
         if args.source is None:
             print("--signed-entitlements needs --source", file=sys.stderr)

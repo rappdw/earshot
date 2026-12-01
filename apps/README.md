@@ -45,7 +45,8 @@ make check-apple
 ```
 
 It runs the EarshotCore tests, both apps' tests, a Release build of each app,
-and checks the signed Mac entitlements and the privacy manifests.
+and checks the signed Mac entitlements, the privacy manifests, the icons in
+the built bundles, and that the Release Mac app has no Debug menu.
 
 ## Rules
 
@@ -61,6 +62,11 @@ and checks the signed Mac entitlements and the privacy manifests.
 - App test code does not `import EarshotCore` or name its types. The test
   bundles reach it only through the host app, so app-layer types expose
   Foundation-typed seams for tests.
+- App icons are regenerated with `python3 -I apps/ci/app_icon.py --write`
+  after changing the script, never edited by hand. `make check` fails if a
+  set is incomplete or its images differ from the script.
+- Developer-only UI goes under `#if DEBUG`. `make check` refuses the Capture
+  Spike names outside it.
 - Do not put a bundle id or team in `project.yml`. They come from the xcconfig
   files.
 

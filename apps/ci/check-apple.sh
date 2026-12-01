@@ -175,6 +175,16 @@ python3 -I "${APPS}/ci/apple_config.py" \
 python3 -I "${APPS}/ci/apple_config.py" \
   --check-manifest "${MAC_APP}/Contents/Resources/PrivacyInfo.xcprivacy" --platform macOS
 
+echo "check-apple: checking the app icons in the built bundles"
+python3 -I "${APPS}/ci/app_icon.py" \
+  --check-bundle "${DERIVED}/Build/Products/Release-iphoneos/EarshotiOS.app" --platform iOS
+python3 -I "${APPS}/ci/app_icon.py" --check-bundle "${MAC_APP}" --platform macOS
+
+echo "check-apple: checking the Debug menu is in Debug builds only"
+python3 -I "${APPS}/ci/apple_config.py" \
+  --debug-marker "${DERIVED}/Build/Products/Debug/EarshotMac.app/Contents/MacOS" --expect present
+python3 -I "${APPS}/ci/apple_config.py" --debug-marker "${MAC_APP}/Contents/MacOS" --expect absent
+
 if [ "${CI:-}" = "true" ]; then
   STATUS="$(git -C "${ROOT}" status --porcelain)"
   if [ -n "${STATUS}" ]; then

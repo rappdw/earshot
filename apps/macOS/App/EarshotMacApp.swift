@@ -17,14 +17,18 @@ struct EarshotMacApp: App {
                 .onOpenURL { url in delegate.importer.receive([url]) }
         }
         .handlesExternalEvents(matching: ["*"])
+        #if DEBUG
         .commands {
             CommandMenu("Debug") {
                 OpenCaptureSpikeButton()
             }
         }
-        Window("Capture Spike", id: "capture-spike") {
+        #endif
+        #if DEBUG
+        Window("Capture Spike", id: CaptureSpikeScene.windowID) {
             CaptureSpikeView()
         }
+        #endif
         MenuBarExtra {
             RecorderMenuView(recorder: delegate.recorder, app: delegate.app, transcription: delegate.transcription)
         } label: {
@@ -35,17 +39,5 @@ struct EarshotMacApp: App {
             SettingsView(model: delegate.app.makeSettingsModel(), app: delegate.app)
                 .frame(minWidth: 480, minHeight: 420)
         }
-    }
-}
-
-/// A menu item that opens the Capture Spike window.
-struct OpenCaptureSpikeButton: View {
-    @Environment(\.openWindow) private var openWindow
-
-    var body: some View {
-        Button("Capture Spike\u{2026}") {
-            openWindow(id: "capture-spike")
-        }
-        .keyboardShortcut("r", modifiers: [.option, .command])
     }
 }

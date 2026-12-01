@@ -311,6 +311,110 @@ class SynchronizableTests(SwiftScanTests):
         self.allowed(self.PATH, "let ok = query[kSecAttrSynchronizable as String] as? Bool == false\n")
 
 
+class DebugOnlyTests(SwiftScanTests):
+    LABEL = "debug-only symbol outside #if DEBUG"
+    MAC = "macOS/App/Spike.swift"
+
+    def test_symbol_inside_if_debug_is_allowed(self):
+        self.allowed(self.MAC, "#if DEBUG\nstruct CaptureSpikeView {}\n#endif\n")
+
+    def test_symbol_outside_if_debug_is_refused(self):
+        self.refused(self.MAC, "struct CaptureSpikeView {}\n", self.LABEL)
+
+    def test_symbol_after_endif_is_refused(self):
+        self.refused(self.MAC, "#if DEBUG\n#endif\nlet t = TestTonePlayer()\n", self.LABEL)
+
+    def test_symbol_in_else_branch_is_refused(self):
+        self.refused(self.MAC, "#if DEBUG\n#else\nlet m = CaptureSpikeModel()\n#endif\n", self.LABEL)
+
+    def test_not_debug_condition_is_refused(self):
+        self.refused(self.MAC, "#if !DEBUG\nlet m = CaptureSpikeModel()\n#endif\n", self.LABEL)
+
+    def test_debug_and_os_condition_is_allowed(self):
+        self.allowed(self.MAC, "#if os(macOS) && DEBUG\nlet m = CaptureSpikeModel()\n#endif\n")
+
+    def test_debug_or_condition_is_refused(self):
+        self.refused(self.MAC, "#if DEBUG || os(iOS)\nlet m = CaptureSpikeModel()\n#endif\n", self.LABEL)
+
+    def test_nested_if_inside_debug_is_allowed(self):
+        self.allowed(self.MAC, "#if DEBUG\n#if os(macOS)\nlet m = CaptureSpikeModel()\n#endif\n"
+                     "let n = TestTonePlayer()\n#endif\n")
+
+    def test_window_id_string_outside_debug_is_refused(self):
+        self.refused(self.MAC, 'let id = "capture-spike"\n', self.LABEL)
+
+    def test_debug_command_menu_outside_debug_is_refused(self):
+        self.refused(self.MAC, 'CommandMenu("Debug") { }\n', self.LABEL)
+
+    def test_shared_sources_are_scanned(self):
+        self.refused("Shared/Sources/S.swift", "let b = OpenCaptureSpikeButton()\n", self.LABEL)
+
+    def test_tests_folder_is_not_scanned(self):
+        self.allowed("macOS/Tests/X.swift", "let b = CaptureSpikeView()\n")
+
+    def test_anchor_without_symbols_is_refused(self):
+        found = self.swift("macOS/App/EarshotMacApp.swift", "import SwiftUI\n")
+        self.assertTrue(any("no debug-only symbol found" in p for p in found), found)
+
+    def test_anchor_with_symbols_inside_debug_is_allowed(self):
+        self.allowed("macOS/App/EarshotMacApp.swift",
+                     "#if DEBUG\nWindow(\"x\", id: \"capture-spike\") { }\n#endif\n")
+
+    def test_repository_has_no_debug_only_problems(self):
+        self.assertEqual(ac.check_debug_only(ac.ROOT), [])
+
+
+class DebugMarkerTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.dir = Path(self._tmp.name) / "MacOS"
+
+    def binary(self, rel, marker):
+        path = self.dir / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"\x00\x01junk" + (ac.DEBUG_BINARY_MARKER if marker else b"other") + b"\x00")
+
+    def test_present_found_passes(self):
+        self.binary("EarshotMac", True)
+        self.assertEqual(ac.debug_marker_problems(self.dir, "present"), [])
+
+    def test_present_missing_fails(self):
+        self.binary("EarshotMac", False)
+        found = ac.debug_marker_problems(self.dir, "present")
+        self.assertTrue(any("not found" in p for p in found), found)
+
+    def test_absent_missing_passes(self):
+        self.binary("EarshotMac", False)
+        self.assertEqual(ac.debug_marker_problems(self.dir, "absent"), [])
+
+    def test_absent_found_fails(self):
+        self.binary("EarshotMac", True)
+        found = ac.debug_marker_problems(self.dir, "absent")
+        self.assertTrue(any("found (Release" in p for p in found), found)
+
+    def test_marker_in_nested_file_is_found(self):
+        self.binary("EarshotMac", False)
+        self.binary("lib/EarshotMac.debug.dylib", True)
+        self.assertEqual(ac.debug_marker_problems(self.dir, "present"), [])
+        self.assertNotEqual(ac.debug_marker_problems(self.dir, "absent"), [])
+
+    def test_empty_or_missing_directory_fails(self):
+        self.assertTrue(any("missing or holds no files" in p
+                            for p in ac.debug_marker_problems(self.dir, "absent")))
+        self.dir.mkdir()
+        self.assertTrue(any("missing or holds no files" in p
+                            for p in ac.debug_marker_problems(self.dir, "absent")))
+
+    def test_cli_requires_expect(self):
+        self.binary("EarshotMac", True)
+        run = lambda *a: subprocess.run([sys.executable, "-I", str(HERE / "apple_config.py"), *a],
+                                        capture_output=True, text=True).returncode
+        self.assertEqual(run("--debug-marker", str(self.dir)), 2)
+        self.assertEqual(run("--debug-marker", str(self.dir), "--expect", "present"), 0)
+        self.assertEqual(run("--debug-marker", str(self.dir), "--expect", "absent"), 1)
+
+
 class SignedTests(unittest.TestCase):
     def source(self):
         return {k: True for k in MAC_KEYS}

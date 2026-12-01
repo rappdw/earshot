@@ -1,3 +1,4 @@
+#if DEBUG
 import AVFoundation
 import EarshotCore
 import Foundation
@@ -256,3 +257,4 @@ final class CaptureSpikeModel {
         return now >= reference ? Double(now - reference) / 1e9 : 0
     }
 }
+#endif

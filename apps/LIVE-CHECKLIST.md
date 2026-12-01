@@ -174,7 +174,8 @@ are used by later items.
       Install. → TestFlight shows version 0.1.0 and the build number Xcode
       assigned; the Home screen label is "earshot". If the build is not
       offered, add it to the tester group by hand (`RELEASE.md` section 4
-      step 7).
+      step 7). The Home screen icon is a light dot and three arcs on dark
+      blue-green, not a blank or grid placeholder.
       Covers: RELEASE.
 - [ ] **16.** Open earshot. → the setup screen. Enter the URL and the item 3
       token, tap Check. → "earmark accepted the address and the token." No
@@ -501,6 +502,15 @@ Collected as steps merge; step 23 orders them into one sitting.
       decision.
 - [ ] D8, Mac lost folder: move or delete the meetings folder, relaunch. →
       "earshot can no longer open the meetings folder..." with Choose.
+- [ ] A1 (Step 22a.) Upload a Mac build to App Store Connect (step 23's
+      runbook). → The upload is accepted with no icon error (such as
+      ITMS-90236 or ITMS-90717).
+- [ ] A2 (Step 22a.) Install the Mac TestFlight build and open it. → The
+      Dock, Finder and Launchpad show the dot-and-arcs icon in the system's
+      rounded shape; the menu bar has no Debug menu, and Option-Command-R
+      does nothing.
+- [ ] A3 (Step 22a.) Run EarshotMac from Xcode (Debug). → The Debug menu has
+      Capture Spike…, and Option-Command-R opens the Capture Spike window.
 - [ ] M1 (Step 19.) Build and run EarshotMac from Xcode on your Mac (your
       team, Debug). → A waveform symbol appears in the menu bar. Click it.
       → A small window with Title, Call / In person, Save to (set to your

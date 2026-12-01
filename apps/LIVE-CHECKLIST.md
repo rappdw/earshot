@@ -657,6 +657,69 @@ Collected as steps merge; step 23 orders them into one sitting.
       → Shown as typed; clicking the URL does nothing; no link styling.
 - [ ] L15 (Step 21.) Watch Little Snitch or `nettop` during L1 to L12. →
       Traffic only to the earmark host.
+- [ ] B1 (Step 22.) Open earshot on the existing CLI archive and click
+      Pending. → the same meetings as `earshot pending` in Terminal, with
+      lengths and sizes in MB that match its columns (length in earshot's
+      `H:MM:SS` form), and the hidden ignored count when there are ignored
+      ones.
+- [ ] B2 (Step 22.) Note `shasum` of an old CLI call's `near_me.wav` and
+      `far_remote.wav`, then click Transcribe on it. → Uploading, Waiting,
+      Transcribing, then the row leaves Pending and the library shows a
+      transcript with your name and `REMOTE`. `shasum` and `ls -l` of both
+      WAVs are unchanged; the folder has `transcript.json` and `transcript.md`
+      and no `.earmark.json`; `~/Library/Containers/<bundle
+      id>/Data/Library/Application Support/Transcription/Uploads` is empty.
+- [ ] B3 (Step 22.) Transcribe an old in-person CLI recording. → speakers are
+      `ROOM`.
+- [ ] B4 (Step 22.) Transcribe a long CLI meeting and quit earshot while it
+      shows Transcribing; relaunch. → it continues to Done without uploading
+      again (earmark's log shows one upload).
+- [ ] B5 (Step 22.) Ignore a pending meeting. → it leaves the list; `ls -a`
+      shows `.earshot-ignore`; `earshot pending` no longer lists it. Turn on
+      Show Ignored, click Stop Ignoring. → it is back and the marker is gone.
+- [ ] B6 (Step 22.) Delete Recording… on a pending meeting. → the confirmation
+      names it; after Delete the folder is gone from Finder.
+- [ ] B7 (Step 22.) Click Ignore on a meeting showing Uploading or
+      Transcribing. → no Ignore button is offered; from the library row delete
+      is refused with "This meeting is being transcribed...".
+- [ ] B8 (Step 22.) Start `earshot rec` in Terminal. → its folder does not
+      appear in Pending while it records; it appears after you stop it.
+- [ ] B9 (Step 22.) Transcribe the largest old CLI WAV meeting you have
+      (ideally over an hour, 48 kHz). → it uploads (earmark does not answer
+      413), the app stays responsive during the conversion, and Little Snitch
+      or `nettop` shows traffic only to the earmark host.
+- [ ] I1 (Step 22.) On the iPhone, share a transcribed meeting with "Include
+      audio" on and choose AirDrop to this Mac. → On the Mac the file is
+      received and earshot comes forward with an Import sheet showing the
+      meeting's title and date, "With transcript", "With audio", and Save to
+      preset to your default context. Click Import. → the library shows All
+      meetings with the meeting selected and its transcript; Finder shows the
+      folder under that context with `meeting.json`, `transcript.json`,
+      `transcript.md` and the audio; the `.earshotmeeting` stays in Downloads.
+- [ ] I2 (Step 22.) AirDrop an iPhone meeting that has no transcript yet (for
+      example recorded with earmark unreachable). → it imports and appears in
+      Pending as "In person"; it is not transcribed until you click
+      Transcribe; then the speaker is `ROOM`.
+- [ ] I3 (Step 22.) Open the same bundle again from Downloads. → "A meeting
+      named ... is already in the library." Import as Copy → a `-2` folder;
+      repeat and Cancel → nothing new in Finder.
+- [ ] I4 (Step 22.) Close the library window (app still in the menu bar) and
+      double-click a bundle in Finder. → the library window opens with the
+      Import sheet. Quit earshot and double-click again. → earshot launches
+      and shows the sheet.
+- [ ] I5 (Step 22.) Drag a bundle onto the library window, then onto earshot's
+      Dock icon while it is running. → the Import sheet both times. Drag a
+      `.txt` file onto the window. → nothing happens.
+- [ ] I6 (Step 22.) Make a damaged bundle (`cp` one, then change a byte in the
+      middle with a hex editor, or rename a text file to `x.earshotmeeting`)
+      and open it. → "earshot could not import this file: ... Nothing was
+      added to the library." and `ls -a` of the meetings folder and both
+      context folders shows no new folder and no `.import-*`.
+- [ ] I7 (Step 22.) Finder Get Info on a `.earshotmeeting`. → Kind "earshot
+      meeting", Open with earshot (default).
+- [ ] I8 (Step 22.) Open a bundle while earshot shows its setup screen (for
+      example after removing the token). → no sheet yet; after setup is saved
+      the library appears with the Import sheet.
 
 ## Step 18: Mac capture spike (gate G3)
 

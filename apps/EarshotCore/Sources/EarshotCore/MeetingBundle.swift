@@ -123,6 +123,8 @@ public enum MeetingBundle {
     public static let fileExtension = "earshotmeeting"
     public static let chunkSize = 1 << 20
     public static let maxFolderNameBytes = 230
+    /// Name prefix of the hidden folder an import copies into before it moves into place.
+    public static let importStagingPrefix = ".import-"
 
     /// "<folder name>.earshotmeeting".
     public static func fileName(for folder: MeetingFolder) -> String {
@@ -331,7 +333,7 @@ public enum MeetingBundle {
         }
 
         try fm.createDirectory(at: parent, withIntermediateDirectories: true)
-        let staging = parent.appendingPathComponent(".import-\(UUID().uuidString)", isDirectory: true)
+        let staging = parent.appendingPathComponent("\(importStagingPrefix)\(UUID().uuidString)", isDirectory: true)
         try fm.createDirectory(at: staging, withIntermediateDirectories: false)
         var moved = false
         defer { if !moved { try? fm.removeItem(at: staging) } }

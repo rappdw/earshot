@@ -18,9 +18,16 @@ public enum MacTranscriptionRoute: Sendable, Equatable {
     /// 5. .none
     public static func choose(folder: MeetingFolder, record: MeetingRecord,
                               userName: String?) -> MacTranscriptionRoute {
+        choose(folder: folder, isInPerson: record.isInPerson, userName: userName)
+    }
+
+    /// The same rules with the mode given: used for meetings whose record
+    /// may be missing (the CLI's), which count as calls.
+    public static func choose(folder: MeetingFolder, isInPerson: Bool,
+                              userName: String?) -> MacTranscriptionRoute {
         let near = usableAudio(folder, .near)
         let far = usableAudio(folder, .far)
-        if record.isInPerson {
+        if isInPerson {
             guard let far else { return .none }
             return .single(channel: .far, audio: far, speaker: SpeakerLabel.room)
         }

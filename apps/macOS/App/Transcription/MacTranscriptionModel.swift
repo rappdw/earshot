@@ -116,7 +116,8 @@ final class MacTranscriptionModel {
         logger: AppLogger, deletionLogger: AppLogger,
         isReady: @escaping @MainActor () -> Bool,
         onTokenRejected: @escaping @MainActor () -> Void,
-        askForNotifications: @escaping @Sendable () async -> Void
+        askForNotifications: @escaping @Sendable () async -> Void,
+        converter: any UploadAudioConverting = NoUploadConverter()
     ) -> MacTranscriptionModel {
         let deletions = EarmarkDeletionQueue(
             fileURL: MacTranscriptionLocation.deletionQueue(applicationSupport: support),
@@ -126,7 +127,7 @@ final class MacTranscriptionModel {
             clock: SystemClock(), timeZone: .current, logger: logger,
             makeClient: makeClient, settings: settings, notify: notify,
             itemChanged: { item in await relay.itemChanged(item) },
-            deletions: deletions)
+            deletions: deletions, converter: converter)
         let model = MacTranscriptionModel(
             transcriber: MacTranscriber(environment: environment), deletions: deletions, isReady: isReady,
             onTokenRejected: onTokenRejected, askForNotifications: askForNotifications)
@@ -163,7 +164,8 @@ final class MacTranscriptionModel {
             logger: logger, deletionLogger: AppLogger.app("deletion"),
             isReady: { [weak app] in app?.screen == .ready },
             onTokenRejected: { [weak app] in app?.tokenRejected() },
-            askForNotifications: { await MacNotifications.askOnce() })
+            askForNotifications: { await MacNotifications.askOnce() },
+            converter: UploadAudioConverter())
     }
 
     /// Sets the recorder's two hooks.
@@ -212,6 +214,12 @@ final class MacTranscriptionModel {
             await transcriber.retry(id: id)
             await self?.holdActivityWhileBusy()
         }
+    }
+
+    /// A job was started from outside this model (the pending view's Transcribe):
+    /// holds the activity while it runs.
+    func noteWorkStarted() {
+        Task { [weak self] in await self?.holdActivityWhileBusy() }
     }
 
     /// A recording was saved: ask once about notifications (the user just

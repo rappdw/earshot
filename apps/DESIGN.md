@@ -356,6 +356,28 @@ Pinned by step 19 (Mac recording):
   it resolves into a Trash folder, or it is not a directory), the recording
   stays in staging and the app sends the user to choose the folder again.
 
+Pinned by step 22 (Mac upload conversion):
+
+- **Which files.** A meeting the Mac app did not record (no `profile` `mac`:
+  the CLI's, the iPhone's, or one without a readable `meeting.json`) has each
+  channel file it uploads converted, unless the file's header says it is
+  already FLAC at 16000 Hz with one channel. `.wav` files are always
+  converted; so is any other FLAC (the CLI's `earshot clean` kept the
+  recording's rate and channel count) and any file whose header cannot be
+  read. The Mac app's own recordings upload as step 20 sends them.
+- **How.** The Mac reads the source with AVFoundation, mixes its channels to
+  one by averaging, resamples to 16 kHz through the step 19 FLAC writer, and
+  writes `near.flac` or `far.flac` (as `python/transcribe.py` names its
+  upload) into `<Application Support>/Transcription/Uploads/convert-<UUID>/`.
+  The written length must be within 1600 frames of the source's length at
+  16 kHz. The folder is removed when the submit ends, whatever its outcome;
+  a pass that starts with no job running removes every `convert-*` folder
+  left there. The original file is only read: nothing in the meeting folder
+  changes except the job state and the transcript files.
+- **Request key.** Computed over the original files (name, size, mtime), as
+  `request_key` in `python/transcribe.py` does, so the CLI and the app resume
+  each other's single-channel jobs.
+
 ### 4.4 Meeting bundle
 
 A single file with the extension `.earshotmeeting`: a standard ZIP archive with
@@ -404,6 +426,36 @@ Pinned by step 16:
   (step 22) exports the identical declaration and adds a `CFBundleDocumentTypes`
   entry whose `LSItemContentTypes` is that identifier, so the two match by
   identifier and by extension.
+
+Pinned by step 22 (Mac import):
+
+- **Declaration.** The Mac `Info.plist` holds the same
+  `UTExportedTypeDeclarations` entry as the iPhone's, byte for byte in value,
+  and one `CFBundleDocumentTypes` entry: `CFBundleTypeName` `earshot meeting`,
+  `CFBundleTypeRole` `Viewer`, `LSHandlerRank` `Owner`, `LSItemContentTypes`
+  the identifier. No `NSDocumentClass`, no URL types, no new entitlement: a
+  file the user opens or drops is reachable through the sandbox's
+  user-intent grant.
+- **Receiving.** Finder, the Dock icon and AirDrop's "open" reach the app as an
+  open-document event, which SwiftUI routes to the library `Window` scene
+  (`handlesExternalEvents(matching: ["*"])` on the scene,
+  `handlesExternalEvents(preferring: ["*"], allowing: ["*"])` and `onOpenURL`
+  on its content), opening the window when it is closed. Drag and drop onto the
+  library window uses `dropDestination(for: URL.self)`. Only file URLs whose
+  extension is `earshotmeeting` (any case) are taken; anything else is ignored.
+  The app does not implement `application(_:open:)` and has no `DocumentGroup`.
+- **Flow.** Files are queued and handled one at a time, only once the app is
+  ready (4.5's launch routing). Each is inspected first (step 07's checks,
+  writing nothing); an invalid one is explained and nothing is written. A
+  valid one shows its title, date, and whether it has a transcript and audio,
+  and asks where to save it: Business, Personal or the meetings folder itself,
+  preset to the settings' default context. The import refuses a collision
+  (any of the three locations) and says so, offering "Import as Copy" (the
+  next free name, `-2` and so on). On success the library shows All meetings
+  with the new meeting selected. The bundle file is left where it is.
+- **Leftovers.** Before each import, every `.import-*` folder directly in the
+  meetings folder, `business/` and `personal/` (left by an import that a crash
+  cut short) is removed. Imports never run two at a time.
 
 ### 4.5 Settings
 
@@ -729,8 +781,15 @@ Pinned by step 20. EarshotCore's `MacTranscriber` decides; the app wires it.
   `meeting.json` is readable and has `profile` `mac`, with no
   `transcript.json`, no `.earshot-recording`, no `.earshot-ignore`, and the
   route's channel audio at 1024 bytes or more each. Meetings the CLI or the
-  iPhone made are left alone, pending or not; the pending view (step 22) is
-  where they are transcribed. A pass never reads or writes their files.
+  iPhone made are left alone, pending or not, until the user clicks
+  Transcribe in the pending view (4.13). From then on the meeting is taken in
+  this process, and after a relaunch it stays taken while the route's slot in
+  `.earmark.json` holds a state the app wrote (it has `started_at`, as 4.12
+  uses for summaries). A pass reads the `.earmark.json` of such a meeting
+  only when the scan says it has one, and never touches one the CLI is still
+  recording into (4.6). It is routed by the rule below with `mode` read from
+  `meeting.json` (a missing or unreadable record counts as a call, as the CLI
+  does), and its audio is converted for upload (4.3, step 22).
 - **When.** A pass runs after every delivery pass of the recorder (so after
   each stop, after launch recovery and after a folder is chosen), on Retry,
   when the app becomes active, when the Mac wakes, and every 300 seconds while
@@ -871,6 +930,42 @@ Pinned by step 21. EarshotCore decides (`MacMeetingsLocation`,
   coalesced (one runs, one more is queued). The list is also reloaded when the
   app becomes active. If the stream cannot start, the library also reloads
   every 60 seconds.
+
+### 4.13 Mac pending backlog
+
+Pinned by step 22. EarshotCore decides (`MacPendingRow`, `MacPendingActions`,
+`MacTranscriber.transcribe(id:)`); the app wires it.
+
+- **Where.** A "Pending" item in the library sidebar, below the sections, with
+  the count of pending meetings that are not ignored. Selecting it lists them;
+  selecting a row opens the meeting's detail as any other row does.
+- **List.** `LibraryPending.select` over the library scan (4.6), in its order,
+  with no "recording" set (the app's own recordings are never in the meetings
+  folder while live). A row shows the title (else the folder name), the date,
+  the length (`RecordingTimeText.elapsed` of 4.6's duration, else "Length
+  unknown"), the size of its channel audio as `earshot pending` prints it
+  (bytes / 1,000,000, rounded half to even, then ` MB`), call or in person,
+  the context, and the transcription status (4.11, Mac wording) when there is
+  one. Below the list: "N ignored recordings hidden." when there are any, and
+  a "Show Ignored" switch that adds them, marked "Ignored".
+- **Actions** of a row that is not ignored and whose status is none, failed or
+  waiting for earmark: Transcribe, Ignore, Delete Recording…. A row being
+  uploaded, waiting or transcribed offers none. An ignored row offers Stop
+  Ignoring and Delete Recording….
+- **Transcribe** is refused, with a message, when the folder is gone, the
+  recording is unfinished or the CLI is still recording into it (4.6), it is
+  being delivered (4.12), it has a transcript, it is ignored, or it has no
+  channel audio of 1024 bytes or more. Otherwise `MacTranscriber` takes the
+  meeting (4.11) and runs a pass with a retry for it, so a saved failure
+  starts over.
+- **Ignore** writes `.earshot-ignore` (step 06), as `earshot pending`'s
+  ignore does. It is refused while the folder is gone, unfinished, recorded
+  into by the CLI, or being transcribed (the transcriber's reservation, 4.12,
+  is held while the marker is written), and it drops the transcriber's
+  request. **Stop Ignoring** removes the marker.
+- **Delete Recording** is the library's delete (4.12), with the same
+  confirmation and refusals: the whole meeting folder goes, as `earshot
+  pending`'s delete does.
 
 ## 5. Privacy and security rules
 

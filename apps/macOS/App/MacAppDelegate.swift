@@ -9,6 +9,8 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate {
     let recorder: MacRecorderModel
     let transcription: MacTranscriptionModel
     let library: MacLibraryModel
+    let pending: MacPendingModel
+    let importer: MacBundleImportModel
 
     override init() {
         let app = AppModel(services: .live())
@@ -22,6 +24,12 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate {
         let library = MacLibraryModel.live(app: app, transcription: transcription)
         library.connect(recorder: recorder)
         self.library = library
+        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let pending = MacPendingModel(library: library, transcription: transcription, support: support,
+                                      timeZone: .current)
+        pending.connect()
+        self.pending = pending
+        self.importer = MacBundleImportModel(library: library, transcription: transcription, app: app)
         super.init()
     }
 

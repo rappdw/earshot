@@ -98,6 +98,8 @@ final class MacLibraryModel {
     }
 
     static let goneText = "This meeting is no longer in the meetings folder."
+    /// The sidebar's Pending item. Not a MacLibrarySection: the pending view has its own list.
+    static let pendingSectionID = "pending"
 
     private(set) var sidebar: [SidebarEntry] = []
     /// The selected section's raw value.
@@ -114,6 +116,8 @@ final class MacLibraryModel {
 
     private var libraryRows: [MacLibraryRow] = []
     @ObservationIgnored private var scan: LibraryScan?
+    /// Called with each successful scan, after the rows are rebuilt.
+    @ObservationIgnored var onScan: (@MainActor (LibraryScan) -> Void)?
     private var statuses: [String: SummaryStatus] = [:]
 
     @ObservationIgnored private let transcription: MacTranscriptionModel
@@ -279,8 +283,11 @@ final class MacLibraryModel {
 
     var isSearching: Bool { SearchQuery(searchText) != nil }
 
+    /// The meetings folder as the app holds it now; nil when there is none.
+    var meetingsRoot: URL? { rootProvider() }
+
     func selectSection(_ raw: String) {
-        guard MacLibrarySection(rawValue: raw) != nil else { return }
+        guard MacLibrarySection(rawValue: raw) != nil || raw == Self.pendingSectionID else { return }
         section = raw
         rebuildRows()
     }
@@ -345,8 +352,11 @@ final class MacLibraryModel {
         sidebar = MacLibrarySidebarItem.items(for: result).map {
             SidebarEntry(id: $0.section.rawValue, title: $0.section.title, count: $0.count)
         }
-        if !sidebar.contains(where: { $0.id == section }) { section = MacLibrarySection.all.rawValue }
+        if section != Self.pendingSectionID, !sidebar.contains(where: { $0.id == section }) {
+            section = MacLibrarySection.all.rawValue
+        }
         rebuildRows()
+        onScan?(result)
         if let key = selection {
             if result.entries.contains(where: { MacMeetingsLocation.key(for: $0) == key }) {
                 reloadDetail()
@@ -355,6 +365,14 @@ final class MacLibraryModel {
             }
         }
         startWatcherIfNeeded(root: root)
+    }
+
+    /// Rescans, waits for the scan to end, then shows All meetings with `key` selected.
+    func reveal(key: String) async {
+        refresh()
+        while let task = refreshTask { await task.value }
+        selectSection(MacLibrarySection.all.rawValue)
+        select(key)
     }
 
     private func dropSelection(gone: Bool) {

@@ -1,0 +1,166 @@
+import Foundation
+
+/// What a bundle holds, for the question "where should it go?".
+public struct MacBundlePreview: Sendable, Equatable {
+    /// url.lastPathComponent
+    public let fileName: String
+    public let folderName: String
+    /// The record's title (Python-stripped, not empty), else the folder name. User text.
+    public let title: String
+    /// The record's started_at, else the folder name's date in the importer's time zone.
+    public let startedAt: Date?
+    /// transcript.json or transcript.md is in the bundle.
+    public let hasTranscript: Bool
+    public let hasNotes: Bool
+    public let hasAudio: Bool
+
+    public init(fileName: String, folderName: String, title: String, startedAt: Date?, hasTranscript: Bool,
+                hasNotes: Bool, hasAudio: Bool) {
+        self.fileName = fileName
+        self.folderName = folderName
+        self.title = title
+        self.startedAt = startedAt
+        self.hasTranscript = hasTranscript
+        self.hasNotes = hasNotes
+        self.hasAudio = hasAudio
+    }
+}
+
+public struct MacBundleImported: Sendable, Equatable {
+    /// MacMeetingsLocation.key(folderName:context:)
+    public let key: String
+    public let folderName: String
+    /// The bundle's own folder name when the import took a numbered one.
+    public let renamedFrom: String?
+
+    public init(key: String, folderName: String, renamedFrom: String?) {
+        self.key = key
+        self.folderName = folderName
+        self.renamedFrom = renamedFrom
+    }
+}
+
+public enum MacBundleImportFailure: Error, Sendable, Equatable {
+    case notABundleFile
+    case unreadable
+    /// Never .collision.
+    case invalid(MeetingBundleError)
+    case collision(existingName: String)
+    case couldNotWrite
+
+    public var message: String {
+        switch self {
+        case .notABundleFile:
+            return "This is not an earshot meeting file. Only .earshotmeeting files can be imported."
+        case .unreadable:
+            return "earshot could not read this file."
+        case .invalid(let error):
+            return "earshot could not import this file: " + error.description + ". Nothing was added to the library."
+        case .collision(let name):
+            return "A meeting named " + name + " is already in the library."
+        case .couldNotWrite:
+            return "earshot could not add the meeting to the meetings folder. Nothing was added to the library."
+        }
+    }
+
+    /// True only for a collision.
+    public var offersCopy: Bool {
+        if case .collision = self { return true }
+        return false
+    }
+}
+
+/// Previews and imports a `.earshotmeeting` file into the meetings folder
+/// through step 07's checks. The app only calls it.
+public struct MacBundleImporter: Sendable {
+    private let root: URL
+    private let timeZone: TimeZone
+
+    public init(root: URL, timeZone: TimeZone) {
+        self.root = root
+        self.timeZone = timeZone
+    }
+
+    /// A file URL whose extension, lowercased, is MeetingBundle.fileExtension.
+    public static func isBundleFile(_ url: URL) -> Bool {
+        url.isFileURL && url.pathExtension.lowercased() == MeetingBundle.fileExtension
+    }
+
+    /// The destination the sheet starts on.
+    public static func defaultDestination(_ settings: EarshotSettings) -> RecordingDestination {
+        RecordingDestination(settings.defaultContext)
+    }
+
+    /// Every check of the import, writing nothing.
+    public func preview(_ url: URL) -> Result<MacBundlePreview, MacBundleImportFailure> {
+        guard Self.isBundleFile(url) else { return .failure(.notABundleFile) }
+        let source: FileByteSource
+        do {
+            source = try FileByteSource(url: url)
+        } catch {
+            return .failure(.unreadable)
+        }
+        let contents: MeetingBundleContents
+        do {
+            contents = try MeetingBundle.inspect(source)
+        } catch let error as MeetingBundleError {
+            return .failure(Self.failure(for: error))
+        } catch {
+            return .failure(.unreadable)
+        }
+        let files = Set(contents.entries.map(\.file))
+        let name = contents.folderName.description
+        let title = contents.record.title.map { PythonText.strip($0) } ?? ""
+        return .success(MacBundlePreview(
+            fileName: url.lastPathComponent, folderName: name, title: title.isEmpty ? name : title,
+            startedAt: contents.record.startedAt ?? contents.folderName.date(in: timeZone),
+            hasTranscript: files.contains(.transcriptJSON) || files.contains(.transcriptMarkdown),
+            hasNotes: files.contains(.notes), hasAudio: contents.hasAudio))
+    }
+
+    /// Removes leftover import folders first, then imports. Nothing is
+    /// written for a bundle that fails a check.
+    public func importBundle(_ url: URL, to destination: RecordingDestination,
+                             onCollision: MeetingBundleCollision) -> Result<MacBundleImported, MacBundleImportFailure> {
+        guard Self.isBundleFile(url) else { return .failure(.notABundleFile) }
+        Self.sweepImportLeftovers(in: root)
+        let source: FileByteSource
+        do {
+            source = try FileByteSource(url: url)
+        } catch {
+            return .failure(.unreadable)
+        }
+        do {
+            let imported = try MeetingBundle.importBundle(source, into: MeetingsRoot(url: root),
+                                                          context: destination.context, onCollision: onCollision)
+            let name = imported.folder.name
+            return .success(MacBundleImported(
+                key: MacMeetingsLocation.key(folderName: name, context: destination.context),
+                folderName: name, renamedFrom: imported.renamedFrom))
+        } catch let error as MeetingBundleError {
+            return .failure(Self.failure(for: error))
+        } catch {
+            return .failure(.couldNotWrite)
+        }
+    }
+
+    private static func failure(for error: MeetingBundleError) -> MacBundleImportFailure {
+        if case .collision(let existing) = error { return .collision(existingName: existing.lastPathComponent) }
+        return .invalid(error)
+    }
+
+    /// Removes directories named MeetingBundle.importStagingPrefix + "*"
+    /// directly in `root`, root/business and root/personal. Nothing else.
+    public static func sweepImportLeftovers(in root: URL) {
+        let fm = FileManager.default
+        let parents = [root] + MeetingContext.allCases.map { MeetingsRoot(url: root).folder(for: $0) }
+        for parent in parents {
+            guard let names = try? fm.contentsOfDirectory(atPath: parent.path) else { continue }
+            for name in names where name.hasPrefix(MeetingBundle.importStagingPrefix) {
+                let url = parent.appendingPathComponent(name, isDirectory: true)
+                let type = (try? fm.attributesOfItem(atPath: url.path))?[.type] as? FileAttributeType
+                if type == .typeDirectory { try? fm.removeItem(at: url) }
+            }
+        }
+    }
+}

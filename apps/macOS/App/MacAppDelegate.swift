@@ -7,17 +7,24 @@ import Foundation
 final class MacAppDelegate: NSObject, NSApplicationDelegate {
     let app: AppModel
     let recorder: MacRecorderModel
+    let transcription: MacTranscriptionModel
 
     override init() {
         let app = AppModel(services: .live())
         self.app = app
-        self.recorder = MacRecorderModel.live(app: app)
+        let recorder = MacRecorderModel.live(app: app)
+        self.recorder = recorder
+        let transcription = MacTranscriptionModel.live(app: app)
+        transcription.connect(recorder: recorder)
+        self.transcription = transcription
         super.init()
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let app = self.app
         let recorder = self.recorder
+        // Its first pass runs when the recorder's launch ends with a delivery pass.
+        transcription.start()
         Task {
             await app.launch()
             await recorder.launch()

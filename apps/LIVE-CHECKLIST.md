@@ -575,6 +575,41 @@ Collected as steps merge; step 23 orders them into one sitting.
       > Sleep), wake it. → The recording was saved with stop_reason
       "interrupted" and the menu says it stopped because the Mac went to
       sleep.
+- [ ] T1 (Step 20.) With earmark 1.3 reachable, record a 1-minute call
+      ("Weekly sync", Business) with a video playing and you talking, and
+      Stop. Leave the menu closed. → Within a few minutes, with no click, a
+      "Transcript ready" notification (allow notifications when asked after
+      the first Stop); it names no meeting. The menu's Transcriptions section
+      shows "Weekly sync" with Uploading, then Waiting or Transcribing, then
+      Done. The folder has `transcript.json` and `transcript.md`; your lines
+      are labelled with your Settings name (or YOU) and the video's REMOTE;
+      earmark's log shows one `POST /v1/calls`, then a `DELETE` of that job.
+- [ ] T2 (Step 20.) Record 30 seconds in person and Stop. → Done; every line
+      in `transcript.md` is ROOM; earmark's log shows `POST /v1/transcriptions`.
+- [ ] T3 (Step 20.) Record a 10-minute call, Stop, and when the row says
+      Waiting or Transcribing, Quit earshot. Relaunch. → The row continues to
+      Done with no second `POST` in earmark's log.
+- [ ] T4 (Step 20.) Turn WireGuard off (or stop earmark), record 30 s, Stop.
+      → The row reads "Waiting for earmark. earshot tries again every few
+      minutes." Turn it back on and do nothing. → Within about 5 minutes the
+      row reaches Done.
+- [ ] T5 (Step 20.) Record a call with your microphone muted the whole time.
+      → Done, with "Your microphone was silent." under the row. Record a call with no system audio playing.
+      → "The call channel was silent."
+- [ ] T6 (Step 20.) Revoke the Mac's token on the Spark, record 30 s, Stop.
+      → The window goes to the token screen and the row waits. Enter a valid
+      token. → The row reaches Done.
+- [ ] T7 (Step 20.) Deny notifications in System Settings, record 30 s,
+      Stop. → No notification; the row still reaches Done.
+- [ ] T8 (Step 20.) Pick a CLI meeting in your archive with audio and no
+      transcript (`earshot pending` lists it). Launch earshot and wait 5
+      minutes. → It gets no `.earmark.json`, no transcript, no row, and
+      earmark's log shows no upload for it.
+- [ ] T9 (Step 20.) Open the earshot window. → A list of this run's
+      transcriptions with title, date and status; a failed one has Retry.
+- [ ] T10 (Step 20.) Close every earshot window, record a 20-minute call,
+      Stop, and leave the Mac idle with the screen on (not asleep). → The
+      transcript arrives as quickly as in T1 (App Nap does not hold it back).
 
 ## Step 18: Mac capture spike (gate G3)
 

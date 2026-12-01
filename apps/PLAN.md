@@ -30,7 +30,7 @@ the planner's job, written to `apps/steps/NN-<slug>.md`.
 | 18 | Mac capture spike | 10 | done |
 | 18b | Capture spike: input selection | 18 | done |
 | 19 | Mac recorder | 05, 12, 18, G3 | done |
-| 20 | Mac transcription pipeline | 04, 08, 19 | todo |
+| 20 | Mac transcription pipeline | 04, 08, 19 | done |
 | 21 | Mac library window | 03, 06, 20 | todo |
 | 22 | Mac pending backlog and bundle import | 07, 21 | todo |
 | 23 | Mac milestone: release runbook and device checklist | 22 | todo |

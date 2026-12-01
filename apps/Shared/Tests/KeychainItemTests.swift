@@ -67,7 +67,7 @@ import Testing
         defer { try? item.delete() }
         try item.write(Data("value".utf8))
 
-        let attributes = try #require(item.storedAttributes())
+        let attributes = try #require(try item.storedAttributes())
         #expect(attributes[kSecAttrAccessible as String] as? String
                 == (kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly as String))
         let synchronizable = attributes[kSecAttrSynchronizable as String]

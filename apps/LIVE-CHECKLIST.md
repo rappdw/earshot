@@ -64,11 +64,11 @@ Each item is an action and the expected result.
       project. → EarshotMac's Signing & Capabilities shows your team, App
       Sandbox with Outgoing Connections, Audio Input and User Selected File
       read/write, and no iCloud capability.
-- [ ] Run EarshotMac on My Mac. → a window titled "earshot" shows
-      "Version 0.1.0 (1)", "Not set up yet." and "Contexts: business,
-      personal"; Activity Monitor's Sandbox column reads "Yes".
-- [ ] Run EarshotiOS on the iPhone. → it installs under your team, shows the
-      same screen, and is labelled "earshot" under the icon.
+- [ ] Run EarshotMac on My Mac. → a window titled "earshot" opens (since
+      step 12 it shows the setup screen, D6); Activity Monitor's Sandbox
+      column reads "Yes".
+- [ ] Run EarshotiOS on the iPhone. → it installs under your team, opens on
+      the setup screen (D4), and is labelled "earshot" under the icon.
 - [ ] On the Mac, run `make check-apple`. → it ends with `check-apple: OK`.
 
 ## Step 11: Apple platform layer
@@ -86,6 +86,29 @@ Each item is an action and the expected result.
 - [ ] D3, both, after step 12: the setup check against your earmark is
       accepted. → the token reaches earmark through the app's transport and
       your private CA is trusted.
+
+## Step 12: Setup and settings screens
+
+- [ ] D4, iPhone first run: install fresh, enter the earmark URL and your
+      token, tap Check, then Save. → "earmark accepted the address and the
+      token.", then the main screen with a Settings button; no "Save
+      Password" prompt or password AutoFill on the token field; a relaunch
+      goes straight to the main screen.
+- [ ] D5, iPhone settings: open Settings. → "A token is stored on this
+      device." and no token text. Replace with a wrong token → the rejected
+      message and Save stays off; the right token saves. Name, language and
+      retention edits survive a relaunch.
+- [ ] D6, Mac first run (TestFlight build): the folder panel opens at
+      `~/Notes/meetings` with New Folder. Choose, Check, Save. → the main
+      window; a relaunch goes straight there; Cmd-, shows `~/Notes/meetings`
+      and no retention field; the token field offers no password AutoFill.
+- [ ] D7, Mac run from Xcode with your team: Save. → either it works, or it
+      shows "earshot could not save the token in the Keychain (error
+      -34018) ... Install earshot through TestFlight." and stays on setup
+      without crashing. Report which; adding `keychain-access-groups` is your
+      decision.
+- [ ] D8, Mac lost folder: move or delete the meetings folder, relaunch. →
+      "earshot can no longer open the meetings folder..." with Choose.
 
 ## Step 18: Mac capture spike (gate G3)
 

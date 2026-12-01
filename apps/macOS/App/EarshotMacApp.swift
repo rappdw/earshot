@@ -2,9 +2,11 @@ import SwiftUI
 
 @main
 struct EarshotMacApp: App {
+    @State private var model = AppModel(services: .live())
+
     var body: some Scene {
         Window("earshot", id: "library") {
-            PlaceholderView()
+            RootView(model: model)
                 .frame(minWidth: 480, minHeight: 320)
         }
         .commands {
@@ -14,6 +16,10 @@ struct EarshotMacApp: App {
         }
         Window("Capture Spike", id: "capture-spike") {
             CaptureSpikeView()
+        }
+        Settings {
+            SettingsView(model: model.makeSettingsModel(), app: model)
+                .frame(minWidth: 480, minHeight: 420)
         }
     }
 }

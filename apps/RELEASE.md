@@ -1,7 +1,7 @@
 # Release runbook
 
 earshot is installed through TestFlight (design decision 6). This file covers
-the iPhone app; step 23 adds the Mac app. Before you start, finish
+both apps. Before you start, finish
 `APPLE-SETUP.md` sections 1 to 4 and the one-time config in [`README.md`](README.md).
 
 Apple changes these screens from time to time. If a button name differs from
@@ -15,18 +15,27 @@ what is written here, look for the nearest equivalent.
   (UDID), model, and the name you gave the phone. Xcode's automatic signing
   does this on the first run from Xcode. Rename the phone first if its name
   holds a family member's name you would rather not share.
-- The app record: the name, bundle ID, SKU and primary language you enter.
-- The uploaded build: the app binary, its `Info.plist` (bundle ID, version,
-  the microphone usage text), entitlements and privacy manifest. Symbols are
-  not uploaded (the box is unticked, section 4 step 5). The binary holds no
-  earmark address and no token: both are typed in on the phone.
-- TestFlight's tester data: each tester's name and email, which builds they
-  installed, device model and OS, session and crash counts, and any feedback
-  they choose to send. A TestFlight feedback screenshot sends whatever is on
-  screen; do not send one of a meeting.
+- The Mac's identifiers (hardware UUID, model, the name you gave it) when
+  Xcode registers it for development. Xcode does this only when it makes a
+  development profile for the Mac app. Rename the Mac first if its name
+  holds a family member's name.
+- The app records: the name, bundle ID, SKU and primary language you enter,
+  for the iPhone app and again for the Mac app (bundle ID
+  `<prefix>.earshot.mac`).
+- The uploaded builds: the app binary, its `Info.plist` (bundle ID, version,
+  the microphone usage text; on the Mac also the system audio usage text and
+  the `.earshotmeeting` document type), entitlements and privacy manifest.
+  Symbols are not uploaded (the box is unticked, section 4 step 5). The
+  binaries hold no earmark address and no token: both are typed in.
+- TestFlight's tester data, from the phone and from the Mac: each tester's
+  name and email, which builds they installed, device model and OS, session
+  and crash counts, and any feedback they choose to send. A TestFlight
+  feedback screenshot sends whatever is on screen; do not send one of a
+  meeting.
 - **Never**: audio, transcripts, notes, summaries, titles, the glossary, the
-  earmark address or the token. earshot contacts no host but earmark;
-  checklist item 47 proves it on your phone.
+  earmark address, the token or the meetings folder's path. earshot contacts
+  no host but earmark; checklist item 47 proves it on your phone, and the Mac
+  sitting's item 60 (`nettop`) shows it on your Mac.
 - Backups: earshot keeps its meetings and settings out of iCloud and Finder
   backups and the token in a device-only Keychain item (checklist item 41);
   see `APPLE-SETUP.md` section 7.
@@ -113,14 +122,94 @@ not in it, which is why part A of the checklist uses the Xcode build.
 - App name refused: see section 3 step 3.
 - Build stuck in processing: wait for the email, and check the account's
   agreements.
+- Upload or Validate App refused for an icon (ITMS-90022, ITMS-90704,
+  ITMS-90717 or ITMS-90236): both apps carry an icon since step 22a, so the
+  archive should have one. Run `make check-apple`, which checks the icons in
+  the built bundles, and report the message. Do not edit the icon files by
+  hand; `apps/ci/app_icon.py` draws them (`apps/README.md`).
+- Mac upload or Validate App refused with ITMS-90889 ("missing a
+  provisioning profile"): the Mac app needs a restricted entitlement for
+  Xcode to embed a profile. Adding Keychain Sharing
+  (`keychain-access-groups`, the app's own group only) is your decision;
+  report it and stop.
+- ITMS-90296 (App Sandbox not enabled): run `make check-apple`, which checks
+  the signed entitlements, and report.
+- Mac Archive greyed out: pick the run destination Any Mac.
 
 ## 7. The Mac app
 
-Step 23 adds it here. Its app record needs a different name in the same
-account.
+### 7.1 Once: the Mac app record and its tester group
+
+As section 3, with these values: platform macOS; name `earshot for Mac` (one
+name per app; `earshot` is the iPhone record's); bundle ID
+`<prefix>.earshot.mac`; SKU `earshot-mac`; user access Full. If the bundle ID
+is not in the New App list, either register it at developer.apple.com >
+Certificates, Identifiers & Profiles > Identifiers > + > App IDs > App,
+Explicit `<prefix>.earshot.mac`, no capabilities, or let the first upload
+create the record. Then make the internal group with **Enable automatic
+distribution** and yourself as tester, as section 3 step 4.
+
+### 7.2 Each release: archive and upload
+
+1. `make check` and `make check-apple` pass on the commit.
+2. `make apple-project`, then open `apps/Earshot.xcodeproj`.
+3. Choose the scheme `EarshotMac` and the run destination **Any Mac** (Apple
+   silicon and Intel).
+4. **Product > Archive**. The Organizer opens on the new archive (or
+   **Window > Organizer**).
+5. **Validate App** first. It reports a missing or bad icon, a missing
+   provisioning profile or a sandbox problem before anything is uploaded
+   (section 6).
+6. **Distribute App** > **Custom** > **App Store Connect** > **Upload**, with
+   the same options as section 4 step 5: symbols off, **Manage version and
+   build number** on, **TestFlight internal testing only** on where offered,
+   **Automatically manage signing**.
+7. Wait for the processing email. The Mac record's TestFlight page lists the
+   build. No export compliance question appears
+   (`ITSAppUsesNonExemptEncryption` NO).
+8. Automatic distribution sends it to the group.
+
+The build is a Release build: test fakes, the Debug menu and the Capture
+Spike window are not in it (step 22a). That is why the checklist runs Capture
+Spike from the Xcode build.
+
+### 7.3 Install on the Mac
+
+TestFlight for Mac needs macOS 13 or later (earshot itself needs macOS 26).
+
+1. Install **TestFlight** from the Mac App Store and sign in with the same
+   Apple Account.
+2. Open the invitation's **View in TestFlight**, or TestFlight > earshot for
+   Mac. **Accept**, then **Install**. A later build shows **Update**.
+3. Apple says: "The build you choose will replace what's currently
+   installed." The meetings folder, settings and token are kept across
+   updates (same bundle ID).
+4. A build stops opening 90 days after upload, as in section 5 step 3.
+5. Do not run an Xcode build of earshot alongside the TestFlight one. They
+   share the bundle ID, container, settings and permissions, and Finder may
+   open `.earshotmeeting` files with the Xcode copy. After running from
+   Xcode, quit it and use Product > Clean Build Folder.
+6. Removing the app (drag it from Applications to the Trash) leaves its
+   settings in `~/Library/Containers/<prefix>.earshot.mac`, the token in the
+   Keychain, and your meetings folder untouched.
+
+### 7.4 What differs from the iPhone
+
+- Build numbers must increase across versions (section 2 already holds).
+- The app record is separate.
+- Validate App comes first.
+- The Mac's permissions (microphone, System Audio Recording, notifications)
+  are asked on the first recording.
 
 ## 8. Gate G4
 
 Gate G4 is yours: run the iPhone sitting
 in [`LIVE-CHECKLIST.md`](LIVE-CHECKLIST.md#iphone-gate-g4) and report back as
 it asks. The sitting installs the builds it needs.
+
+## 9. Gate G5
+
+Gate G5 is yours: run the Mac sitting in
+[`LIVE-CHECKLIST.md`](LIVE-CHECKLIST.md#mac-gate-g5) and report back as it
+asks. The sitting uploads and installs the build it needs. When G5 passes,
+step 25 retires the command-line tool.

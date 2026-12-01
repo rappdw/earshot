@@ -519,8 +519,13 @@ Pinned by step 11:
   class). No access group is named, so the app ID is the group. Save adds or
   replaces. EarshotCore's `TokenStore` is the seam; errors carry only the
   operation and the status. On the Mac the data protection keychain needs the
-  app ID entitlement, which comes from a provisioning profile (TestFlight
-  builds have one).
+  app ID entitlement, which comes from a provisioning profile. A TestFlight
+  build must carry a profile (App Store Connect refuses one without it,
+  ITMS-90889), but Apple's DTS says Xcode embeds a profile in a Mac app only
+  when it signs a restricted entitlement, and every Mac entitlement earshot
+  has today is unrestricted. Step 23's sitting finds out (its D7 item and
+  the upload's validation); adding `keychain-access-groups` (Keychain
+  Sharing, the app's own group only) is the operator's decision.
 
 Pinned by step 12:
 
@@ -1043,6 +1048,15 @@ copies it into place from the Mac when it changes.
   file from the phone, so the gate G4 sitting checks earshot's size in the
   iCloud backup list, and the device tests check that the folders are
   marked.
+- **A Mac TestFlight upload may be refused for a missing provisioning
+  profile** (found by step 23; ITMS-90889; see 4.5, "The Keychain item"). It
+  stands between the repo and gate G5. Both apps got their icons in step
+  22a, which App Store Connect also requires.
+- **A Mac meetings folder in a synced place leaves the Mac.** The meetings
+  folder is the user's choice. Inside iCloud Drive, or inside Desktop or
+  Documents while "Desktop & Documents Folders" sync is on, meetings would
+  go to iCloud. `APPLE-SETUP.md` tells the operator not to choose such a
+  folder; the app does not check.
 
 ## 8. Decisions made by the agent, open to revision
 

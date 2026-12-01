@@ -3,7 +3,9 @@
 Checks that need a real device, Xcode, or the real earmark. The operator runs
 a section at its gate (G3, G4, G5 in `apps/PLAN.md`). Each item is an action
 and the expected result (`→`). "Covers:" names the earlier check IDs it
-carries (D, R, U, L, S from steps 11 to 16, P from step 16a; "step NN" for
+carries (D, R, U, L, S from steps 11 to 16, P from step 16a; in the Mac
+section D from steps 11 and 12, M from step 19, T from step 20, L from step
+21 (not step 15's L), B and I from step 22, A from step 22a; "step NN" for
 older items), so each can be traced to its plan in `apps/steps/`.
 Sub-bullets and code blocks inside an item are indented under its `- [ ]`
 line, so only item lines start at the left margin.
@@ -457,279 +459,592 @@ Gate G4 is yours.
 
 ## Mac (gate G5)
 
-Collected as steps merge; step 23 orders them into one sitting.
+One sitting of about 9.5 hours, including a 2-hour recording (part I) during
+which the Mac is not used. Parts run in order; you may pause between parts
+(each says the state it starts with) but not inside one. You need: the Mac
+with Xcode, the repo and your meetings archive; the Spark; the iPhone with
+earshot from TestFlight and its own token (the iPhone sitting leaves
+`alex-phone-2`); a USB microphone or webcam (the one from G3); AirPods;
+someone to call (a family member, or the second phone from the iPhone
+sitting); a podcast or video of at least 2 hours. Watch earmark's request log
+on the Spark throughout. Part A uses the Xcode (Debug) build, the only one
+with the Debug menu and Capture Spike (the Capture Spike items of the step 18
+section need it too; the TestFlight build has neither); parts B to K use the
+TestFlight build, never both at once. The archive is your CLI meetings folder,
+`~/Notes/meetings` unless your earshot conf sets `EARSHOT_OUT_ROOT` (then read
+that path wherever `~/Notes/meetings` is written). Meetings the sitting
+records are titled as written below and are deleted in item 61. Each new
+device gets its own earmark token; never use or revoke the operator token.
 
-- [ ] (Step 06, at step 21.) Open the Mac library on your existing
-      `~/Notes/meetings` archive. → every CLI meeting is listed, newest first,
-      within about a second, with titles and lengths.
-- [ ] (Step 08, at step 20, against earmark 1.3.) Transcribe a real call from
-      the Mac app. → `whoami` reports 1.3, the call uploads as one `/v1/calls`
-      job, and `transcript.json` labels your side with your name and the other
-      side `REMOTE`, with a `channels` block.
-- [ ] (Step 08.) Record a call with your mic muted the whole time. → the near
-      channel is skipped and the app shows "Your microphone was silent."
-- [ ] (Step 09.) With WireGuard off and away from home, tap Check. → "Could
-      not reach earmark".
-- [ ] (Step 09.) Against earmark 1.3 with a person's token, tap Check on the
-      Mac setup screen. → accepted. With a revoked token → "did not accept
-      this token".
-- [ ] (Step 10.) Copy `apps/local.xcconfig.example` to `apps/local.xcconfig`,
-      set your bundle id prefix and team, run `make apple-project` and open
-      the project. → EarshotMac's Signing & Capabilities shows your team, App
-      Sandbox with Outgoing Connections, Audio Input and User Selected File
-      read/write, and no iCloud capability.
-- [ ] (Step 10.) Run EarshotMac on My Mac. → a window titled "earshot" opens
-      (since step 12 it shows the setup screen, D6); Activity Monitor's
-      Sandbox column reads "Yes".
-- [ ] (Step 10.) (Done in the iPhone sitting's item 1; repeat if the code
-      changed.) On the Mac, run `make check-apple`. → it ends with
-      `check-apple: OK`.
-- [ ] D2, Mac: run the EarshotMac tests (Cmd-U) on My Mac. →
+### Before the sitting (about 45 minutes)
+
+- [ ] **1.** Mac: `apps/local.xcconfig` set, `make apple-project`, `make
+      check-apple`. → ends with `check-apple: OK`.
+      Covers: step 10.
+- [ ] **2.** Archive baseline. Make sure a backup of the archive exists (Time
+      Machine or a copy on your own disk). Then, with no `earshot rec` or
+      `offload` running:
+      ```
+      cd ~/Notes/meetings && find . -type f ! -name .DS_Store -print0 | sort -z | xargs -0 shasum -a 256 > ~/earshot-archive-before.txt; wc -l < ~/earshot-archive-before.txt
+      earshot list > ~/earshot-list.txt; earshot pending > ~/earshot-pending.txt
+      ```
+      → a file count (hashing a large archive takes minutes). Write down, from
+      the archive and `~/earshot-pending.txt`: an old CLI call with `.wav`
+      audio and `REMOTE-1` labels (item 18); a word said only in one old
+      personal meeting (19); pending CLI meetings you are happy to have
+      transcribed: a call with `near_me.wav` and `far_remote.wav` (47), an
+      in-person one (48), the largest WAV meeting, ideally over an hour at 48
+      kHz (36), one to ignore and restore (49), an in-person one to copy (51);
+      a small transcribed meeting with `notes.md`, in any context (41). Prefer
+      pending meetings with no `.earmark.json` (`ls -a` in the folder): the
+      app removes a stale one from a meeting it transcribes, which item 61's
+      diff would show.
+      Covers: brief (archive unchanged).
+- [ ] **3.** Spark: earmark 1.3 running with summaries on. `earmark token add
+      alex-mac`; on the Mac `curl -s -H "Authorization: Bearer <token>"
+      https://<earmark-host>/v1/whoami`. → label `alex-mac`, `api_version`
+      1.3. The iPhone keeps its own token (if the iPhone sitting has not been
+      run, `earmark token add alex-phone` and set the phone up as `RELEASE.md`
+      section 5 says).
+      Covers: step 08, step 09.
+- [ ] **4.** Clean start. Quit any earshot (menu-bar item > Quit earshot). In
+      Finder, Go > Go to Folder… `~/Library/Containers`, move the folder named
+      earshot (Finder may show `EarshotMac` or `<prefix>.earshot.mac`) to the
+      Trash, allowing it if macOS asks. In Terminal: `tccutil reset All
+      <prefix>.earshot.mac`. Do `RELEASE.md` section 7.1 if not done. → no
+      earshot container; `tccutil` reports the reset (if it refuses the form,
+      remove earshot from System Settings > Privacy & Security > Microphone
+      and Screen & System Audio Recording instead, and report). Reason: an
+      earlier run's settings would skip first-run setup and its permissions
+      would hide the prompts.
+      Covers: RELEASE.
+- [ ] **5.** Archive, Validate App and upload as `RELEASE.md` section 7.2
+      says, now, so Apple processes it during part A. → validation passes and
+      the upload is accepted with no icon error (such as ITMS-90236 or
+      ITMS-90717). If validation or upload is refused (an icon error,
+      ITMS-90889 "missing a provisioning profile", ITMS-90296), stop the
+      sitting and report the message: the next step is a decision or a code
+      change.
+      Covers: RELEASE, A1.
+
+### A. The Xcode build (about 30 minutes)
+
+Starts with: no container, no permissions, scheme EarshotMac with no run
+arguments, earmark up.
+
+- [ ] **6.** EarshotMac target > Signing & Capabilities. → your team; App
+      Sandbox with Outgoing Connections (Client), Audio Input and User
+      Selected File Read/Write; no iCloud capability. Write down the
+      Provisioning Profile line ("None Required" or a profile name).
+      Covers: step 10, D7 (evidence).
+- [ ] **7.** Cmd-U on My Mac. → all tests pass;
       `roundTripSaveReadReplaceDelete` and `storedItemIsDeviceOnly` run and
-      pass. If they are skipped, run
-      `codesign -d --entitlements - --xml <EarshotMac.app>` and report whether
-      `com.apple.application-identifier` is present (step 12 then needs the
-      `keychain-access-groups` decision).
-- [ ] D6, Mac first run (TestFlight build): the folder panel opens at
-      `~/Notes/meetings` with New Folder. Choose, Check, Save. → the main
-      window; a relaunch goes straight there; Cmd-, shows `~/Notes/meetings`
-      and no retention field; the token field offers no password AutoFill.
-      The setup check is accepted on the Mac (the Mac half of D3).
-- [ ] D7, Mac run from Xcode with your team: Save. → either it works, or it
-      shows "earshot could not save the token in the Keychain (error
-      -34018) ... Install earshot through TestFlight." and stays on setup
-      without crashing. Report which; adding `keychain-access-groups` is your
-      decision.
-- [ ] D8, Mac lost folder: move or delete the meetings folder, relaunch. →
-      "earshot can no longer open the meetings folder..." with Choose.
-- [ ] A1 (Step 22a.) Upload a Mac build to App Store Connect (step 23's
-      runbook). → The upload is accepted with no icon error (such as
-      ITMS-90236 or ITMS-90717).
-- [ ] A2 (Step 22a.) Install the Mac TestFlight build and open it. → The
-      Dock, Finder and Launchpad show the dot-and-arcs icon in the system's
-      rounded shape; the menu bar has no Debug menu, and Option-Command-R
-      does nothing.
-- [ ] A3 (Step 22a.) Run EarshotMac from Xcode (Debug). → The Debug menu has
-      Capture Spike…, and Option-Command-R opens the Capture Spike window.
-- [ ] M1 (Step 19.) Build and run EarshotMac from Xcode on your Mac (your
-      team, Debug). → A waveform symbol appears in the menu bar. Click it.
-      → A small window with Title, Call / In person, Save to (set to your
-      Settings default context), "Microphone: System default (...)", Record,
-      Open earshot, Settings… and Quit earshot.
-- [ ] M2 (Step 19.) Choose Call, type "Weekly sync", Save to Business,
-      press Record, allow the microphone and system audio prompts if asked.
-      → The menu-bar item shows a filled record symbol and a time counting
-      up. Click elsewhere so the menu closes, switch to another app and wait
-      a minute. → The item still shows the record symbol and the time keeps
-      counting.
-- [ ] M3 (Step 19.) While recording, play a video with speech in Safari for
-      20 seconds through speakers, then talk for 10 seconds. Open the menu,
-      press Stop. → "Saving" briefly, then idle. In Finder,
-      `~/Notes/meetings/business/` (or your meetings folder) has a new
-      `<date>_weekly-sync` folder with `near_me.flac`, `far_remote.flac` and
-      `meeting.json`. In Terminal there: `afinfo near_me.flac
-      far_remote.flac` → both flac, 1 ch, 16000 Hz, the same length within a
-      second; `afplay near_me.flac` has your voice, `afplay
-      far_remote.flac` has the video and not your voice; `cat meeting.json`
-      → mode "call", profile "mac", far_device "System audio", near_device
-      your microphone, stop_reason "manual".
-- [ ] M4 (Step 19.) In person, Save to Personal, record 20 seconds of
-      talk, Stop. → `personal/<date>` (or `<date>_<slug>`) holds only
-      `far_remote.flac` and `meeting.json` with mode "in-person".
-- [ ] M5 (Step 19.) Start a call recording, play audio for 30 seconds, then
-      Quit earshot from the menu. → The app quits within a few seconds. The
-      new folder in the meetings folder has both FLACs; `meeting.json` has
-      stop_reason "interrupted".
-- [ ] M6 (Step 19.) Start a call recording, play audio for 30 seconds, then
-      force-quit earshot (Option-Command-Esc). → Nothing new appears in the
-      meetings folder yet. Relaunch earshot. → Within a few seconds the
-      folder appears with both FLACs (about 30 s), stop_reason
-      "interrupted", and the menu says "A recording that was cut short when
-      earshot closed has been saved." With the command-line tool, `earshot
-      pending` lists it.
-- [ ] M7 (Step 19.) Start a recording, then close the library window (the
-      "earshot" window). → The menu-bar item keeps recording and counting.
-      If the app quits instead, report it (the recording should still be
-      saved, with stop_reason "interrupted").
-- [ ] M8 (Step 19.) Cmd-, (Settings) → a Recording section with a
-      Microphone picker set to "System default (...)", listing your inputs.
-      Plug in a USB mic. → it appears while Settings is open. Choose it,
-      quit and relaunch earshot. → still chosen; the menu says "Microphone:
-      <its name>". Unplug it and press Record. → "The microphone "<name>" is
-      not connected. Connect it, or choose another one in earshot's
-      Settings. Nothing was recorded." and no new folder.
-- [ ] M9 (Step 19.) Start a recording, then in Finder move your meetings
-      folder to another place on the same disk (for example the Desktop),
-      then Stop. → The recording appears in the folder at its new place,
-      and Settings shows the new path.
-- [ ] M10 (Step 19.) Start a recording, then move the meetings folder to
-      the Trash and empty it, then Stop. → The menu says "earshot cannot find
-      the meetings folder. Your recording is kept in earshot until you
-      choose the folder again." with "Choose Meetings Folder…"; the library
-      window shows the folder chooser. Choose (or create) a folder. → The
-      recording appears in it under its context folder, and the notice goes
-      away. Put your real meetings folder back and choose it again in
-      Settings.
-- [ ] M11 (Step 19.) Choose your USB mic in Settings, start a call
-      recording, talk for 20 seconds, then unplug the mic. → Within about 5
-      seconds the menu-bar item goes back to idle and the menu says "The
-      recording stopped because the microphone stopped sending audio. It may
-      have been disconnected. What was recorded is saved."; the folder holds
-      the 20 seconds with stop_reason "recorder-exited". Repeat with AirPods
-      as the microphone, putting them back in their case. → the same.
-- [ ] M12 (Step 19.) Debug > Capture Spike, Call, Start, then close the
-      Capture Spike window. → Within a second the macOS microphone indicator
-      (orange dot) goes away. The spike window no longer has a Clocking
-      picker, and in In-person mode no "Play test tone" switch.
-- [ ] M13 (Step 19.) Start a recording and put the Mac to sleep (Apple menu
-      > Sleep), wake it. → The recording was saved with stop_reason
-      "interrupted" and the menu says it stopped because the Mac went to
-      sleep.
-- [ ] T1 (Step 20.) With earmark 1.3 reachable, record a 1-minute call
-      ("Weekly sync", Business) with a video playing and you talking, and
-      Stop. Leave the menu closed. → Within a few minutes, with no click, a
-      "Transcript ready" notification (allow notifications when asked after
-      the first Stop); it names no meeting. The menu's Transcriptions section
-      shows "Weekly sync" with Uploading, then Waiting or Transcribing, then
-      Done. The folder has `transcript.json` and `transcript.md`; your lines
-      are labelled with your Settings name (or YOU) and the video's REMOTE;
-      earmark's log shows one `POST /v1/calls`, then a `DELETE` of that job.
-- [ ] T2 (Step 20.) Record 30 seconds in person and Stop. → Done; every line
-      in `transcript.md` is ROOM; earmark's log shows `POST /v1/transcriptions`.
-- [ ] T3 (Step 20.) Record a 10-minute call, Stop, and when the row says
-      Waiting or Transcribing, Quit earshot. Relaunch. → The row continues to
-      Done with no second `POST` in earmark's log.
-- [ ] T4 (Step 20.) Turn WireGuard off (or stop earmark), record 30 s, Stop.
-      → The row reads "Waiting for earmark. earshot tries again every few
-      minutes." Turn it back on and do nothing. → Within about 5 minutes the
-      row reaches Done.
-- [ ] T5 (Step 20.) Record a call with your microphone muted the whole time.
-      → Done, with "Your microphone was silent." under the row. Record a call with no system audio playing.
-      → "The call channel was silent."
-- [ ] T6 (Step 20.) Revoke the Mac's token on the Spark, record 30 s, Stop.
-      → The window goes to the token screen and the row waits. Enter a valid
-      token. → The row reaches Done.
-- [ ] T7 (Step 20.) Deny notifications in System Settings, record 30 s,
-      Stop. → No notification; the row still reaches Done.
-- [ ] T8 (Step 20.) Pick a CLI meeting in your archive with audio and no
-      transcript (`earshot pending` lists it). Launch earshot and wait 5
-      minutes. → It gets no `.earmark.json`, no transcript, no row, and
-      earmark's log shows no upload for it.
-- [ ] T9 (Step 20; since step 21 the window is the library, see L1.) Open
-      the earshot window. → A meeting that is being transcribed shows its
-      status in its list row and in its detail; a failed one has Retry in the
-      detail.
-- [ ] T10 (Step 20.) Close every earshot window, record a 20-minute call,
-      Stop, and leave the Mac idle with the screen on (not asleep). → The
-      transcript arrives as quickly as in T1 (App Nap does not hold it back).
-- [ ] L1 (Step 21.) Open the earshot window with the existing CLI archive
-      chosen as the meetings folder. → The sidebar shows All meetings,
-      Business, Personal (and Other only if `~/Notes/meetings` has meetings
-      of its own) with counts; the list matches `earshot list`.
-- [ ] L2 (Step 21.) Open an old CLI call meeting with `.wav` audio and
-      `REMOTE-1` labels. → Its duration shows; the transcript lines show
-      `REMOTE-1`, `REMOTE-2` and `YOU` as written; the notes show as
-      Markdown source.
-- [ ] L3 (Step 21.) With Business selected, search a word you know is in an
-      old personal meeting. → The personal meeting is found; clicking it
-      opens it.
-- [ ] L4 (Step 21.) Summarize a transcribed meeting. → "Sending for a
-      summary", then the notes appear without a relaunch. Quit during it and
-      reopen. → It resumes.
-- [ ] L5 (Step 21.) Rename a meeting. → The new title shows in the list and in
-      `meeting.json`; the folder name and `transcript.md` are unchanged.
-- [ ] L6 (Step 21.) Rename a meeting while its transcription shows Waiting or
-      Transcribing. → It finishes normally, with no second upload in
-      earmark's log.
-- [ ] L7 (Step 21.) Try Delete on a meeting while it shows Uploading or
-      Transcribing. → Refused with "This meeting is being transcribed...".
-- [ ] L8 (Step 21.) Delete a finished meeting. → A confirmation names it;
-      after Delete the folder is gone from Finder and from the list.
-- [ ] L9 (Step 21.) Start `earshot rec` in Terminal and try to delete its
-      folder in the app while it records. → Refused with "This meeting is
-      still being recorded...".
-- [ ] L10 (Step 21.) Reveal in Finder. → Finder opens with the meeting folder
-      selected.
-- [ ] L11 (Step 21.) Copy Recording Pointer and paste into a text editor. →
-      `**Recording**: /Users/<you>/Notes/meetings/<context>/<folder>/`, the
-      same as `earshot rec` prints for that folder, with no extra line.
-- [ ] L12 (Step 21.) With the window open, create a meeting folder from
-      Terminal (copy an old one under a new name), edit its `notes.md` in
-      another editor, then delete it in Finder. → Each change shows within a
-      few seconds, without clicking anything; the open meeting's notes update
-      in place. (This is also the FSEvents check inside the App Sandbox. If
-      nothing updates until you click away and back, report it: the app then
-      relies on its 60 second rescan, and the plan changes.)
-- [ ] L13 (Step 21.) Rename the meetings folder in Finder while the app runs.
-      → The library follows it (or, if it was moved to the Trash, the folder
-      chooser appears).
-- [ ] L14 (Step 21.) A transcript or notes line holding a URL or `<b>tags</b>`.
-      → Shown as typed; clicking the URL does nothing; no link styling.
-- [ ] L15 (Step 21.) Watch Little Snitch or `nettop` during L1 to L12. →
-      Traffic only to the earmark host.
-- [ ] B1 (Step 22.) Open earshot on the existing CLI archive and click
-      Pending. → the same meetings as `earshot pending` in Terminal, with
-      lengths and sizes in MB that match its columns (length in earshot's
-      `H:MM:SS` form), and the hidden ignored count when there are ignored
-      ones.
-- [ ] B2 (Step 22.) Note `shasum` of an old CLI call's `near_me.wav` and
-      `far_remote.wav`, then click Transcribe on it. → Uploading, Waiting,
-      Transcribing, then the row leaves Pending and the library shows a
-      transcript with your name and `REMOTE`. `shasum` and `ls -l` of both
-      WAVs are unchanged; the folder has `transcript.json` and `transcript.md`
-      and no `.earmark.json`; `~/Library/Containers/<bundle
-      id>/Data/Library/Application Support/Transcription/Uploads` is empty.
-- [ ] B3 (Step 22.) Transcribe an old in-person CLI recording. → speakers are
-      `ROOM`.
-- [ ] B4 (Step 22.) Transcribe a long CLI meeting and quit earshot while it
-      shows Transcribing; relaunch. → it continues to Done without uploading
-      again (earmark's log shows one upload).
-- [ ] B5 (Step 22.) Ignore a pending meeting. → it leaves the list; `ls -a`
-      shows `.earshot-ignore`; `earshot pending` no longer lists it. Turn on
-      Show Ignored, click Stop Ignoring. → it is back and the marker is gone.
-- [ ] B6 (Step 22.) Delete Recording… on a pending meeting. → the confirmation
-      names it; after Delete the folder is gone from Finder.
-- [ ] B7 (Step 22.) Click Ignore on a meeting showing Uploading or
-      Transcribing. → no Ignore button is offered; from the library row delete
-      is refused with "This meeting is being transcribed...".
-- [ ] B8 (Step 22.) Start `earshot rec` in Terminal. → its folder does not
-      appear in Pending while it records; it appears after you stop it.
-- [ ] B9 (Step 22.) Transcribe the largest old CLI WAV meeting you have
-      (ideally over an hour, 48 kHz). → it uploads (earmark does not answer
-      413), the app stays responsive during the conversion, and Little Snitch
-      or `nettop` shows traffic only to the earmark host.
-- [ ] I1 (Step 22.) On the iPhone, share a transcribed meeting with "Include
-      audio" on and choose AirDrop to this Mac. → On the Mac the file is
-      received and earshot comes forward with an Import sheet showing the
-      meeting's title and date, "With transcript", "With audio", and Save to
-      preset to your default context. Click Import. → the library shows All
-      meetings with the meeting selected and its transcript; Finder shows the
-      folder under that context with `meeting.json`, `transcript.json`,
-      `transcript.md` and the audio; the `.earshotmeeting` stays in Downloads.
-- [ ] I2 (Step 22.) AirDrop an iPhone meeting that has no transcript yet (for
-      example recorded with earmark unreachable). → it imports and appears in
-      Pending as "In person"; it is not transcribed until you click
-      Transcribe; then the speaker is `ROOM`.
-- [ ] I3 (Step 22.) Open the same bundle again from Downloads. → "A meeting
-      named ... is already in the library." Import as Copy → a `-2` folder;
-      repeat and Cancel → nothing new in Finder.
-- [ ] I4 (Step 22.) Close the library window (app still in the menu bar) and
-      double-click a bundle in Finder. → the library window opens with the
-      Import sheet. Quit earshot and double-click again. → earshot launches
-      and shows the sheet.
-- [ ] I5 (Step 22.) Drag a bundle onto the library window, then onto earshot's
-      Dock icon while it is running. → the Import sheet both times. Drag a
-      `.txt` file onto the window. → nothing happens.
-- [ ] I6 (Step 22.) Make a damaged bundle (`cp` one, then change a byte in the
-      middle with a hex editor, or rename a text file to `x.earshotmeeting`)
-      and open it. → "earshot could not import this file: ... Nothing was
-      added to the library." and `ls -a` of the meetings folder and both
-      context folders shows no new folder and no `.import-*`.
-- [ ] I7 (Step 22.) Finder Get Info on a `.earshotmeeting`. → Kind "earshot
-      meeting", Open with earshot (default).
-- [ ] I8 (Step 22.) Open a bundle while earshot shows its setup screen (for
-      example after removing the token). → no sheet yet; after setup is saved
-      the library appears with the Import sheet.
+      pass. If they are skipped: Product > Show Build Folder in Finder, then
+      `codesign -d --entitlements - --xml <Products/Debug/EarshotMac.app>` and
+      report whether `com.apple.application-identifier` is present.
+      Covers: D2.
+- [ ] **8.** Cmd-R. → a waveform symbol in the menu bar; a window titled
+      "earshot" with the setup screen: "earmark address", "Token", "Meetings
+      folder" with "Not chosen" and "Choose…", Check and Save; the menu bar,
+      with that window frontmost, has a Debug menu that lists "Capture Spike…"
+      (this Debug build only); Activity Monitor (View > Columns > Sandbox)
+      shows Yes for EarshotMac.
+      Covers: step 10, M1, A3.
+- [ ] **9.** Turn Wi-Fi off (unplug Ethernet if used). Enter the earmark URL
+      and the item 3 token, Check. → "Could not reach earmark at this address.
+      Check the address, and that WireGuard or the home network is connected."
+      Turn Wi-Fi back on.
+      Covers: step 09.
+- [ ] **10.** Check. → "earmark accepted the address and the token." Choose…,
+      press Shift-Command-H, New Folder `earshot-xcode`, Choose; Save. →
+      either the library window (an empty list, "No meetings here.") or
+      "earshot could not save the token in the Keychain (error -34018). This
+      copy of earshot is not allowed to use the Keychain. Install earshot
+      through TestFlight." with the setup screen still showing and no crash.
+      Report which, with item 6's Provisioning Profile line. Adding
+      `keychain-access-groups` is your decision (`RELEASE.md` section 6).
+      Covers: D7.
+- [ ] **11.** Press Option-Command-R. → the Capture Spike window opens (the
+      Debug menu's "Capture Spike…" does the same). Mode Call, Start; allow
+      the microphone and system audio prompts. When it records, close the
+      Capture Spike window. → within a second the orange microphone dot goes
+      away. Reopen it: no Clocking picker; in In-person mode no "Play test
+      tone" switch.
+      Covers: M12, A3.
+- [ ] **12.** Quit earshot (menu-bar item > Quit earshot). Xcode: Product >
+      Clean Build Folder. Repeat item 4's container move and `tccutil` reset,
+      and move `~/earshot-xcode` to the Trash. Do not run earshot from Xcode
+      again in this sitting. → no earshot container; the Keychain may still
+      hold the item 3 token (setup asks for it anyway).
+      Covers: RELEASE (7.3 step 5).
+
+### B. The TestFlight build, first run (about 20 minutes)
+
+Starts with: no container, no permissions, no Xcode copy, earmark up.
+
+- [ ] **13.** When item 5's build has processed: TestFlight for Mac > earshot
+      for Mac > Accept, Install. → version 0.1.0 and Xcode's build number.
+      Then `mdfind "kMDItemCFBundleIdentifier == '<prefix>.earshot.mac'"`. →
+      exactly one path; report it (expected under `/Applications`). Ignore any
+      path under `~/Library/Developer/Xcode/Archives`: that is the `.app`
+      inside item 5's `.xcarchive`.
+      Covers: RELEASE.
+- [ ] **14.** In a Terminal window you leave open until item 60: `nettop -L 0
+      -s 1 -n -p EarshotMac > ~/earshot-nettop.csv`. → it runs with no output.
+      Covers: brief (no host but earmark), L15.
+- [ ] **15.** Open earshot. → the setup window as in item 8; menu-bar
+      waveform; Activity Monitor Sandbox Yes; the Dock (while it runs), Finder
+      (Applications) and Launchpad show the dot-and-arcs icon in the system's
+      rounded shape, not a blank or generic one; with the earshot window
+      frontmost the menu bar has no Debug menu, and Option-Command-R opens
+      nothing. Choose… → the panel opens in `~/Notes/meetings` with New
+      Folder; choose `~/Notes/meetings`. Enter the URL and the item 3 token
+      (no password AutoFill offered on the token field), Check → "earmark
+      accepted the address and the token.", Save → the library window. Quit
+      earshot and open it again → straight to the library. Cmd-, → Meetings
+      folder `~/Notes/meetings`, "A token is stored on this device.",
+      Microphone "System default (<your input>)", no Audio (retention)
+      section.
+      Covers: D6, D3 (Mac), step 09, step 10, A2.
+- [ ] **16.** Settings: Your name Alex, Language the one you speak, Default
+      context Business, Save. Close Settings, reopen. → the values kept.
+      Covers: D6.
+
+### C. The existing archive (about 30 minutes; earshot only reads)
+
+Starts with: library on the archive; name Alex, default context Business;
+microphone System default; no recording made yet; earmark up.
+
+- [ ] **17.** Quit earshot and open it. → within about a second every CLI
+      meeting is listed newest first with title, date and length; the sidebar
+      shows All meetings, Business, Personal (Other only if the archive has
+      meetings directly in it) and Pending, with counts; the list matches
+      `~/earshot-list.txt`.
+      Covers: L1, step 06.
+- [ ] **18.** Open item 2's old call. → its length shows; transcript lines
+      show `REMOTE-1`, `REMOTE-2` and `YOU` as written; Notes shows Markdown
+      source.
+      Covers: L2.
+- [ ] **19.** Select Business, search item 2's word. → the personal meeting is
+      found; clicking it opens it. Clear the search.
+      Covers: L3.
+- [ ] **20.** Click Pending. → the meetings of `~/earshot-pending.txt`, each
+      with a length (earshot's `H:MM:SS` or `M:SS` form), a size in MB
+      matching the CLI's, Call or In person; when the CLI shows ignored ones,
+      "N ignored recordings hidden." (or "1 ignored recording hidden.").
+      Covers: B1.
+- [ ] **21.** Leave earshot open 5 minutes without clicking Transcribe. → no
+      pending meeting gains `.earmark.json` or a transcript; earmark's log
+      shows no request in those minutes. Then:
+      ```
+      cd ~/Notes/meetings && find . -type f ! -name .DS_Store -print0 | sort -z | xargs -0 shasum -a 256 > ~/earshot-archive-open.txt; diff ~/earshot-archive-before.txt ~/earshot-archive-open.txt && echo unchanged
+      ```
+      → `unchanged`.
+      Covers: T8, brief (archive opens unchanged).
+
+### D. Recording (about 75 minutes)
+
+Starts with: earshot freshly opened (title empty, mode Call, Save to
+Business); no microphone, system audio or notification permission asked yet;
+earmark up; speakers, not headphones.
+
+- [ ] **22.** Click the menu-bar item. → a small window: Title, Call / In
+      person with Call selected, Save to Business, "Microphone: System default
+      (<your input>)", Record, Open earshot, Settings… and Quit earshot.
+      Covers: M1.
+- [ ] **23.** Title "Weekly sync", Call, Business, Record. → "Starting. macOS
+      may ask for permission; answer within a minute."; allow the microphone
+      prompt (it comes first), then the system audio recording prompt (it
+      comes after "Starting…" shows). The menu window may close when a prompt
+      appears; click the menu-bar item again to see it. If macOS asks to quit
+      and reopen earshot, do so, type the title again (it is empty after a
+      relaunch) and press Record. → the menu-bar item shows a filled record
+      symbol and a counting time. Click elsewhere, switch to another app, wait
+      a minute. → still counting. Play a Safari video with speech for 20 s
+      through speakers, then talk for 30 s. Open the menu, Stop. → "Saving",
+      then the idle form with an empty title and Save to Business; a
+      notification permission prompt: Allow. (Neither `tccutil` nor removing
+      the container resets notification permission: if it was answered in an
+      earlier run, no prompt appears; record "already answered" in the
+      report.) `~/Notes/meetings/business/<date>_weekly-sync/` has
+      `near_me.flac`, `far_remote.flac`, `meeting.json`; there `afinfo
+      near_me.flac far_remote.flac` → both flac, 1 ch, 16000 Hz, lengths
+      within a second; `afplay near_me.flac` has your voice; `afplay
+      far_remote.flac` has the video and not your voice; `cat meeting.json` →
+      mode "call", profile "mac", far_device "System audio", near_device your
+      microphone, stop_reason "manual". Within a few minutes, without a click:
+      a "Transcript ready" notification, "A recording has been transcribed.
+      Open earshot to read it.", naming no meeting; the menu's Transcriptions
+      section went Uploading, Waiting or Transcribing, Done; the folder gains
+      `transcript.json` and `transcript.md`, your lines labelled Alex and the
+      video's REMOTE; earmark's log shows one POST /v1/calls, then a DELETE of
+      that job.
+      Covers: M2, M3, T1.
+- [ ] **24.** In person, title "Room test", Save to Personal, talk 30 s, Stop.
+      → `personal/<date>_room-test/` has `far_remote.flac` and `meeting.json`
+      (mode "in-person") and no `near_me.flac`; then Done, every speaker in
+      `transcript.md` is ROOM, earmark's log shows POST /v1/transcriptions.
+      The mode stays In person for the next recording.
+      Covers: M4, T2.
+- [ ] **25.** A real call. Choose Call (it was In person), title "Real call",
+      Record, and hold a 5-minute call in your usual calling app with the
+      other person, through speakers, both talking. Stop. → Done;
+      `transcript.json` has a `channels` block and a `channel` on each
+      segment, your lines Alex, theirs REMOTE; earmark's log one POST
+      /v1/calls.
+      Covers: step 08, brief (a real call with both channels).
+- [ ] **26.** Mute the microphone for the whole recording (a mute switch, or
+      System Settings > Sound > Input with the input volume all the way down)
+      and stay quiet. Call, title "Muted test", play a video 30 s, Stop. →
+      Done, with "Your microphone was silent." under its row in the menu and
+      in its detail. Restore the input volume. Call, title "Quiet call test",
+      talk 30 s with nothing playing, Stop. → "The call channel was silent."
+      Covers: T5, step 08.
+- [ ] **27.** Call, title "Quit test", Record, play audio 30 s, menu > Quit
+      earshot. → it quits within a few seconds; the new folder has both FLACs
+      and stop_reason "interrupted". Open earshot. → the library; "Quit test"
+      reaches Done.
+      Covers: M5.
+- [ ] **28.** Stop earmark on the Spark (the Mac's network stays up). Call,
+      title "Crash test", Record, play audio 30 s, force quit earshot
+      (Option-Command-Esc). → nothing new in `~/Notes/meetings/business`. Open
+      earshot. → within a few seconds the folder appears with both FLACs
+      (`afinfo`: about 30 s), stop_reason "interrupted"; the menu says "A
+      recording that was cut short when earshot closed has been saved."; its
+      row reads "Waiting for earmark. earshot tries again every few minutes.";
+      `earshot pending` lists it.
+      Covers: M6.
+- [ ] **29.** Title "Offline test", record 30 s, Stop. → its row reads
+      "Waiting for earmark. earshot tries again every few minutes."
+      Covers: T4.
+- [ ] **30.** iPhone (earmark still stopped): record 30 s titled "Phone
+      offline", Stop (it waits for earmark). Share > Send to earshot on a Mac,
+      Include audio on, AirDrop to this Mac. → earshot comes forward with
+      "Import “Phone offline”", its date, "No transcript yet", "With audio",
+      Save to Business. (If the file only lands in Downloads, double-click it
+      and report.) Import. → the library shows it selected; Pending lists it
+      as In person.
+      Covers: I2.
+- [ ] **31.** Start earmark. Do not click earshot or its menu. → "Crash test"
+      and "Offline test" reach Done within about 5 minutes plus transcription
+      time (the retry timer runs every 300 s from launch, so the wait is up to
+      one interval); earmark's log shows their POSTs and none for "Phone
+      offline", which stays in Pending with no transcript. Click Transcribe on
+      "Phone offline". → Done; its speaker is ROOM.
+      Covers: T4, I2.
+- [ ] **32.** Cmd-, → a Recording section with a Microphone picker set to
+      "System default (<your input>)" listing your inputs. Plug in the USB
+      microphone. → it appears while Settings is open. Choose it, quit and
+      reopen earshot. → still chosen; the menu says "Microphone: <its name>".
+      Unplug it, title "Unplugged test", Record. → "The microphone "<its
+      name>" is not connected. Connect it, or choose another one in earshot's
+      Settings. Nothing was recorded." and no new folder; the title field
+      still says "Unplugged test".
+      Covers: M8.
+- [ ] **33.** Plug the USB microphone in. Call, title "Mic unplug test"
+      (replace the old title), Record, talk 20 s, unplug it. → within about 5
+      s the menu-bar item is idle and the menu says "The recording stopped
+      because the microphone stopped sending audio. It may have been
+      disconnected. What was recorded is saved."; the folder holds about 20 s
+      with stop_reason "recorder-exited". Choose AirPods as the microphone in
+      Settings, title "AirPods test", record, talk 20 s, put the AirPods in
+      their case. → the same. Set the Microphone back to System default.
+      Covers: M11.
+- [ ] **34.** Title "Sleep test", Record, Apple menu > Sleep; wake after 30 s.
+      → the menu says "The recording stopped because the Mac went to sleep.
+      What was recorded is saved."; `meeting.json` has stop_reason
+      "interrupted"; it reaches Done.
+      Covers: M13.
+- [ ] **35.** System Settings > Notifications > earshot: Allow notifications
+      off. Title "Silent test", record 30 s, Stop. → no notification; the row
+      reaches Done. Turn notifications back on.
+      Covers: T7.
+
+### E. Long jobs and the library (about 60 minutes)
+
+Starts with: library on the archive; mode as last used; microphone System
+default; notifications allowed; every row Done; earmark up.
+
+- [ ] **36.** Pending: Transcribe item 2's largest WAV meeting. → Uploading
+      while it converts and uploads; scrolling and opening other meetings stay
+      responsive; earmark's log shows a POST answered 202 (not 413). When it
+      shows Waiting or Transcribing, quit earshot and open it. → it continues
+      to Done with no second POST for it; its folder has `transcript.json` and
+      `transcript.md`.
+      Covers: B9, B4.
+- [ ] **37.** Call, title "Long call", play a podcast 10 minutes, Stop. When
+      its row shows Waiting or Transcribing: its library row and its detail
+      show that status; Rename… to "Long call renamed" (→ the new title
+      shows); Delete… (→ refused: "This meeting is being transcribed. Try
+      again when it is finished."); Pending (→ its row shows the status and no
+      Ignore button). Quit earshot and open it. → it continues to Done;
+      earmark's log has one POST /v1/calls for it; `meeting.json` title "Long
+      call renamed". If it reaches Done before you finish, repeat with a
+      20-minute recording titled "Long call 2".
+      Covers: T3, L6, L7, B7, T9.
+- [ ] **38.** Open "Weekly sync", Summarize. → the row shows "Sending for a
+      summary", then "Summary waiting" or "Summarizing", then "Summarized";
+      the notes appear without a relaunch. Summarize "Real call"; while it
+      says Summary waiting or Summarizing, quit earshot and open it. → its
+      notes arrive; earmark's log has one POST /v1/summaries for it, or a
+      second that returned the same job.
+      Covers: L4.
+- [ ] **39.** In Terminal `cd ~/Notes/meetings` and `shasum
+      personal/<date>_room-test/transcript.md`. Rename "Room test" to "Room
+      test renamed". → the list and `meeting.json` show the new title; the
+      folder is still `<date>_room-test`; the `shasum` is unchanged.
+      Covers: L5.
+- [ ] **40.** On "Weekly sync": Reveal in Finder → Finder with its folder
+      selected. Copy Recording Pointer, paste into TextEdit (Format > Make
+      Plain Text). → `**Recording**:
+      /Users/<you>/Notes/meetings/business/<date>_weekly-sync/` and no extra
+      line, as `earshot rec` prints for that folder.
+      Covers: L10, L11.
+- [ ] **41.** With the library open, pick a small meeting with notes from item
+      2, in any context, and use its path as `<context>/<meeting>` below. In
+      Terminal:
+      ```
+      cp -R ~/Notes/meetings/<context>/<meeting> /tmp/earshot-watch
+      python3 -I -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); d["title"]="Watch test"; json.dump(d, open(p, "w"), indent=2)' /tmp/earshot-watch/meeting.json
+      mv /tmp/earshot-watch ~/Notes/meetings/<context>/<date>_watch-test
+      ```
+      → "Watch test" appears within a few seconds without a click. Open it,
+      Notes, then `printf '\nSee https://example.com/notes and <b>bold</b>.\n'
+      >> ~/Notes/meetings/<context>/<date>_watch-test/notes.md` → the notes
+      update in place; the line shows as typed, with no link styling, and
+      clicking the address does nothing. Move the folder to the Trash in
+      Finder. → it leaves the list within a few seconds. If nothing updates
+      until you click away and back, report it. (Use the original meeting's
+      `<date>` (the part of its folder name before the title) so the folder
+      name parses; if `/tmp` is on another volume, `mv` copies, which is
+      fine.)
+      Covers: L12, L14.
+
+### F. Moving the meetings folder (about 30 minutes; a scratch folder)
+
+Starts with: library on the archive; every row Done; earmark up.
+
+- [ ] **42.** Settings > Meetings folder > Choose…, Shift-Command-H, New
+      Folder `earshot-scratch`, Choose. Quit earshot and open it. → the
+      library, empty ("No meetings here."); Settings shows
+      `~/earshot-scratch`. Title "Scratch test", record 20 s, Stop; wait for
+      Done. → it is listed and in `~/earshot-scratch/business/`.
+      Covers: L13 (setup).
+- [ ] **43.** In Finder rename `earshot-scratch` to `earshot-scratch-2` while
+      earshot runs. → the library still lists "Scratch test"; reopened
+      Settings shows `~/earshot-scratch-2`.
+      Covers: L13.
+- [ ] **44.** `mkdir ~/earshot-moved`. Title "Move test", Record; during it
+      move `~/earshot-scratch-2` into `~/earshot-moved` in Finder; Stop. →
+      "Move test" is in `~/earshot-moved/earshot-scratch-2/business/`;
+      Settings shows `~/earshot-moved/earshot-scratch-2`. Wait for Done. (Not
+      the Desktop: with iCloud Desktop sync on, it would leave the Mac.)
+      Covers: M9.
+- [ ] **45.** Title "Trash test", Record; during it move
+      `~/earshot-moved/earshot-scratch-2` to the Trash; Stop. → the menu says
+      "earshot cannot find the meetings folder. Your recording is kept in
+      earshot until you choose the folder again." with "Choose Meetings
+      Folder…"; the library window shows "earshot can no longer open the
+      meetings folder. It may have been moved or deleted. Choose it again."
+      with Choose…. Choose…, New Folder `earshot-scratch-3` in your home,
+      Choose. → "Trash test" is in `~/earshot-scratch-3/business/` and the
+      menu notice is gone. Wait for Done.
+      Covers: M10.
+- [ ] **46.** Quit earshot. Move `~/earshot-scratch-3` to the Trash. Open
+      earshot. → "earshot can no longer open the meetings folder. It may have
+      been moved or deleted. Choose it again." with Choose…. Choose
+      `~/Notes/meetings`. → the library of the archive.
+      Covers: D8.
+
+### G. Pending (about 30 minutes)
+
+Starts with: library on the archive; earshot running since item 46; earmark
+up.
+
+- [ ] **47.** `shasum near_me.wav far_remote.wav; ls -l` in item 2's pending
+      call. Transcribe it. → Uploading, Waiting, Transcribing, then it leaves
+      Pending and the library shows its transcript with Alex and REMOTE; the
+      same `shasum` and `ls -l` for both WAVs; the folder has
+      `transcript.json` and `transcript.md` and no `.earmark.json`; `ls -A
+      ~/Library/Containers/<prefix>.earshot.mac/Data/Library/Application\
+      Support/Transcription/Uploads` prints nothing (allow Terminal if macOS
+      asks).
+      Covers: B2.
+- [ ] **48.** Transcribe item 2's in-person pending meeting. → its speakers
+      are ROOM.
+      Covers: B3.
+- [ ] **49.** Ignore item 2's meeting to ignore. → it leaves the list; `ls -a`
+      in it shows `.earshot-ignore`; `earshot pending` no longer lists it.
+      Turn on Show Ignored, Stop Ignoring. → it is back and `.earshot-ignore`
+      is gone.
+      Covers: B5.
+- [ ] **50.** In Terminal `earshot rec -c business -t "CLI test" --in-person
+      --then none`; at "Anticipated duration in minutes (Enter for no limit):"
+      press Enter; talk. → while it records its folder is not in Pending; in
+      the library, Delete… on it → "This meeting is still being recorded. Try
+      again when the recording has stopped." Stop it with Ctrl-C. → it appears
+      in Pending. Delete Recording… on it. → "Delete “CLI test”?"; Delete; the
+      folder is gone from Finder.
+      Covers: B8, L9, B6.
+- [ ] **51.** A broken copy (item 2's in-person meeting):
+      ```
+      cp -R ~/Notes/meetings/personal/<meeting> /tmp/earshot-broken
+      python3 -I -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); d["title"]="Broken copy"; json.dump(d, open(p, "w"), indent=2)' /tmp/earshot-broken/meeting.json
+      head -c 4096 /dev/urandom > /tmp/earshot-broken/far_remote.wav
+      mv /tmp/earshot-broken ~/Notes/meetings/personal/<date>_broken-copy
+      ```
+      → "Broken copy" appears in Pending. Transcribe. → its row and detail
+      read "Failed: The recording's audio could not be read." and the detail
+      has Retry; Retry fails the same way.
+      Covers: T9.
+
+### H. Import (about 30 minutes)
+
+Starts with: library on the archive; earmark up; the iPhone on the same
+network.
+
+- [ ] **52.** iPhone: record 30 s titled "Phone import", wait for Done, Share
+      > Send to earshot on a Mac, Include audio on, AirDrop to this Mac. →
+      earshot comes forward with "Import “Phone import”", the date, "With
+      transcript", "With audio", Save to Business (if only Downloads gets it,
+      double-click it and report). Import. → All meetings with it selected and
+      its transcript; Finder shows its folder under business with
+      `meeting.json`, `transcript.json`, `transcript.md` and
+      `far_remote.flac`; the `.earshotmeeting` stays in Downloads.
+      Covers: I1.
+- [ ] **53.** Double-click that file in Downloads, Import. → "A meeting named
+      <its folder> is already in the library." Import as Copy → a `<folder>-2`
+      folder. Repeat, Cancel. → nothing new in Finder.
+      Covers: I3.
+- [ ] **54.** Close the library window (earshot stays in the menu bar),
+      double-click the file. → the library window opens with the Import sheet;
+      Cancel. Quit earshot, double-click it again. → earshot launches and
+      shows the sheet; Cancel.
+      Covers: I4.
+- [ ] **55.** Drag the file onto the library window, then onto earshot's Dock
+      icon. → the Import sheet each time; Cancel. Drag any `.txt` file onto
+      the window. → nothing happens.
+      Covers: I5.
+- [ ] **56.** A damaged file:
+      ```
+      cd ~/Downloads && cp "<file>.earshotmeeting" earshot-damaged.earshotmeeting
+      printf X | dd of=earshot-damaged.earshotmeeting bs=1 seek=$(( $(stat -f%z earshot-damaged.earshotmeeting) / 2 )) conv=notrunc
+      open earshot-damaged.earshotmeeting
+      ```
+      → "earshot could not import this file: <reason>. Nothing was added to
+      the library."; OK. `ls -a ~/Notes/meetings ~/Notes/meetings/business
+      ~/Notes/meetings/personal` → no new folder and no `.import-*`. Then
+      `printf hello > ~/Downloads/x.earshotmeeting; open
+      ~/Downloads/x.earshotmeeting` → the same kind of message, nothing added.
+      Covers: I6.
+- [ ] **57.** Finder > Get Info on the `.earshotmeeting`. → Kind "earshot
+      meeting"; Open with shows earshot as the default (report the name Finder
+      shows, earshot or EarshotMac).
+      Covers: I7.
+
+### I. The long recording (about 2.5 hours)
+
+Starts with: library on the archive; earmark up; the Mac on power, lid open;
+nothing else will play sound.
+
+- [ ] **58.** Call, title "Long test". Start a 2-hour podcast or video through
+      the speakers, Record, close the library window. → the menu-bar item
+      keeps counting with no window open. After about 10 minutes run `pmset -g
+      assertions | grep -iE 'audio|PreventUserIdleSystemSleep'` and keep the
+      output for the report. Leave the Mac untouched, screen on. After 2
+      hours: menu → about 2:00:00; Stop. → "Saving" (it may take a minute),
+      then idle. Leave the Mac idle with every earshot window closed. → a
+      "Transcript ready" notification without touching the Mac; note the
+      minutes from Stop. `afinfo` of both FLACs: about 7200 s each, within a
+      second; stop_reason "manual"; earmark's log one POST /v1/calls for it.
+      If the Mac slept and the recording stopped, report it with the `pmset`
+      output.
+      Covers: M7, T10, brief (2-hour recording).
+
+### J. A revoked token (about 15 minutes)
+
+Starts with: every row Done (revoking deletes the token's jobs on earmark);
+`alex-mac` stored; earmark up.
+
+- [ ] **59.** On the Spark `earmark token revoke alex-mac`. Title "Revoke
+      test", record 30 s, Stop; open earshot from the menu. → the token screen
+      with "earmark no longer accepts the stored token. Enter a new one from
+      the operator."; the row reads "Waiting for earmark. It did not accept
+      the token." With the token screen showing, double-click the "Phone
+      import" file in Downloads. → no sheet. Enter the revoked token, Check. →
+      "earmark did not accept this token. Check it, or ask the operator for a
+      new one." On the Spark `earmark token add alex-mac-2`; enter it, Check,
+      Save. → the library with the Import sheet (Cancel); "Revoke test"
+      reaches Done.
+      Covers: T6, I8, step 09.
+
+### K. Evidence and clean-up (about 30 minutes)
+
+Starts with: `alex-mac-2` stored; nettop still logging.
+
+- [ ] **60.** Stop `nettop` with Ctrl-C. Run:
+      ```
+      python3 -I -c 'import re,sys
+      cur, seen, procs = None, set(), set()
+      for line in open(sys.argv[1], errors="replace"):
+          f = line.rstrip("\n").split(",")
+          if len(f) < 2 or not f[1]: continue
+          if re.match(r"(tcp|udp)[46] ", f[1]):
+              if cur and cur.startswith("EarshotMac."):
+                  peer = f[1].split("<->")[-1]
+                  if "*" not in peer: seen.add(peer)
+          else:
+              cur = f[1]; procs.add(cur)
+      print("launches:", len([p for p in procs if p.startswith("EarshotMac.")]))
+      print("\n".join(sorted(seen)) or "no connections recorded")' ~/earshot-nettop.csv
+      dscacheutil -q host -a name <earmark-host>
+      ```
+      → "launches:" at least 10 (one per opening of earshot since item 15);
+      every other line is earmark's address (from `dscacheutil`) with its
+      port. Any other address fails the item; "no connections recorded" or a
+      launch count of 1 means nettop did not follow relaunches: report it. If
+      you have Little Snitch, its Network Monitor for earshot may be added to
+      the report.
+      Covers: L15, B9, brief (no host but earmark).
+- [ ] **61.** Delete "Weekly sync" in the library: Delete… → "Delete “Weekly
+      sync”?" with "The meeting folder, with its audio, transcript and notes,
+      is removed. This cannot be undone."; Delete → gone from the list and
+      from Finder. Delete the sitting's other meetings, in the app or by
+      moving their folders to the Trash: Room test renamed, Real call, Muted
+      test, Quiet call test, Quit test, Crash test, Offline test, Phone
+      offline, Mic unplug test, AirPods test, Sleep test, Silent test, Long
+      call renamed (and Long call 2), Phone import and its `-2` copy, Long
+      test, Revoke test, Broken copy. Then run item 21's command with
+      `~/earshot-archive-after.txt` and `diff ~/earshot-archive-before.txt
+      ~/earshot-archive-after.txt`. → only added lines (`>`), each a
+      `transcript.json` or `transcript.md` in a meeting transcribed in items
+      36, 47 and 48 (if item 2's pending meetings held a stale
+      `.earmark.json`, the diff also shows it removed, a `<` line: expected,
+      since the app deletes it when it transcribes the meeting). Leave
+      Settings as they are; `alex-mac-2` stays the Mac's token.
+      Covers: L8, brief (archive).
+
+### Report back
+
+For each item pass or fail and what you saw, with a screenshot of any
+unexpected message. Also: item 5's validation result and any ITMS code; item
+15's icon and Debug menu result (A2); item 6's Provisioning Profile line; item
+7 (ran, or skipped with the `codesign` answer); item 10's case; item 13's
+version, build and path; item 30's and 52's AirDrop behaviour; item 57's name;
+item 58's `pmset` output and minutes; item 60's output with the address
+replaced by `<earmark>`; any item not run because the archive had no such
+meeting. Replace personal names in device names or labels with "Alex".
+
+### Passing G5
+
+Every item passes. Item 10 passes with either case, reported. Items 30 and 52
+pass if the sheet appears after a double-click in Downloads. Item 37 passes on
+"Long call 2" if needed. If item 5 is refused, G5 cannot pass until the cause
+(an icon error, or the profile) is fixed. Then G5 is done; the operator (or
+the main session) flips it in `apps/PLAN.md`, and step 25 retires the
+command-line tool.
+
+Gate G5 is yours.
 
 ## Step 18: Mac capture spike (gate G3)
 

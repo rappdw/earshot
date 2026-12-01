@@ -12,15 +12,30 @@ third party.
 
 earshot is the thin front end: it records, keeps the meeting folders, and does
 the meeting-specific logic (which channel is you, speaker bleed, the glossary).
-earmark runs the models. The Mac needs only `python3` and `ffmpeg`; no ML
+earmark runs the models. The Mac and iPhone apps need nothing else installed.
+The command-line tool (see below) needs only `python3` and `ffmpeg`; no ML
 dependencies, no venv.
 
 **The hard rule: audio and transcripts never leave your hardware.** Audio goes
-from the Mac to earmark on your Spark through an SSH tunnel, and comes back as
-text. earmark's `/v1` jobs never email or notify anyone, and earshot deletes
+from the Mac or iPhone app to earmark on your Spark over HTTPS (on your home
+network, or through WireGuard), and from the command-line tool through an SSH
+tunnel. It comes back as text. earmark's `/v1` jobs never email or notify anyone, and earshot deletes
 each job on earmark once the transcript is on the Mac. The only optional
 exception is `summarize --backend claude`, which is opt-in per run and warns
 loudly.
+
+## The Mac app
+
+This is the way to use earshot on a Mac. A menu-bar recorder captures a call
+(all system audio plus your microphone) or a room. A library window lets you
+browse and search meetings, ask for summaries, rename and delete them, reveal
+one in Finder and copy its recording pointer. A Pending list holds the
+command-line tool's backlog, which you can transcribe, ignore or delete, and
+`.earshotmeeting` bundles sent from the iPhone are imported into the library.
+
+The app reads the command-line tool's `~/Notes/meetings` as it is, with no
+migration. It is installed through TestFlight, needs macOS 26 or later, runs
+in the App Sandbox, and contacts no host but earmark.
 
 ## The iPhone app
 
@@ -34,14 +49,23 @@ rename and delete meetings, and send one to a Mac by AirDrop or Save to Files
 Audio is deleted from the phone after a set number of days (14 by default);
 transcripts and notes stay. Each person has their own earmark token. The app
 contacts no host but earmark: no iCloud, analytics or crash reporting. It is
-installed through TestFlight and needs iOS 26 or later. The Mac app is being
-built and will replace the command-line tool, which keeps working until then.
+installed through TestFlight and needs iOS 26 or later. It sends meetings to
+the Mac app.
+
+The two apps share these documents:
 
 - [`apps/README.md`](apps/README.md): building the apps.
-- [`apps/APPLE-SETUP.md`](apps/APPLE-SETUP.md): one-time Apple and iPhone setup.
-- [`apps/RELEASE.md`](apps/RELEASE.md): TestFlight.
+- [`apps/APPLE-SETUP.md`](apps/APPLE-SETUP.md): one-time Apple, Mac and iPhone setup.
+- [`apps/RELEASE.md`](apps/RELEASE.md): TestFlight for both apps.
 - [`apps/LIVE-CHECKLIST.md`](apps/LIVE-CHECKLIST.md): device checks.
 - [`apps/DESIGN.md`](apps/DESIGN.md): design and privacy rules.
+
+## The command-line tool (being retired)
+
+The sections below describe the command-line tool. It keeps working until the
+Mac app passes its milestone check (gate G5), and is then removed (step 25).
+New users should use the Mac app. The archive needs no migration: the Mac app
+opens the same meetings folder.
 
 ## How it works
 
@@ -338,8 +362,6 @@ Skills:
 
 ## Roadmap
 
-- The Mac app (menu-bar recorder and library), which imports meetings sent
-  from the iPhone.
 - Convenience: auto-detect call start, hotkey trigger, calendar-based titling.
 
 ## License

@@ -369,7 +369,7 @@ final class MacLibraryModel {
 
     private func startWatcherIfNeeded(root: URL) {
         guard watches else { return }
-        let path = root.resolvingSymlinksInPath().path
+        let path = FolderWatcher.resolvedPath(root.path)
         if watcher != nil, watchedPath == path, !needsNewWatcher { return }
         stopWatcher()
         needsNewWatcher = false

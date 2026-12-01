@@ -45,6 +45,16 @@ final class FolderWatcher: @unchecked Sendable {
 
     deinit { stop() }
 
+    /// The real path of `path`, as FSEvents reports it (realpath(3)): symlinks
+    /// resolved and `/var` shown as `/private/var`. `URL.resolvingSymlinksInPath`
+    /// is not enough: it drops a leading `/private`, so a path from it never
+    /// equals the paths of the events. Falls back to `path` when it cannot be resolved.
+    static func resolvedPath(_ path: String) -> String {
+        guard let resolved = realpath(path, nil) else { return path }
+        defer { free(resolved) }
+        return String(cString: resolved)
+    }
+
     /// Stop, Invalidate, Release. Safe to call again.
     func stop() {
         let found = lock.withLock { () -> FSEventStreamRef? in

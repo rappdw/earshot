@@ -1055,3 +1055,17 @@ entitlement was added.
   runs `swiftc -parse` over every tracked and untracked (non-ignored) `.swift` file under `apps/` and skips
   with a message when `swiftc` is absent. It checks syntax only, because
   `make check` never parsed `apps/Shared`, `apps/iOS` or `apps/macOS`.
+- CI fix: `FolderWatcherTests` timed out at 1 minute. Leading hypothesis
+  (not confirmable without a Mac): the tests and the model compared event paths
+  with `URL.resolvingSymlinksInPath().path`, which drops a leading `/private`
+  (so `/private/var/...` becomes `/var/...`), while FSEvents reports real paths
+  (`/private/var/...`), so the expected path never matched. `FolderWatcher.resolvedPath`
+  now uses `realpath(3)`, and the model watches and compares that path.
+  `LibraryChanges` is unchanged: it compares standardized components of both
+  sides, and its Core tests do not depend on the path form. The tests now wait
+  at most about 20 s, make a new change every second in case an early event was
+  missed (events start at "now"), and on failure list every path and flag that
+  arrived. The assertion is unchanged: the expected path is reported. Apple's
+  documentation pages fetched for `FSEventStreamCreate` and
+  `resolvingSymlinksInPath()` do not state the path form, so this rests on
+  known behaviour, not a quote.

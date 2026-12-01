@@ -17,6 +17,7 @@ final class SetupViewModel {
     private(set) var didSave = false
 
     init(mode: SetupMode, services: AppServices, notice: SetupNotice?, hasStoredToken: Bool,
+         linkedAddress: EarmarkEndpoint? = nil,
          onSaved: @escaping @MainActor () async -> Void) {
         self.services = services
         self.notice = notice
@@ -24,7 +25,16 @@ final class SetupViewModel {
         self.form = SetupForm(mode: mode, platform: services.platform,
                               storedAddress: StoredConfiguration.serverURLText(in: services.preferences),
                               hasStoredToken: hasStoredToken)
+        if let linkedAddress { _ = form.fillAddressFromLink(linkedAddress) }
     }
+
+    /// A setup link arrived while this screen is up. Only the address changes.
+    func useLinkedAddress(_ endpoint: EarmarkEndpoint) {
+        _ = form.fillAddressFromLink(endpoint)
+    }
+
+    /// Shown under the address while it is the one the link gave.
+    var linkNoticeText: String? { form.linkNoticeText }
 
     var addressText: String {
         get { form.addressText }

@@ -36,7 +36,7 @@ the planner's job, written to `apps/steps/NN-<slug>.md`.
 | 22 | Mac pending backlog and bundle import | 07, 21 | done |
 | 22a | App icons; Release builds without debug menus | 22 | done |
 | 23 | Mac milestone: release runbook and device checklist | 22a | done |
-| 24 | Family onboarding | 17, 23, G2 | todo |
+| 24 | Family onboarding | 17, 23, G2 | done |
 | 25 | Retire the command-line tool | 23, G5 | todo |
 
 Status is `todo` or `done`. A step is ready when it is `todo` and everything it

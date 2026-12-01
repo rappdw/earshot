@@ -88,6 +88,11 @@ extension SetupViewModel {
                        hasStoredToken: hasStoredToken, onSaved: onSaved)
     }
 
+    /// As if a setup link arrived while this screen is showing.
+    func useLinkedAddressForTesting(_ text: String) {
+        if let endpoint = EarmarkEndpoint(string: text) { useLinkedAddress(endpoint) }
+    }
+
     /// As if the folder panel returned this folder.
     func chooseMeetingsFolderForTesting(path: String, bookmark: Data) {
         applyChosenFolder(path: path, bookmark: bookmark)

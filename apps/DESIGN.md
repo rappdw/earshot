@@ -160,7 +160,15 @@ behaviour until the CLI is retired.
 - Tokens (contract 1.3, gate G2): each person has a token and sees only their
   own jobs; another person's job answers 404 like an unknown id. A revoked or
   wrong token answers 401. With a single token, `whoami`'s label is
-  `operator`.
+  `operator`. A rotated token sees the same jobs; a revoked token's jobs are
+  deleted. The apps (step 24): a 401 to any request that carried the token
+  sends the app to the token screen and changes no local file or job state,
+  so entering a rotated token resumes the same jobs on the next pass; a 404
+  or 410 for a saved job (another holder's, or one deleted by a revocation)
+  is resubmitted at most `JobRunnerPolicy.maxResubmits` (3) times, counted
+  in the saved state across relaunches, then fails as lost and stays failed
+  until the user clicks Retry; a deletion-queue entry answered 404 is
+  dropped.
 - A client ignores unknown fields, treats `kind` and `stage` as informational,
   and deletes its job on earmark once the results are stored on the device.
 - The glossary is sent as `initial_prompt`, trimmed to 1000 characters keeping
@@ -442,16 +450,17 @@ Pinned by step 22 (Mac import):
   `UTExportedTypeDeclarations` entry as the iPhone's, byte for byte in value,
   and one `CFBundleDocumentTypes` entry: `CFBundleTypeName` `earshot meeting`,
   `CFBundleTypeRole` `Viewer`, `LSHandlerRank` `Owner`, `LSItemContentTypes`
-  the identifier. No `NSDocumentClass`, no URL types, no new entitlement: a
-  file the user opens or drops is reachable through the sandbox's
-  user-intent grant.
+  the identifier. No `NSDocumentClass` and no new entitlement: a file the
+  user opens or drops is reachable through the sandbox's user-intent grant.
+  The only URL type is step 24's setup link (4.5), the same on both apps.
 - **Receiving.** Finder, the Dock icon and AirDrop's "open" reach the app as an
   open-document event, which SwiftUI routes to the library `Window` scene
   (`handlesExternalEvents(matching: ["*"])` on the scene,
   `handlesExternalEvents(preferring: ["*"], allowing: ["*"])` and `onOpenURL`
   on its content), opening the window when it is closed. Drag and drop onto the
   library window uses `dropDestination(for: URL.self)`. Only file URLs whose
-  extension is `earshotmeeting` (any case) are taken; anything else is ignored.
+  extension is `earshotmeeting` (any case) are taken; a setup link (4.5,
+  step 24) goes to `AppModel` instead; anything else is ignored.
   The app does not implement `application(_:open:)` and has no `DocumentGroup`.
 - **Flow.** Files are queued and handled one at a time, only once the app is
   ready (4.5's launch routing). Each is inspected first (step 07's checks,
@@ -596,6 +605,37 @@ Pinned by step 16a:
   point is finished by the next. The Mac never migrates.
 - **Debug launch arguments** (`-earshot.debug.free-bytes` and the like) stay
   in `UserDefaults`' argument domain, which is volatile and never written.
+
+Pinned by step 24 (family onboarding):
+
+- **Setup link.** `earshot://setup?url=<percent-encoded earmark URL>`. Both
+  `Info.plist` files declare one `CFBundleURLTypes` entry
+  (`CFBundleURLName` `$(EARSHOT_BUNDLE_ID_PREFIX).earshot.setup-link`,
+  `CFBundleTypeRole` `Editor`, `CFBundleURLSchemes` `earshot`); no
+  entitlement. EarshotCore's `SetupLink.parse` accepts a link only when it
+  is at most 2048 bytes, its scheme is `earshot` and host `setup` (any
+  case), it has no user, password, port, path or fragment, its query is
+  exactly one item named `url` with a non-empty value of printable ASCII
+  (0x21 to 0x7E), and that value passes `ServerAddress.parse`. Anything
+  else is refused and nothing is filled. The link never carries a token;
+  a `token` (or any other) item makes it invalid.
+- **Where a link applies.** Only on the first-run setup screen
+  (`SetupLink.disposition`): it fills the address field with the
+  normalized URL and shows a notice to check it; it never runs the check
+  or saves. While the app is still loading it is held until the route is
+  known. On any other screen it is refused with "earshot is already set
+  up" and the stored address is not changed, so a link can never send the
+  stored token to another host.
+- **Whose token.** The settings screen asks `GET /v1/whoami` each time it
+  loads (through `TokenRejectionWatch`) and shows `TokenHolder`'s text: the
+  label verbatim (trimmed; not shown when empty, over 64 scalars, or
+  holding a control, format or separator character), or a fixed text for
+  an old server (404), no answer or 5xx, a refused token (401) or any
+  other answer. The label is not stored.
+- **Resuming after a new token.** On the iPhone every route change runs
+  the transcription and library passes (step 14); on the Mac the token's
+  Save relaunches the route, whose delivery pass runs the transcription
+  pass, the library refresh and (since step 24) the summary pass.
 
 ### 4.6 Library queries
 
@@ -909,8 +949,9 @@ Pinned by step 21. EarshotCore decides (`MacMeetingsLocation`,
 - **Summaries** as 4.9, by key, through `PhoneSummarizer` with
   `MeetingLocator.mac`, and with Mac wording ("click", and "earshot tries
   again every few minutes"). A pass runs when the library starts, when the app
-  becomes active, when the Mac wakes, and every 300 seconds while a summary
-  waits for an unreachable earmark. On the Mac a pass resumes or finishes only a saved
+  becomes active, when the Mac wakes, after each delivery pass of the
+  recorder (step 24: so after a new token is saved), and every 300 seconds
+  while a summary waits for an unreachable earmark. On the Mac a pass resumes or finishes only a saved
   summary state an app wrote (it has `started_at`); a state the CLI wrote is
   left to the CLI until the user clicks Summarize.
 - **Rename** is 4.9's: `meeting.json`'s `title` only. It is also refused while

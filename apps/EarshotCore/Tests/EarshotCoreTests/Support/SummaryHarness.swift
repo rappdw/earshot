@@ -29,6 +29,7 @@ final class SummaryHarness: @unchecked Sendable {
     private var notesLog: [String] = []
     private var isConfigured = true
     private var meetingCount = 0
+    private var currentToken = TestEnv.token
 
     init() throws {
         dir = try RepoFiles.temporaryDirectory()
@@ -41,6 +42,12 @@ final class SummaryHarness: @unchecked Sendable {
     var configured: Bool {
         get { lock.withLock { isConfigured } }
         set { lock.withLock { isConfigured = newValue } }
+    }
+
+    /// The token `makeClient` uses; a test changes it to model a rotation.
+    var token: EarmarkToken {
+        get { lock.withLock { currentToken } }
+        set { lock.withLock { currentToken = newValue } }
     }
 
     /// Every status change, in order.
@@ -97,7 +104,7 @@ final class SummaryHarness: @unchecked Sendable {
         return PhoneSummarizer(environment: PhoneSummarizerEnvironment(
             root: root, clock: clock, timeZone: Self.utc, policy: policy, logger: logger,
             makeClient: { [self] in
-                configured ? EarmarkClient(endpoint: TestEnv.endpoint, token: TestEnv.token, transport: transport) : nil
+                configured ? EarmarkClient(endpoint: TestEnv.endpoint, token: token, transport: transport) : nil
             },
             statusChanged: { [self] folder, status in lock.withLock { statusLog.append((folder, status)) } },
             notesWritten: { [self] folder in lock.withLock { notesLog.append(folder) } }))

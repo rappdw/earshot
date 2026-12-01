@@ -4,6 +4,13 @@ import Observation
 
 enum AppScreen: Equatable { case loading, setup, chooseMeetingsFolder, ready }
 
+/// An address a setup link put forward. `serial` changes with every accepted
+/// link, so the same address twice still reaches the setup screen.
+struct LinkedAddress: Equatable {
+    let serial: Int
+    let endpoint: EarmarkEndpoint
+}
+
 /// Which screen the app shows, and the one place a rejected token is handled.
 @MainActor @Observable
 final class AppModel {
@@ -11,6 +18,11 @@ final class AppModel {
     let services: AppServices
     /// The Mac folder chooser's last refusal, as text.
     private(set) var folderMessage: String?
+    /// The address from the last accepted setup link, while the first-run
+    /// setup screen can take it.
+    private(set) var linkedAddress: LinkedAddress?
+    /// Why the last setup link was refused, as text for an alert.
+    private(set) var linkMessage: String?
 
     @ObservationIgnored private var tokenState: StoredTokenState = .absent
     #if os(macOS)
@@ -20,6 +32,9 @@ final class AppModel {
     @ObservationIgnored var onMeetingsFolderAvailable: (@MainActor () -> Void)?
     #endif
     @ObservationIgnored private var settingsModel: SettingsViewModel?
+    @ObservationIgnored private var pendingLinkURL: URL?
+    @ObservationIgnored private var linkSerial = 0
+    private let linkLogger = AppLogger.app("setup-link")
 
     init(services: AppServices) {
         self.services = services
@@ -73,7 +88,45 @@ final class AppModel {
         #if os(macOS)
         if folder == .available { onMeetingsFolderAvailable?() }
         #endif
+        if case .setup(.firstRun, _) = route {
+            // The first-run screen keeps the address a link gave it.
+        } else {
+            linkedAddress = nil
+        }
+        if let pending = pendingLinkURL {
+            pendingLinkURL = nil
+            _ = takeSetupLink(pending)
+        }
     }
+
+    /// False when the URL is not an earshot:// link: the caller passes it on.
+    /// Otherwise the link is applied (SetupLink.disposition) and this is true.
+    /// A link fills the first-run address and nothing else; anywhere else it
+    /// is refused. Nothing about the link is logged but the kind of refusal.
+    @discardableResult
+    func takeSetupLink(_ url: URL) -> Bool {
+        guard SetupLink.isSetupLink(url) else { return false }
+        switch SetupLink.disposition(for: url, route: route) {
+        case .fill(let endpoint):
+            linkSerial += 1
+            linkedAddress = LinkedAddress(serial: linkSerial, endpoint: endpoint)
+            linkMessage = nil
+            linkLogger.info("setup link accepted")
+        case .wait:
+            pendingLinkURL = url
+        case .refuse(let problem):
+            linkMessage = problem.message
+            linkLogger.info("setup link refused: \(problem.kind)")
+        }
+        return true
+    }
+
+    func dismissLinkMessage() {
+        linkMessage = nil
+    }
+
+    /// For tests: the linked address text, or nil.
+    var linkedAddressText: String? { linkedAddress?.endpoint.description }
 
     func tokenRejected() {
         route = AppRouting.afterTokenRejected(route)
@@ -88,6 +141,7 @@ final class AppModel {
         }
         return SetupViewModel(mode: resolved, services: services, notice: notice,
                               hasStoredToken: tokenState == .present,
+                              linkedAddress: resolved == .firstRun ? linkedAddress?.endpoint : nil,
                               onSaved: { [weak self] in await self?.launch() })
     }
 
@@ -95,7 +149,7 @@ final class AppModel {
     /// rebuilt keeps what is typed in it.
     func makeSettingsModel() -> SettingsViewModel {
         if let settingsModel { return settingsModel }
-        let model = SettingsViewModel(services: services)
+        let model = SettingsViewModel(services: services, earmarkTransport: earmarkTransport)
         settingsModel = model
         return model
     }

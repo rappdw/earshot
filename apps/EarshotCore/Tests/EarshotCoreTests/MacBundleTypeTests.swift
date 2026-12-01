@@ -37,12 +37,11 @@ struct MacBundleTypeTests {
         #expect(type["CFBundleTypeName"] as? String == "earshot meeting")
     }
 
-    @Test func noDocumentClassOrURLTypes() throws {
+    @Test func noDocumentClassOrImportedTypes() throws {
         let types = try documentTypes()
         let type = try #require(types.first)
         #expect(type["NSDocumentClass"] == nil)
         let mac = try plist("macOS")
-        #expect(mac["CFBundleURLTypes"] == nil)
         #expect(mac["UTImportedTypeDeclarations"] == nil)
     }
 

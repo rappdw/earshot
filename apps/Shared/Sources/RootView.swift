@@ -8,6 +8,15 @@ struct RootView: View {
     var body: some View {
         content
             .task { await model.launch() }
+            .alert("Setup link", isPresented: linkAlertShown) {
+                Button("OK") { model.dismissLinkMessage() }
+            } message: {
+                Text(verbatim: model.linkMessage ?? "")
+            }
+    }
+
+    private var linkAlertShown: Binding<Bool> {
+        Binding(get: { model.linkMessage != nil }, set: { if !$0 { model.dismissLinkMessage() } })
     }
 
     @ViewBuilder private var content: some View {
@@ -15,7 +24,14 @@ struct RootView: View {
         case .loading:
             ProgressView()
         case .setup:
+            #if os(iOS)
+            VStack(spacing: 0) {
+                RecordingBanner()
+                SetupHost(app: model)
+            }
+            #else
             SetupHost(app: model)
+            #endif
         case .chooseMeetingsFolder:
             #if os(macOS)
             MeetingsFolderView(model: model)
@@ -43,6 +59,9 @@ private struct SetupHost: View {
         SetupView(model: setup)
             .onChange(of: app.route) {
                 setup = app.makeSetupModel()
+            }
+            .onChange(of: app.linkedAddress) { _, linked in
+                if let linked { setup.useLinkedAddress(linked.endpoint) }
             }
     }
 }

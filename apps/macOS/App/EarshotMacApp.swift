@@ -14,7 +14,10 @@ struct EarshotMacApp: App {
                 .frame(minWidth: 820, minHeight: 520)
                 // A .earshotmeeting opened from Finder, the Dock or AirDrop: the window opens and takes it.
                 .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
-                .onOpenURL { url in delegate.importer.receive([url]) }
+                .onOpenURL { url in
+                    // earshot://setup goes to the app model; a meeting bundle goes to the importer.
+                    if !delegate.app.takeSetupLink(url) { delegate.importer.receive([url]) }
+                }
         }
         .handlesExternalEvents(matching: ["*"])
         #if DEBUG

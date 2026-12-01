@@ -1155,3 +1155,58 @@ aggregate clock; check that they are the devices you chose.
       token. → it answers the label; a `GET /jobs` with it is 403, and the
       operator token gets 404 on that person's job ids.
 - [ ] `earmark token revoke <label>`. → the token gets 401 everywhere.
+
+## Step 24: Family onboarding
+
+Needs the iPhone and the Mac with the TestFlight builds, the Spark, and
+`FAMILY-SETUP.md` open. Use `alex-phone` and `alex-mac` as the labels. The
+fresh-install items (F1, F2, F5) need a device or container that has never
+been set up, so delete the app (and on the Mac its container) first. Each
+item says what you do and what you should see.
+
+- [ ] **F1.** Fresh iPhone install, setup screen showing. Make a QR code of
+      `earshot://setup?url=https%3A%2F%2F<earmark-host>` as in
+      `FAMILY-SETUP.md` section 6. Scan it with the Camera app and tap the
+      banner. → earshot opens on setup with the address filled, the notice
+      "This address came from a setup link. Check that it is the address the
+      operator gave you, then enter your token.", an empty token field, and
+      no check run (no request in earmark's log).
+- [ ] **F2.** Same, but with earshot not running (swiped away). → it launches
+      and the address is filled once the setup screen shows.
+- [ ] **F3.** On a set-up iPhone, scan the same code. → an alert "earshot is
+      already set up. To use another earmark address, open Settings and
+      change it there."; Settings still shows the old address.
+- [ ] **F4.** Scan a code of a link that adds `&token=x`. → an alert "This
+      setup link is not valid. Ask the operator for a new one, or type the
+      address."; nothing is filled.
+- [ ] **F5.** Mac, fresh container: paste the link into Safari's address bar
+      and allow it to open earshot. → the library window opens on setup with
+      the address filled. With earshot set up, repeat. → the alert of F3 in
+      the library window. Then double-click a `.earshotmeeting` file. → the
+      import sheet still opens.
+- [ ] **F6.** Open Settings on the iPhone and on the Mac. → "The stored token
+      belongs to alex-phone." (or `alex-mac`) under the token line. Turn
+      Wi-Fi off and WireGuard off on the iPhone and open Settings again. →
+      "Could not reach earmark to ask whose token this is."
+- [ ] **F7.** Mac: tap Summarize on a meeting. While it shows Summarizing,
+      run `earmark token rotate alex-mac` on the Spark (confirm the command
+      with `earmark token --help` first). → the token screen appears. Enter
+      the new token, Check, Save, without switching apps. → the summary
+      finishes (Summarized) without another Summarize, and earmark's log
+      shows no second `POST /v1/summaries`.
+- [ ] **F8.** iPhone: start a recording. On the Spark, revoke the phone's
+      token (`earmark token revoke alex-phone`). Bring a pass about by
+      locking and unlocking the phone. → the token screen shows "A recording
+      is running (...)" with Stop Recording. Tap it. → the recording stops.
+      Issue a new token (`earmark token add alex-phone-2`) and enter it. →
+      the recording appears in the list and uploads.
+- [ ] **F9.** iPhone: a meeting waiting for its transcript. Run `earmark
+      token rotate alex-phone` on the Spark, then enter the new token. → the
+      row goes to Transcribing and Done without "Uploading", and earmark's
+      log shows no second `POST /v1/transcriptions` for it.
+- [ ] **F10.** A family device on its WireGuard peer (`FAMILY-SETUP.md`
+      section 2). → `https://<earmark-host>/healthz` loads in Safari; another
+      host on the network (for example the router's web page) does not.
+- [ ] **F11.** App Store Connect: the family member's role lists them under
+      Invite Testers, and they can install from TestFlight. On your Mac,
+      Shortcuts' Generate QR Code makes a code that the iPhone Camera reads.

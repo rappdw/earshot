@@ -21,6 +21,13 @@ final class PhoneHarness: @unchecked Sendable {
     private var isConfigured = true
     private var currentSettings = EarshotSettings()
     private var meetingCount = 0
+    private var currentToken = TestEnv.token
+
+    /// The token `makeClient` uses; a test changes it to model a rotation.
+    var token: EarmarkToken {
+        get { lock.withLock { currentToken } }
+        set { lock.withLock { currentToken = newValue } }
+    }
 
     init() throws {
         dir = try RepoFiles.temporaryDirectory()
@@ -77,7 +84,7 @@ final class PhoneHarness: @unchecked Sendable {
         PhoneTranscriber(environment: PhoneTranscriberEnvironment(
             root: root, stagingDirectory: staging, clock: clock, timeZone: Self.utc, policy: policy,
             logger: AppLogger(category: "test", sink: sink), uploads: uploads,
-            makeClient: { [self] in configured ? TestEnv.client(transport) : nil },
+            makeClient: { [self] in configured ? EarmarkClient(endpoint: TestEnv.endpoint, token: token, transport: transport) : nil },
             settings: { [self] in settings },
             notify: { [self] notice in lock.withLock { noticeLog.append(notice) } },
             tokenRejected: { [self] in lock.withLock { rejections += 1 } },

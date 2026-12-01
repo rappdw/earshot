@@ -37,16 +37,32 @@ final class MeetingsFolderAccess {
         do {
             let url = try URL(resolvingBookmarkData: bookmark, options: [.withSecurityScope],
                               relativeTo: nil, bookmarkDataIsStale: &isStale)
-            let granted = url.startAccessingSecurityScopedResource()
-            if granted { current = url }
-            resolution = .resolved(isStale: isStale, accessGranted: granted)
-            if MeetingsFolderLocation.needsBookmarkRefresh(resolution) {
-                refreshBookmark(of: url)
+            if MeetingsFolderLocation.isInTrash(url) {
+                // A folder that was moved to the Trash is gone: no access, no new bookmark.
+                resolution = .failed
+            } else {
+                let granted = url.startAccessingSecurityScopedResource()
+                if granted { current = url }
+                resolution = .resolved(isStale: isStale, accessGranted: granted)
+                if MeetingsFolderLocation.needsBookmarkRefresh(resolution) {
+                    refreshBookmark(of: url)
+                }
             }
         } catch {
             resolution = .failed
         }
         return MeetingsFolderStatus.from(platform: .mac, bookmark: bookmark, resolution: resolution)
+    }
+
+    /// Resolves the bookmark again (so a folder moved on the same volume is
+    /// followed and a deleted one is noticed), then returns the folder when it
+    /// is available and an existing directory, else nil.
+    func usableRoot() -> URL? {
+        guard restore() == .available, let url = current else { return nil }
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory),
+              isDirectory.boolValue else { return nil }
+        return url
     }
 
     /// Asks for a folder. nil when the person cancels.

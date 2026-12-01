@@ -56,6 +56,9 @@ struct SettingsView: View {
             DebugExitSection()
             #endif
             #if os(macOS)
+            Section("Recording") {
+                MicrophoneSettingsSection(preferences: app.services.preferences)
+            }
             if model.showsMeetingsFolder {
                 Section {
                     MeetingsFolderRow(path: model.meetingsFolderPath) { model.changeMeetingsFolder() }

@@ -17,11 +17,9 @@ final class CaptureSpikeModel {
     }
 
     var mode: CaptureMode = .call
-    var clocking: CaptureClocking = .combined
     private(set) var state: State = .idle
     private(set) var nearLevel = AudioLevel.silent
     private(set) var farLevel = AudioLevel.silent
-    private(set) var bufferLevels: [AudioLevel] = []
     private(set) var inputEntries: [InputDeviceEntry] = []
     /// Bound to the picker. Never changed automatically once set.
     var selectedInputUID: String?
@@ -41,6 +39,8 @@ final class CaptureSpikeModel {
     @ObservationIgnored private var defaultInputUID: String?
     @ObservationIgnored private var lastKnownInputNames: [String: String] = [:]
     @ObservationIgnored private var observer: AudioDeviceObserver?
+    /// Set when the window closes while the capture is starting: the capture is stopped as soon as it runs.
+    @ObservationIgnored private var stopWhenStarted = false
 
     var selectedInputName: String? { selectedInputUID.flatMap { lastKnownInputNames[$0] } }
 
@@ -68,11 +68,21 @@ final class CaptureSpikeModel {
         refreshDevices()
     }
 
+    /// The window closed: the capture stops with it, so the microphone is not
+    /// left running behind a window nobody can see.
     func disappear() {
         tone.stop()
         toneOn = false
         observer?.invalidate()
         observer = nil
+        switch state {
+        case .recording:
+            stop()
+        case .starting:
+            stopWhenStarted = true
+        case .idle, .stopping, .finished, .failed:
+            break
+        }
     }
 
     func refreshDevices() {
@@ -101,31 +111,34 @@ final class CaptureSpikeModel {
         state = .starting
         nearLevel = .silent
         farLevel = .silent
-        bufferLevels = []
+        stopWhenStarted = false
         toneIntervals = []
         toneStart = nil
         toneOn = false
         elapsedSeconds = 0
-        let configuration = AudioCapture.Configuration(
-            mode: mode, clocking: clocking, inputUID: selectedInputUID, inputName: selectedInputName)
+        let microphone: MicrophoneChoice = selectedInputUID.map {
+            .device(uid: $0, name: selectedInputName ?? "the chosen input")
+        } ?? .systemDefault
+        let mode = self.mode
         Task { @MainActor in
-            await self.runStart(configuration)
+            await self.runStart(mode: mode, microphone: microphone)
         }
     }
 
-    private func runStart(_ configuration: AudioCapture.Configuration) async {
+    private func runStart(mode: CaptureMode, microphone: MicrophoneChoice) async {
         guard await Self.ensureMicrophoneAccess() else {
             refreshDevices()
             state = .failed(AudioCaptureError.microphoneNotAuthorized.description)
             return
         }
         refreshDevices()
-        let capture = AudioCapture(configuration: configuration)
         do {
             let folder = try Self.makeFolder()
+            let capture = AudioCapture(configuration: AudioCapture.Configuration(
+                mode: mode, microphone: microphone, output: .flacFiles(folder: folder), onInputLost: nil))
             do {
                 try await Task.detached(priority: .userInitiated) {
-                    try capture.start(writingTo: folder)
+                    try capture.start()
                 }.value
             } catch {
                 try? FileManager.default.removeItem(at: folder)
@@ -134,6 +147,10 @@ final class CaptureSpikeModel {
             self.capture = capture
             self.captureFolder = folder
             state = .recording(since: Date())
+            if stopWhenStarted {
+                stopWhenStarted = false
+                stop()
+            }
         } catch {
             state = .failed(Self.describe(error))
             refreshDevices()
@@ -164,11 +181,9 @@ final class CaptureSpikeModel {
         toneOn = false
         state = .stopping
         let isCall = mode == .call
-        let clockingName: String? = isCall ? clocking.rawValue : nil
         let intervals = toneIntervals
         let measureAlignment = !isCall || pingsPlayed
         let mode = self.mode
-        let clocking = self.clocking
         let baseHeader: [(String, String)] = [
             ("app", AppInfo.version()),
             ("macOS", ProcessInfo.processInfo.operatingSystemVersionString),
@@ -178,9 +193,9 @@ final class CaptureSpikeModel {
                 let result = try await Task.detached(priority: .userInitiated) { () throws -> CaptureAnalysisResult in
                     let output = try capture.stop()
                     let header = baseHeader
-                        + output.devices.lines(mode: mode, clocking: clocking).map { ($0.key, $0.value) }
+                        + output.devices.lines(mode: mode).map { ($0.key, $0.value) }
                     return try CaptureAnalysis.analyze(
-                        folder: output.folder, isCall: isCall, clocking: clockingName,
+                        folder: folder, isCall: isCall,
                         toneIntervals: intervals, header: header,
                         diagnostics: output.diagnostics.map { ($0.key, $0.value) },
                         measureAlignment: measureAlignment)
@@ -195,6 +210,7 @@ final class CaptureSpikeModel {
 
     nonisolated private static func describe(_ error: Error) -> String {
         if let selection = error as? InputSelectionError { return selection.description }
+        if let start = error as? MacRecordingStartError { return start.message }
         if let known = error as? AudioCaptureError { return known.description }
         if let hal = error as? HALError { return hal.description }
         if let file = error as? ChannelFileError { return file.description }
@@ -210,7 +226,6 @@ final class CaptureSpikeModel {
         let levels = capture.takeLevels()
         if let near = levels[.near] { nearLevel = near }
         if let far = levels[.far] { farLevel = far }
-        if mode == .call, clocking == .combined { bufferLevels = capture.takeBufferLevels() }
     }
 
     // MARK: Test tone

@@ -36,8 +36,6 @@ public struct CaptureSpikeReport: Sendable, Equatable {
     }
 
     public var mode: CaptureMode
-    /// nil for in-person.
-    public var clocking: CaptureClocking?
     public var header: [Line]
     public var files: [FileSummary]
     public var missingFiles: [String]
@@ -47,11 +45,10 @@ public struct CaptureSpikeReport: Sendable, Equatable {
     public var exclusion: ExclusionReport?
     public var diagnostics: [Line]
 
-    public init(mode: CaptureMode, clocking: CaptureClocking?, header: [Line] = [], files: [FileSummary] = [],
+    public init(mode: CaptureMode, header: [Line] = [], files: [FileSummary] = [],
                 missingFiles: [String] = [], alignment: AlignmentReport? = nil,
                 exclusion: ExclusionReport? = nil, diagnostics: [Line] = []) {
         self.mode = mode
-        self.clocking = clocking
         self.header = header
         self.files = files
         self.missingFiles = missingFiles
@@ -61,6 +58,12 @@ public struct CaptureSpikeReport: Sendable, Equatable {
     }
 
     public static let minFilePeakDB: Double = -40
+
+    /// The tone check applies to calls with at least one tone interval. In person
+    /// there is no tap, so the room mic always hears the tone.
+    public static func checksExclusion(mode: CaptureMode, toneIntervals: [ClosedRange<Double>]) -> Bool {
+        mode == .call && !toneIntervals.isEmpty
+    }
 
     /// Missing files, then per-file format and loudness problems, then alignment
     /// (calls), then exclusion.
@@ -99,7 +102,6 @@ public struct CaptureSpikeReport: Sendable, Equatable {
         var lines: [String] = ["earshot capture spike"]
         for h in header { lines.append("\(h.key): \(h.value)") }
         lines.append("mode: \(mode.rawValue)")
-        if let clocking, mode == .call { lines.append("clocking: \(clocking.rawValue)") }
         for f in files {
             let rate = String(format: "%.0f", f.sampleRate)
             let seconds = String(format: "%.1f", f.durationSeconds)

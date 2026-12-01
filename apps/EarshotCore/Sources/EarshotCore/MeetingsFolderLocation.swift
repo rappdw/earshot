@@ -56,4 +56,9 @@ public enum MeetingsFolderLocation {
     public static func needsBookmarkRefresh(_ resolution: BookmarkResolution) -> Bool {
         resolution == .resolved(isStale: true, accessGranted: true)
     }
+
+    /// True when a path component is exactly ".Trash" or ".Trashes".
+    public static func isInTrash(_ url: URL) -> Bool {
+        url.pathComponents.contains { $0 == ".Trash" || $0 == ".Trashes" }
+    }
 }

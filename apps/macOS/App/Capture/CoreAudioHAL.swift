@@ -116,11 +116,6 @@ enum CoreAudioHAL {
         return out
     }
 
-    /// The UID of the aggregate's main sub-device (its clock). nil on failure.
-    static func mainSubDeviceUID(_ aggregate: AudioObjectID) -> String? {
-        try? getString(aggregate, kAudioAggregateDevicePropertyMainSubDevice, operation: "main sub-device")
-    }
-
     // MARK: Processes
 
     /// The Core Audio process objects whose PID is this process's. Empty until

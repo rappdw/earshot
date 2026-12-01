@@ -1,0 +1,170 @@
+#if DEBUG
+import EarshotCore
+import Foundation
+
+/// An in-memory PreferenceStore for the test model. The app tests cannot name
+/// EarshotCore types, so the fakes live here, in Debug builds only.
+final class MemoryPreferenceStore: PreferenceStore {
+    private var values: [String: Any] = [:]
+
+    func string(forKey defaultName: String) -> String? { values[defaultName] as? String }
+    func data(forKey defaultName: String) -> Data? { values[defaultName] as? Data }
+    func set(_ value: Any?, forKey defaultName: String) { values[defaultName] = value }
+    func removeObject(forKey defaultName: String) { values[defaultName] = nil }
+}
+
+/// The meetings folder of a test model, changeable between passes.
+@MainActor
+final class MeetingsRootBox {
+    var url: URL?
+
+    init(_ url: URL?) { self.url = url }
+}
+
+/// A MacCaptureInput that feeds 48 kHz sine waves through the real
+/// RecorderChannelOutput and resampler, so a test exercises the whole path from
+/// the capture's samples to the files without a microphone.
+final class SyntheticCaptureInput: MacCaptureInput, @unchecked Sendable {
+    private static let rate = 48_000.0
+
+    private let lock = NSLock()
+    private var outputs: [MeetingChannel: RecorderChannelOutput] = [:]
+    private var positions: [MeetingChannel: Int] = [:]
+    private var scripted: MacRecordingStartError?
+
+    init() {}
+
+    /// The next startCapture throws `error`.
+    func failNextStart(with error: MacRecordingStartError) { lock.withLock { scripted = error } }
+
+    func startCapture(mode: CaptureMode, microphone: MicrophoneChoice,
+                      sink: any MacCaptureSink) throws -> MacCaptureDevices {
+        if let error = lock.withLock({ () -> MacRecordingStartError? in
+            let current = scripted
+            scripted = nil
+            return current
+        }) {
+            throw error
+        }
+        var made: [MeetingChannel: RecorderChannelOutput] = [:]
+        for track in CaptureLayout.tracks(for: mode) {
+            made[track.channel] = try RecorderChannelOutput(channel: track.channel, inputRate: Self.rate, sink: sink)
+        }
+        lock.withLock {
+            outputs = made
+            positions = [:]
+        }
+        return MacCaptureDevices(microphone: "Test Microphone")
+    }
+
+    /// A sine for each track: near about 300 Hz, far about 1 kHz, amplitude 0.5.
+    func push(seconds: Double) {
+        let targets = lock.withLock { outputs }
+        let count = Int((seconds * Self.rate).rounded())
+        for (channel, output) in targets {
+            let frequency = channel == .near ? 300.0 : 1_000.0
+            let start = lock.withLock { positions[channel] ?? 0 }
+            var samples = [Float](repeating: 0, count: count)
+            for index in 0..<count {
+                samples[index] = Float(0.5 * sin(2 * Double.pi * frequency * Double(start + index) / Self.rate))
+            }
+            lock.withLock { positions[channel] = start + count }
+            // Fed in 10 ms pieces, as an IO callback would.
+            let piece = Int(Self.rate / 100)
+            var offset = 0
+            while offset < count {
+                let end = min(count, offset + piece)
+                try? output.append(Array(samples[offset..<end]))
+                offset = end
+            }
+        }
+    }
+
+    func stopCapture() {
+        let targets = lock.withLock { () -> [RecorderChannelOutput] in
+            let current = Array(outputs.values)
+            outputs = [:]
+            return current
+        }
+        for output in targets { try? output.finish() }
+    }
+
+    /// Drops everything without finishing it, as a crash would.
+    func abandon() {
+        lock.withLock { outputs = [:] }
+    }
+}
+
+extension MacRecorderModel {
+    /// A model on `staging` with the synthetic input, the real FLAC encoder, an
+    /// in-memory preference store whose default context is `defaultContext`
+    /// ("business", "personal" or nil), a meetings folder at `meetingsRoot`
+    /// (changeable), a granted microphone permission and no sleep observer.
+    static func forTesting(staging: URL, meetingsRoot: URL?, defaultContext: String?) -> MacRecorderModel {
+        let preferences = MemoryPreferenceStore()
+        let context = defaultContext.flatMap { MeetingContext(rawValue: $0) }
+        preferences.set(EarshotSettings(defaultContext: context).encoded(), forKey: PreferenceKey.settings)
+        let input = SyntheticCaptureInput()
+        let logger = AppLogger.app("recording-test")
+        let stagingFolder = MacRecordingStaging(url: staging)
+        let recorder = MacRecorder(
+            staging: stagingFolder, input: input, clock: SystemClock(), timeZone: .current, logger: logger,
+            onStopRequest: { _, _ in })
+        let box = MeetingsRootBox(meetingsRoot)
+        let model = MacRecorderModel(
+            recorder: recorder, staging: stagingFolder, encoder: FLACFileEncoder(), preferences: preferences,
+            clock: SystemClock(), timeZone: .current, logger: logger,
+            folderProvider: { box.url },
+            onFolderLost: {},
+            microphonePermission: { .granted },
+            requestMicrophone: {},
+            devices: { MicrophoneDevices(devices: [], defaultUID: nil) })
+        model.syntheticInput = input
+        model.meetingsRootBox = box
+        return model
+    }
+
+    /// Sets the form's mode ("call" or "in-person"), title and destination
+    /// (a context name, or nil for the meetings folder itself).
+    func setFormForTesting(mode: String, title: String, context: String?) {
+        form.mode = CaptureMode(rawValue: mode) ?? .call
+        form.title = title
+        form.choose(RecordingDestination(context.flatMap { MeetingContext(rawValue: $0) }))
+    }
+
+    /// Feeds `seconds` of audio to every track of the running recording.
+    func pushForTesting(seconds: Double) {
+        syntheticInput?.push(seconds: seconds)
+    }
+
+    /// Drops the recorder and its input without stopping, as a crash would.
+    func abandonForTesting() {
+        syntheticInput?.abandon()
+    }
+
+    func setMeetingsRootForTesting(_ url: URL?) {
+        meetingsRootBox?.url = url
+    }
+
+    /// "idle", "starting", "recording" or "saving".
+    var activityName: String {
+        switch activity {
+        case .idle: return "idle"
+        case .starting: return "starting"
+        case .recording: return "recording"
+        case .saving: return "saving"
+        }
+    }
+
+    /// The form's title now.
+    var formTitleForTesting: String { form.title }
+
+    /// The menu-bar symbol now.
+    var symbolNameForTesting: String { appearance.symbolName }
+
+    /// Makes the next start fail with the message of `.microphoneNotConnected(name:)`.
+    func failNextStartForTesting(microphoneName: String) {
+        syntheticInput?.failNextStart(with: .microphoneNotConnected(name: microphoneName))
+    }
+}
+#endif

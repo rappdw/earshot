@@ -2,11 +2,11 @@ import SwiftUI
 
 @main
 struct EarshotMacApp: App {
-    @State private var model = AppModel(services: .live())
+    @NSApplicationDelegateAdaptor(MacAppDelegate.self) private var delegate
 
     var body: some Scene {
         Window("earshot", id: "library") {
-            RootView(model: model)
+            RootView(model: delegate.app)
                 .frame(minWidth: 480, minHeight: 320)
         }
         .commands {
@@ -17,8 +17,14 @@ struct EarshotMacApp: App {
         Window("Capture Spike", id: "capture-spike") {
             CaptureSpikeView()
         }
+        MenuBarExtra {
+            RecorderMenuView(recorder: delegate.recorder, app: delegate.app)
+        } label: {
+            RecorderMenuBarLabel(recorder: delegate.recorder)
+        }
+        .menuBarExtraStyle(.window)
         Settings {
-            SettingsView(model: model.makeSettingsModel(), app: model)
+            SettingsView(model: delegate.app.makeSettingsModel(), app: delegate.app)
                 .frame(minWidth: 480, minHeight: 420)
         }
     }

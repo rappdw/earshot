@@ -40,14 +40,6 @@ struct CaptureSpikeView: View {
         }
         .pickerStyle(.segmented)
         .disabled(!model.canChangeSettings)
-        if model.mode == .call {
-            Picker("Clocking", selection: bindable.clocking) {
-                Text("Combined").tag(CaptureClocking.combined)
-                Text("Separate").tag(CaptureClocking.separate)
-            }
-            .pickerStyle(.segmented)
-            .disabled(!model.canChangeSettings)
-        }
         if model.inputEntries.isEmpty {
             Text("No input devices")
         } else {
@@ -104,21 +96,16 @@ struct CaptureSpikeView: View {
             } else {
                 MeterRow(title: "Far (room mic)", level: model.farLevel)
             }
-            if model.mode == .call, model.clocking == .combined, !model.bufferLevels.isEmpty {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Aggregate buffers").font(.caption).foregroundStyle(.secondary)
-                    ForEach(Array(model.bufferLevels.enumerated()), id: \.offset) { index, level in
-                        Text("#\(index) \(Self.format(level.rmsDB)) dBFS")
-                            .font(.caption.monospacedDigit())
-                    }
-                }
-            }
         }
     }
 
+    /// In person there is no tap, so the room mic always hears the tone: no switch.
+    @ViewBuilder
     private var toneToggle: some View {
-        Toggle("Play test tone", isOn: Binding(get: { model.toneOn }, set: { model.setTone($0) }))
-            .disabled(!model.isRecording)
+        if model.mode == .call {
+            Toggle("Play test tone", isOn: Binding(get: { model.toneOn }, set: { model.setTone($0) }))
+                .disabled(!model.isRecording)
+        }
     }
 
     @ViewBuilder

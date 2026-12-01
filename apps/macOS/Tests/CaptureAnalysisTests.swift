@@ -14,7 +14,7 @@ import Testing
     }
 
     private func analyze(_ folder: URL, isCall: Bool = true) throws -> CaptureAnalysisResult {
-        try CaptureAnalysis.analyze(folder: folder, isCall: isCall, clocking: isCall ? "combined" : nil,
+        try CaptureAnalysis.analyze(folder: folder, isCall: isCall,
                                     toneIntervals: [], header: [("app", "test")], diagnostics: [("overloads", "0")])
     }
 
@@ -69,7 +69,7 @@ import Testing
         defer { try? FileManager.default.removeItem(at: folder) }
         try writeCall(nearDelay: 0.040, into: folder)
         let result = try CaptureAnalysis.analyze(
-            folder: folder, isCall: true, clocking: "combined", toneIntervals: [],
+            folder: folder, isCall: true, toneIntervals: [],
             header: [("app", "test")], diagnostics: [("overloads", "0")], measureAlignment: false)
         #expect(result.problems == ["alignment was not measured"], "\(result.problems)\n\(result.reportText)")
         #expect(result.offsetsMs.isEmpty, "offsets \(result.offsetsMs)")

@@ -501,12 +501,89 @@ Collected as steps merge; step 23 orders them into one sitting.
       decision.
 - [ ] D8, Mac lost folder: move or delete the meetings folder, relaunch. →
       "earshot can no longer open the meetings folder..." with Choose.
+- [ ] M1 (Step 19.) Build and run EarshotMac from Xcode on your Mac (your
+      team, Debug). → A waveform symbol appears in the menu bar. Click it.
+      → A small window with Title, Call / In person, Save to (set to your
+      Settings default context), "Microphone: System default (...)", Record,
+      Open earshot, Settings… and Quit earshot.
+- [ ] M2 (Step 19.) Choose Call, type "Weekly sync", Save to Business,
+      press Record, allow the microphone and system audio prompts if asked.
+      → The menu-bar item shows a filled record symbol and a time counting
+      up. Click elsewhere so the menu closes, switch to another app and wait
+      a minute. → The item still shows the record symbol and the time keeps
+      counting.
+- [ ] M3 (Step 19.) While recording, play a video with speech in Safari for
+      20 seconds through speakers, then talk for 10 seconds. Open the menu,
+      press Stop. → "Saving" briefly, then idle. In Finder,
+      `~/Notes/meetings/business/` (or your meetings folder) has a new
+      `<date>_weekly-sync` folder with `near_me.flac`, `far_remote.flac` and
+      `meeting.json`. In Terminal there: `afinfo near_me.flac
+      far_remote.flac` → both flac, 1 ch, 16000 Hz, the same length within a
+      second; `afplay near_me.flac` has your voice, `afplay
+      far_remote.flac` has the video and not your voice; `cat meeting.json`
+      → mode "call", profile "mac", far_device "System audio", near_device
+      your microphone, stop_reason "manual".
+- [ ] M4 (Step 19.) In person, Save to Personal, record 20 seconds of
+      talk, Stop. → `personal/<date>` (or `<date>_<slug>`) holds only
+      `far_remote.flac` and `meeting.json` with mode "in-person".
+- [ ] M5 (Step 19.) Start a call recording, play audio for 30 seconds, then
+      Quit earshot from the menu. → The app quits within a few seconds. The
+      new folder in the meetings folder has both FLACs; `meeting.json` has
+      stop_reason "interrupted".
+- [ ] M6 (Step 19.) Start a call recording, play audio for 30 seconds, then
+      force-quit earshot (Option-Command-Esc). → Nothing new appears in the
+      meetings folder yet. Relaunch earshot. → Within a few seconds the
+      folder appears with both FLACs (about 30 s), stop_reason
+      "interrupted", and the menu says "A recording that was cut short when
+      earshot closed has been saved." With the command-line tool, `earshot
+      pending` lists it.
+- [ ] M7 (Step 19.) Start a recording, then close the library window (the
+      "earshot" window). → The menu-bar item keeps recording and counting.
+      If the app quits instead, report it (the recording should still be
+      saved, with stop_reason "interrupted").
+- [ ] M8 (Step 19.) Cmd-, (Settings) → a Recording section with a
+      Microphone picker set to "System default (...)", listing your inputs.
+      Plug in a USB mic. → it appears while Settings is open. Choose it,
+      quit and relaunch earshot. → still chosen; the menu says "Microphone:
+      <its name>". Unplug it and press Record. → "The microphone "<name>" is
+      not connected. Connect it, or choose another one in earshot's
+      Settings. Nothing was recorded." and no new folder.
+- [ ] M9 (Step 19.) Start a recording, then in Finder move your meetings
+      folder to another place on the same disk (for example the Desktop),
+      then Stop. → The recording appears in the folder at its new place,
+      and Settings shows the new path.
+- [ ] M10 (Step 19.) Start a recording, then move the meetings folder to
+      the Trash and empty it, then Stop. → The menu says "earshot cannot find
+      the meetings folder. Your recording is kept in earshot until you
+      choose the folder again." with "Choose Meetings Folder…"; the library
+      window shows the folder chooser. Choose (or create) a folder. → The
+      recording appears in it under its context folder, and the notice goes
+      away. Put your real meetings folder back and choose it again in
+      Settings.
+- [ ] M11 (Step 19.) Choose your USB mic in Settings, start a call
+      recording, talk for 20 seconds, then unplug the mic. → Within about 5
+      seconds the menu-bar item goes back to idle and the menu says "The
+      recording stopped because the microphone stopped sending audio. It may
+      have been disconnected. What was recorded is saved."; the folder holds
+      the 20 seconds with stop_reason "recorder-exited". Repeat with AirPods
+      as the microphone, putting them back in their case. → the same.
+- [ ] M12 (Step 19.) Debug > Capture Spike, Call, Start, then close the
+      Capture Spike window. → Within a second the macOS microphone indicator
+      (orange dot) goes away. The spike window no longer has a Clocking
+      picker, and in In-person mode no "Play test tone" switch.
+- [ ] M13 (Step 19.) Start a recording and put the Mac to sleep (Apple menu
+      > Sleep), wake it. → The recording was saved with stop_reason
+      "interrupted" and the menu says it stopped because the Mac went to
+      sleep.
 
 ## Step 18: Mac capture spike (gate G3)
 
 **Passed 2026-11-30 on macOS 27.2.1 with Separate clocking; Combined fails
 on macOS 27. Results and step 19 follow-ups are in
 `apps/steps/18-mac-capture-spike.md`, "G3 result".**
+
+Step 19 removed Combined clocking; the Clocking items below are history and
+the Capture Spike now records with Separate only.
 
 One sitting of about 30 minutes, on your Mac with macOS 26, in a quiet room.
 Record from the selected input, and play through speakers the mic can hear

@@ -1,0 +1,123 @@
+import AppKit
+import EarshotCore
+import SwiftUI
+
+/// The menu-bar item's label. It reads only model state, so it keeps updating
+/// while the menu window is closed.
+struct RecorderMenuBarLabel: View {
+    let recorder: MacRecorderModel
+
+    var body: some View {
+        let appearance = recorder.appearance
+        HStack(spacing: 4) {
+            Image(systemName: appearance.symbolName)
+            if let text = appearance.text {
+                Text(text).monospacedDigit()
+            }
+        }
+        .accessibilityLabel(appearance.accessibilityLabel)
+    }
+}
+
+/// The menu window: the recording form, the recorder's messages, and the app's
+/// own commands. Text that came from earmark never appears here.
+struct RecorderMenuView: View {
+    @Bindable var recorder: MacRecorderModel
+    let app: AppModel
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            content
+            messages
+            Divider()
+            footer
+        }
+        .padding(12)
+        .frame(width: 320)
+        .onAppear { recorder.menuOpened() }
+    }
+
+    // MARK: Form and status
+
+    @ViewBuilder
+    private var content: some View {
+        switch recorder.activity {
+        case .idle:
+            idleForm
+        case .starting:
+            Text("Starting. macOS may ask for permission; answer within a minute.")
+        case .recording:
+            VStack(alignment: .leading, spacing: 6) {
+                Text(recorder.form.mode == .call ? "Call" : "In person")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Text(recorder.form.title.isEmpty ? "Untitled" : recorder.form.title)
+                    .font(.headline)
+                Text(recorder.appearance.text ?? "")
+                    .font(.title2.monospacedDigit())
+                Button("Stop") { Task { await recorder.stopTapped() } }
+                    .disabled(!recorder.canStop)
+            }
+        case .saving:
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                Text("Saving")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var idleForm: some View {
+        TextField("Title", text: $recorder.form.title)
+        Picker("Mode", selection: $recorder.form.mode) {
+            Text("Call").tag(CaptureMode.call)
+            Text("In person").tag(CaptureMode.inPerson)
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        Picker("Save to", selection: Binding(
+            get: { recorder.form.destination },
+            set: { recorder.form.choose($0) })) {
+            Text("Business").tag(RecordingDestination.context(.business))
+            Text("Personal").tag(RecordingDestination.context(.personal))
+            Text("Meetings folder").tag(RecordingDestination.meetingsFolder)
+        }
+        Text("Microphone: \(recorder.microphoneSummary)")
+            .font(.callout)
+        if recorder.isRecovering {
+            Text("Finishing earlier recordings.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+        Button("Record") { Task { await recorder.startTapped() } }
+            .keyboardShortcut(.defaultAction)
+            .disabled(!recorder.canStart)
+    }
+
+    @ViewBuilder
+    private var messages: some View {
+        if let text = recorder.startErrorText {
+            Text(text).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+        }
+        if let text = recorder.noticeText {
+            Text(text).fixedSize(horizontal: false, vertical: true)
+        }
+        if recorder.waitingCount > 0, recorder.folderUnavailable {
+            Button("Choose Meetings Folder\u{2026}") { showLibrary() }
+        }
+    }
+
+    private var footer: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button("Open earshot") { showLibrary() }
+            SettingsLink { Text("Settings\u{2026}") }
+            Button("Quit earshot") { NSApp.terminate(nil) }
+        }
+    }
+
+    private func showLibrary() {
+        openWindow(id: "library")
+        NSApp.activate()
+    }
+}

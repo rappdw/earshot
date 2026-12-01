@@ -3,22 +3,16 @@ import EarshotCore
 import Foundation
 
 /// One private process tap and the private aggregate device that exposes it as
-/// input. Lists are set only in the creation dictionary, never edited after.
+/// input. The aggregate holds only the tap; the microphone is its own device.
+/// Lists are set only in the creation dictionary, never edited after.
 final class SystemAudioTap {
-    enum Layout {
-        /// The mic is the aggregate's main sub-device and the tap is drift compensated.
-        case withMicrophone(uid: String)
-        /// The tap alone, as Chromium ships it.
-        case tapOnly
-    }
-
     let aggregateID: AudioObjectID
     let tapID: AudioObjectID
     private var destroyed = false
     private static let logger = AppLogger.app("capture")
 
     /// Does not start anything. Throws tapCreationFailed or aggregateCreationFailed.
-    init(layout: Layout, excluding processObjects: [AudioObjectID]) throws {
+    init(excluding processObjects: [AudioObjectID]) throws {
         let description = CATapDescription(monoGlobalTapButExcludeProcesses: processObjects)
         description.isPrivate = true
         description.muteBehavior = .unmuted
@@ -34,7 +28,7 @@ final class SystemAudioTap {
         let tapUID = (try? CoreAudioHAL.getString(newTap, kAudioTapPropertyUID, operation: "tap UID"))
             ?? description.uuid.uuidString
 
-        var composition: [String: Any] = [
+        let composition: [String: Any] = [
             kAudioAggregateDeviceNameKey: "earshot capture",
             kAudioAggregateDeviceUIDKey: InputDeviceChoice.ownAggregateUIDPrefix + UUID().uuidString,
             kAudioAggregateDeviceIsPrivateKey: true,
@@ -46,15 +40,6 @@ final class SystemAudioTap {
                 ] as [String: Any],
             ],
         ]
-        if case .withMicrophone(let micUID) = layout {
-            composition[kAudioAggregateDeviceMainSubDeviceKey] = micUID
-            composition[kAudioAggregateDeviceSubDeviceListKey] = [
-                [
-                    kAudioSubDeviceUIDKey: micUID,
-                    kAudioSubDeviceDriftCompensationKey: false,
-                ] as [String: Any],
-            ]
-        }
 
         var newAggregate = AudioObjectID(kAudioObjectUnknown)
         let aggregateStatus = AudioHardwareCreateAggregateDevice(composition as CFDictionary, &newAggregate)

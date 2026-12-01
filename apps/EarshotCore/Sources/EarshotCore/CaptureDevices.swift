@@ -113,36 +113,20 @@ public struct CaptureDevices: Sendable, Equatable {
     public var input: String
     /// Default output name at Start, or "none".
     public var output: String
-    /// Combined only: the name of the device that clocks the aggregate.
-    public var clock: String?
 
-    public init(input: String, output: String, clock: String?) {
+    public init(input: String, output: String) {
         self.input = input
         self.output = output
-        self.clock = clock
     }
 
-    /// Name for the aggregate's main sub-device UID. Never returns the UID.
-    public static func clockName(mainSubDeviceUID: String?, devices: [AudioDeviceInfo]) -> String {
-        guard let mainSubDeviceUID else { return "not reported" }
-        if !mainSubDeviceUID.hasPrefix(InputDeviceChoice.ownAggregateUIDPrefix),
-           let device = devices.first(where: { $0.uid == mainSubDeviceUID }) {
-            return device.name
-        }
-        return "a device not in the device list"
-    }
-
-    /// Report header lines: near or room input, output, and the aggregate clock
-    /// for Combined calls.
-    public func lines(mode: CaptureMode, clocking: CaptureClocking) -> [CaptureSpikeReport.Line] {
+    /// Report header lines: near or room input, and output.
+    public func lines(mode: CaptureMode) -> [CaptureSpikeReport.Line] {
         typealias Line = CaptureSpikeReport.Line
         switch mode {
         case .inPerson:
             return [Line(key: "room input", value: input), Line(key: "output", value: output)]
         case .call:
-            var out = [Line(key: "near input", value: input), Line(key: "output", value: output)]
-            if clocking == .combined { out.append(Line(key: "aggregate clock", value: clock ?? "not reported")) }
-            return out
+            return [Line(key: "near input", value: input), Line(key: "output", value: output)]
         }
     }
 }

@@ -32,4 +32,9 @@ public enum StoredConfiguration {
     public static func meetingsFolderBookmark(in p: any PreferenceStore) -> Data? {
         p.data(forKey: PreferenceKey.meetingsFolderBookmark)
     }
+
+    /// The chosen microphone (Mac); the system default when nothing is stored.
+    public static func microphone(in p: any PreferenceStore) -> MicrophoneChoice {
+        MicrophoneChoice.load(from: p)
+    }
 }

@@ -188,7 +188,7 @@ skills keep working:
 | `notes.md` | The summary, with the generated-by footer. |
 | `.earmark.json`, `.earmark-summary.json` | Job state, so an interrupted run resumes. |
 | `.earshot-ignore` | Marks a recording the user chose to leave untranscribed. |
-| `.earshot-recording` | iPhone only: the recording in this folder is not finished (still recording, or cut short and not yet recovered). Removed last when the recording is finished (step 13). |
+| `.earshot-recording` | Only in the app's own container (the iPhone's meetings folder, the Mac's recording staging folder): the recording in this folder is not finished (still recording, or cut short and not yet recovered). Removed last when the recording is finished (steps 13 and 19). Never in the Mac meetings folder. |
 
 The job state files keep the CLI's shape: `.earmark.json` is
 `{"jobs": {"<channel>": {"job_id", "key", "submitted_at"}}}` with channel `far`
@@ -294,6 +294,66 @@ Pinned by step 13 (iPhone recording):
   restarts on its own; if restarting fails (iOS refuses it in the
   background), it is retried each time the app becomes active. Without the
   hint, or after a media services reset, the recording waits for Resume.
+
+Pinned by step 19 (Mac recording):
+
+- **Staging.** A Mac recording is made in the app container, in
+  `<Application Support>/Recordings/<business|personal|root>/<folder>`, where
+  the middle folder names the destination chosen at Start (`root` is the
+  meetings folder itself). The live recording is never inside the meetings
+  folder, so the library and the pending list never see it and the app
+  passes no "currently recording" set. A staged folder appears only once its
+  `.earshot-recording` marker exists: it is made as `.new-<uuid>`, marked,
+  then renamed, and every listing of staging skips hidden names. Delivery also
+  treats a source as delivered only when its marker names a real directory
+  (not a link, not the source itself) whose files are real files with
+  identical bytes, and ignores `..earshot-delivering.tmp-*` files.
+- **Capture files.** One live-header WAV per track of the mode, as on the
+  iPhone: a call writes `near_me.wav` (the chosen microphone) and
+  `far_remote.wav` (all system audio, from the process tap); in-person writes
+  `far_remote.wav` (the microphone). Both channels are placed on one time 0
+  (step 18's Separate clocking) and resampled to 16 kHz mono 16-bit.
+- **`meeting.json` on the Mac.** Written when capture has started: `profile`
+  `mac`, `mode` `call` or `in-person`, a call's `far_device` is
+  `System audio` and `near_device` the microphone's name, in-person's
+  `far_device` is the microphone's name and the near fields `null`,
+  `sample_rate` 16000, channels `"1"`, `files` naming the WAVs.
+  `duration_sec` is the longest channel's audio in whole seconds.
+  `stop_reason` is `manual` (Stop), `interrupted` (quit, the Mac going to
+  sleep, or recovered at launch after a crash) or `recorder-exited` (an input
+  stopped delivering for 5 s or reported itself gone, or a WAV write
+  failed).
+- **Finishing** (at stop, at quit, or at the next launch): each channel's
+  WAV is repaired and encoded to `.<base>.flac.tmp-<UUID>.flac`, length
+  checked (1600 frames), and renamed to `<base>.flac`; `files` is updated;
+  the WAVs are deleted; the marker is removed last. A recording in which any
+  of its channels has no audio is removed. A failed encode keeps that
+  channel's WAV.
+- **Delivery.** The source in the container is removed only after the meeting
+  is complete in its final place, on one volume or across volumes. A finished
+  staged recording is copied (not moved) into the meetings folder (its context
+  folder, created if missing) under a hidden name `.earshot-incoming-<folder>`;
+  the copy is checked (same files, same sizes); the first free folder name is
+  chosen (`-2`, `_2`); a marker `.earshot-delivering` holding the destination
+  and that exact final name is written atomically into the staged source; the
+  copy is renamed with a rename that refuses an existing destination; only
+  then is the staged folder removed (its files first, the marker last). After
+  a kill: a hidden copy whose staged source exists is an interrupted copy and
+  is removed, and the recording is delivered again; a hidden copy with no
+  source should not exist, and is kept and reported (the app says so once per
+  run), never deleted. A staged source is removed as delivered only when its
+  marker names a final folder of the same destination, that exact folder
+  exists and has no `.earshot-incoming` prefix, and it holds every source file
+  with the same size and identical bytes. A source with no marker is never
+  taken as delivered, whatever the meetings folder holds; a marker naming a
+  folder that is missing or different is removed and the recording is
+  delivered again. A copy that fails the check is removed and the recording
+  stays staged.
+  Delivery runs after each stop, after launch
+  recovery, and after the meetings folder is chosen again. When the meetings
+  folder is unavailable (the bookmark does not resolve, access is refused,
+  it resolves into a Trash folder, or it is not a directory), the recording
+  stays in staging and the app sends the user to choose the folder again.
 
 ### 4.4 Meeting bundle
 
@@ -428,7 +488,17 @@ Pinned by step 12:
   security-scoped bookmark (`.withSecurityScope`, resolved relative to
   nothing) under `earshot.meetings-folder-bookmark`; no bookmarks entitlement.
   At launch the bookmark is resolved, access is started and held for the
-  life of the process, and a stale bookmark is replaced.
+  life of the process, and a stale bookmark is replaced. A bookmark that
+  resolves into a Trash folder (a path component `.Trash` or `.Trashes`)
+  counts as not resolving (step 19). The bookmark is resolved again before
+  each delivery of a recording (step 19), so a folder moved on the same
+  volume is followed and a deleted one is detected.
+- **Microphone (Mac, step 19).** `earshot.microphone` holds the chosen
+  input as a JSON object `{"name", "uid"}`; absent means the system default
+  input, read at each Start. It is not in `PreferenceKey.all` (that list is
+  the iPhone's migration list). The Settings picker writes it at once, like
+  the meetings-folder row. A chosen device that is not connected at Start
+  refuses the recording with a message naming it.
 - **Privacy manifest.** Both apps declare `NSPrivacyAccessedAPICategoryUserDefaults`
   with reason `CA92.1` (the app's own defaults). The iPhone keeps it after
   step 16a: its migration still reads and removes its own old keys.
@@ -725,5 +795,7 @@ These are not the operator's. A planner may change one with a reason.
 - 16 kHz mono FLAC is also the archive format, not only the upload format.
 - The Mac app captures system audio with a Core Audio process tap (a private,
   mono, global tap that excludes the app's own process) read through a
-  private aggregate device, and the mic through Core Audio. ScreenCaptureKit
-  is the fallback. Step 18 chose this; gate G3 confirms or replaces it.
+  private aggregate device that holds only the tap, and the mic on its own
+  device, both placed on one host-time origin ("Separate" clocking). Gate G3
+  confirmed it on macOS 27; the "Combined" clocking (mic and tap in one
+  aggregate) delivered only zeros there and was removed in step 19.

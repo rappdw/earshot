@@ -51,4 +51,13 @@ struct MeetingsFolderLocationTests {
         #expect(!MeetingsFolderLocation.needsBookmarkRefresh(.resolved(isStale: true, accessGranted: false)))
         #expect(!MeetingsFolderLocation.needsBookmarkRefresh(.failed))
     }
+
+    @Test func trashIsNotAMeetingsFolder() {
+        #expect(MeetingsFolderLocation.isInTrash(URL(fileURLWithPath: "/Users/alex/.Trash/meetings")))
+        #expect(MeetingsFolderLocation.isInTrash(URL(fileURLWithPath: "/Volumes/X/.Trashes/501/meetings")))
+        #expect(MeetingsFolderLocation.isInTrash(URL(fileURLWithPath: "/Users/alex/.Trash")))
+        #expect(!MeetingsFolderLocation.isInTrash(URL(fileURLWithPath: "/Users/alex/Notes/meetings")))
+        #expect(!MeetingsFolderLocation.isInTrash(URL(fileURLWithPath: "/Users/alex/Trash/meetings")))
+        #expect(!MeetingsFolderLocation.isInTrash(URL(fileURLWithPath: "/Users/alex/My.Trash/meetings")))
+    }
 }

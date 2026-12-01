@@ -66,4 +66,14 @@ public enum AppRouting {
             return .setup(.replaceToken, notice: .tokenRejected)
         }
     }
+
+    /// A setup route is returned unchanged; anything else becomes
+    /// .chooseMeetingsFolder(notice: .meetingsFolderUnavailable).
+    public static func afterMeetingsFolderLost(_ current: AppRoute) -> AppRoute {
+        switch current {
+        case .setup: return current
+        case .loading, .ready, .chooseMeetingsFolder:
+            return .chooseMeetingsFolder(notice: .meetingsFolderUnavailable)
+        }
+    }
 }

@@ -1,4 +1,5 @@
 import AVFAudio
+import EarshotCore
 import Foundation
 import os
 
@@ -14,7 +15,7 @@ final class TestTonePlayer: @unchecked Sendable {
     private let engine = AVAudioEngine()
     private let enabled = OSAllocatedUnfairLock(initialState: false)
     private var node: AVAudioSourceNode?
-    private static let logger = Logger(subsystem: "earshot", category: "capture")
+    private static let logger = AppLogger.app("capture")
 
     /// Starts the engine, outputting zeros. Returns false if it could not start.
     @discardableResult

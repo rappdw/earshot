@@ -71,6 +71,22 @@ Each item is an action and the expected result.
       same screen, and is labelled "earshot" under the icon.
 - [ ] On the Mac, run `make check-apple`. → it ends with `check-apple: OK`.
 
+## Step 11: Apple platform layer
+
+- [ ] D1, iPhone: with `apps/local.xcconfig` set, run the EarshotiOS tests
+      (Cmd-U) on the phone. → all pass; `KeychainItemTests` and all three
+      `DeviceFileProtectionTests` run (none skipped), including
+      `newFileTakesFolderProtectionClass`. This also closes the step 05 item.
+- [ ] D2, Mac: run the EarshotMac tests (Cmd-U) on My Mac. →
+      `roundTripSaveReadReplaceDelete` and `storedItemIsDeviceOnly` run and
+      pass. If they are skipped, run
+      `codesign -d --entitlements - --xml <EarshotMac.app>` and report whether
+      `com.apple.application-identifier` is present (step 12 then needs the
+      `keychain-access-groups` decision).
+- [ ] D3, both, after step 12: the setup check against your earmark is
+      accepted. → the token reaches earmark through the app's transport and
+      your private CA is trusted.
+
 ## Step 18: Mac capture spike (gate G3)
 
 **Passed 2026-11-30 on macOS 27.2.1 with Separate clocking; Combined fails

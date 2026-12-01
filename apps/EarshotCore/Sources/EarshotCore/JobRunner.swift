@@ -76,9 +76,10 @@ public enum JobRunnerError: Error, Sendable, Equatable {
 public struct JobRunner<Spec: JobSpec>: Sendable {
     public let spec: Spec
     public let policy: JobRunnerPolicy
-    private let client: EarmarkClient
+    // Internal, not private: the upload hooks in UploadJob.swift use them.
+    let client: EarmarkClient
     private let clock: any Clock
-    private let store: any JobStateStore
+    let store: any JobStateStore
 
     public init(spec: Spec, client: EarmarkClient, clock: any Clock, store: any JobStateStore,
                 policy: JobRunnerPolicy = JobRunnerPolicy()) {
@@ -105,12 +106,12 @@ public struct JobRunner<Spec: JobSpec>: Sendable {
         error.reason == .notFound || error.reason == .gone
     }
 
-    private static func isRefusal(_ error: EarmarkError) -> Bool {
+    static func isRefusal(_ error: EarmarkError) -> Bool {
         error.reason == .summariesNotConfigured
             || error.status == 413 || error.status == 415 || error.status == 422
     }
 
-    private func stamp() -> Date {
+    func stamp() -> Date {
         Date(timeIntervalSince1970: clock.now().timeIntervalSince1970.rounded(.down))
     }
 
@@ -302,7 +303,7 @@ public struct JobRunner<Spec: JobSpec>: Sendable {
     // MARK: DELETE
 
     /// One DELETE, no retry. Only CancellationError is thrown.
-    private func deleteOnce(_ id: JobID) async throws -> DeleteReport {
+    func deleteOnce(_ id: JobID) async throws -> DeleteReport {
         do {
             try await client.deleteJob(id)
             return .deleted

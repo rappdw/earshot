@@ -273,7 +273,7 @@ final class AudioCapture: @unchecked Sendable {
     private var running = false
     private var session: Session?
     private var reference: UInt64?
-    private static let logger = Logger(subsystem: "earshot", category: "capture")
+    private static let logger = AppLogger.app("capture")
 
     init(configuration: Configuration) {
         self.configuration = configuration
@@ -328,7 +328,7 @@ final class AudioCapture: @unchecked Sendable {
             _ = session.shutdown(deleteFiles: true)
             throw error
         }
-        Self.logger.info("capture started, mode \(self.configuration.mode.rawValue, privacy: .public)")
+        Self.logger.info("capture started, mode \(self.configuration.mode)")
         return session
     }
 

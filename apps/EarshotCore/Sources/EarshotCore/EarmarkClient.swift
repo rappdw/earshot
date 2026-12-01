@@ -224,6 +224,11 @@ public struct EarmarkClient: Sendable, CustomStringConvertible, CustomDebugStrin
         }
     }
 
+    /// The error for a request that got no answer, with the token redacted.
+    func noResponseError(_ error: any Error) -> EarmarkError {
+        EarmarkError(noResponse: error, redacting: [token.value])
+    }
+
     private func httpError(_ response: HTTPResponse) -> EarmarkError {
         EarmarkError(response: response, redacting: [token.value])
     }

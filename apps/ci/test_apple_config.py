@@ -223,6 +223,94 @@ class TreeTests(unittest.TestCase):
         self.assertTrue(any("apps/Earshot.xcodeproj/project.pbxproj" in p for p in found), found)
 
 
+class SwiftScanTests(unittest.TestCase):
+    """Rules over the Swift sources: direct logging and synchronizable Keychain items."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = make_tree(self._tmp.name)
+        self.apps = self.root / "apps"
+
+    def problems(self):
+        return ac.check_tree(self.root, use_git=False)
+
+    def swift(self, rel, text):
+        put(self.apps / rel, text)
+        return self.problems()
+
+    def refused(self, rel, text, label):
+        found = self.swift(rel, text)
+        self.assertTrue(any(label in p and rel in p for p in found), f"{label} not reported: {found}")
+
+    def allowed(self, rel, text):
+        self.assertEqual(self.swift(rel, text), [])
+
+
+class LoggingTests(SwiftScanTests):
+    LABEL = "direct logging"
+
+    def test_print_in_mac_is_refused(self):
+        self.refused("macOS/App/A.swift", 'func f() { print("x") }\n', self.LABEL)
+
+    def test_nslog_in_shared_is_refused(self):
+        self.refused("Shared/Sources/A.swift", 'NSLog("x")\n', self.LABEL)
+
+    def test_os_log_is_refused(self):
+        self.refused("iOS/App/A.swift", 'os_log("x")\n', self.LABEL)
+
+    def test_logger_is_refused(self):
+        self.refused("macOS/App/A.swift",
+                     'let l = Logger(subsystem: "s", category: "c")\n', self.LABEL)
+
+    def test_logger_in_core_is_refused(self):
+        self.refused("EarshotCore/Sources/EarshotCore/B.swift", 'debugPrint (1)\n', self.LABEL)
+
+    def test_oslogsink_may_use_logger(self):
+        self.allowed("Shared/Sources/OSLogSink.swift",
+                     'let l = Logger(subsystem: "s", category: "c")\n')
+
+    def test_other_shared_file_named_oslogsink_is_not_exempt(self):
+        self.refused("macOS/App/OSLogSink.swift", 'let l = Logger(subsystem: "s", category: "c")\n',
+                     self.LABEL)
+
+    def test_applogger_and_fingerprint_are_allowed(self):
+        self.allowed("Shared/Sources/A.swift",
+                     'let l = AppLogger(category: "c", sink: s)\nlet f = fingerprint(x)\n'
+                     'AppLogger.app("capture").info("x")\n')
+
+    def test_repository_tree_has_no_direct_logging(self):
+        found = ac.check_tree(ac.ROOT)
+        self.assertEqual([p for p in found if self.LABEL in p], [])
+
+
+class SynchronizableTests(SwiftScanTests):
+    LABEL = "forbidden API"
+    PATH = "Shared/Sources/K.swift"
+
+    def test_dictionary_literal_true_is_refused(self):
+        self.refused(self.PATH, "let q = [kSecAttrSynchronizable: true]\n", self.LABEL)
+
+    def test_as_string_literal_true_is_refused(self):
+        self.refused(self.PATH, "let q: [String: Any] = [kSecAttrSynchronizable as String: true]\n", self.LABEL)
+
+    def test_subscript_assignment_true_is_refused(self):
+        self.refused(self.PATH, "q[kSecAttrSynchronizable as String] = true\n", self.LABEL)
+
+    def test_subscript_assignment_cf_boolean_is_refused(self):
+        self.refused(self.PATH, "q[kSecAttrSynchronizable as String] = kCFBooleanTrue\n", self.LABEL)
+
+    def test_any_is_refused(self):
+        self.refused(self.PATH, "q[kSecAttrSynchronizable as String] = kSecAttrSynchronizableAny\n", self.LABEL)
+
+    def test_false_is_allowed(self):
+        self.allowed(self.PATH, "let q = [kSecAttrSynchronizable as String: false]\n"
+                     "q[kSecAttrSynchronizable as String] = false\n")
+
+    def test_read_back_comparison_is_allowed(self):
+        self.allowed(self.PATH, "let ok = query[kSecAttrSynchronizable as String] as? Bool == false\n")
+
+
 class SignedTests(unittest.TestCase):
     def source(self):
         return {k: True for k in MAC_KEYS}

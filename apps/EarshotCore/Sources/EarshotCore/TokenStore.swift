@@ -34,3 +34,29 @@ public struct TokenStoreError: Error, Sendable, Equatable, CustomStringConvertib
 
     public var description: String { "TokenStoreError(\(operation.rawValue), \(status))" }
 }
+
+extension TokenStoreError {
+    /// errSecMissingEntitlement
+    public static let missingEntitlement: Int32 = -34018
+    /// errSecInteractionNotAllowed
+    public static let interactionNotAllowed: Int32 = -25308
+
+    /// What the person can do about it, for the two statuses that have an
+    /// answer. nil otherwise.
+    public var hint: String? {
+        switch status {
+        case Self.missingEntitlement:
+            return "This copy of earshot is not allowed to use the Keychain. Install earshot through TestFlight."
+        case Self.interactionNotAllowed:
+            return "Unlock this device, then try again."
+        default:
+            return nil
+        }
+    }
+
+    /// `message`, then a space and the hint when there is one.
+    var messageWithHint: String {
+        guard let hint else { return message }
+        return message + " " + hint
+    }
+}

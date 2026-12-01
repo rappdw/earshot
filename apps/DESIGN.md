@@ -114,7 +114,10 @@ each app may have.
   reach it only through the host app, so a test cannot name an EarshotCore
   type. App-layer types therefore expose Foundation-typed seams that tests
   drive, and the EarshotCore-typed surface on top stays a few lines that are
-  right by reading (step 11).
+  right by reading (step 11). A fake that must conform to an EarshotCore
+  protocol (such as an in-memory token store) and the factories tests call
+  live in `Shared/Sources` under `#if DEBUG`, so Release builds never contain
+  them (step 12).
 
 ## 4. Contracts
 
@@ -344,6 +347,38 @@ Pinned by step 11:
   operation and the status. On the Mac the data protection keychain needs the
   app ID entitlement, which comes from a provisioning profile (TestFlight
   builds have one).
+
+Pinned by step 12:
+
+- **Launch.** No stored server URL (or one that no longer parses) shows the
+  first-run setup. A server URL with no token, or a token the Keychain cannot
+  read, shows the token screen with a notice (a Keychain failure shows its
+  status and a hint, never a crash). On the Mac, no meetings-folder bookmark,
+  or one that no longer resolves, shows the folder chooser. Otherwise the app
+  is ready. EarshotCore's `AppRouting` decides this.
+- **Setup.** Save is enabled only while the connection check of the exact
+  address and token now in the fields has passed (and, on the Mac's first run,
+  a meetings folder is chosen). Any edit to either field undoes the check.
+  Save writes the token to the Keychain first; only then the bookmark (Mac)
+  and last the server URL, so a Keychain failure leaves nothing half saved.
+  Changing the server from settings may leave the token field blank, which
+  checks and keeps the stored token.
+- **401.** Every later earmark request goes through
+  `TokenRejectionWatch`: a 401 answer to a request that carried
+  `Authorization` sends the app to the token screen. The setup check uses the
+  plain transport and shows its own "token rejected" message instead.
+- **Settings** are edited as a draft and saved with Save, after
+  `EarshotSettings.validated()`. Audio retention days are shown on the iPhone
+  only (decision 14); the Mac keeps the stored value untouched.
+- **Meetings folder (Mac).** Chosen in an `NSOpenPanel` (folders only, New
+  Folder allowed) that opens at `~/Notes/meetings` in the user's real home
+  directory, else `~/Notes`, else home. Stored as an app-scoped
+  security-scoped bookmark (`.withSecurityScope`, resolved relative to
+  nothing) under `earshot.meetings-folder-bookmark`; no bookmarks entitlement.
+  At launch the bookmark is resolved, access is started and held for the
+  life of the process, and a stale bookmark is replaced.
+- **Privacy manifest.** Both apps declare `NSPrivacyAccessedAPICategoryUserDefaults`
+  with reason `CA92.1` (the app's own defaults).
 
 ### 4.6 Library queries
 

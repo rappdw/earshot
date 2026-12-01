@@ -150,6 +150,16 @@ public struct MeetingRecord: Sendable, Equatable {
         json["stop_reason"] = .string(stopReason)
     }
 
+    /// files = {"far_remote", "near_me", "monitor_stereo"} in that order (nil as null);
+    /// the "files" key keeps its position.
+    public mutating func setFiles(_ files: Files) {
+        var object = JSONObject()
+        object["far_remote"] = .string(files.farRemote)
+        object["near_me"] = .optional(files.nearMe)
+        object["monitor_stereo"] = .optional(files.monitorStereo)
+        json["files"] = .object(object)
+    }
+
     public subscript(field key: String) -> JSONValue? {
         get { json[key] }
         set { json[key] = newValue }

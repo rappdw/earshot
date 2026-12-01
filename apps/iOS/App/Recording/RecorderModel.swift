@@ -1,0 +1,372 @@
+import AVFAudio
+import EarshotCore
+import Foundation
+import Observation
+import UIKit
+
+struct RecordingRow: Identifiable, Equatable, Sendable {
+    let id: String
+    let title: String
+    let dateText: String
+    let durationText: String
+    let statusText: String
+}
+
+/// Where the microphone permission comes from. Tests pass fixed answers.
+struct MicrophoneAccess: Sendable {
+    let current: @MainActor @Sendable () -> MicrophonePermission
+    let request: @MainActor @Sendable () async -> Void
+
+    static let system = MicrophoneAccess(
+        current: {
+            switch AVAudioApplication.shared.recordPermission {
+            case .granted: return .granted
+            case .denied: return .denied
+            case .undetermined: return .undetermined
+            @unknown default: return .undetermined
+            }
+        },
+        request: { _ = await AVAudioApplication.requestRecordPermission() })
+}
+
+/// Free storage, read in the app layer. The recorder asks once when a recording
+/// starts and then every 10 s of audio. The two overrides exist for the device
+/// check of low storage (DEBUG builds only set them).
+final class FreeSpaceReader: @unchecked Sendable {
+    private let lock = NSLock()
+    private let source: @Sendable () -> Int64?
+    private let fixed: Int64?
+    private let afterStart: Int64?
+    private var checks = 0
+
+    init(source: @escaping @Sendable () -> Int64?, fixed: Int64? = nil, afterStart: Int64? = nil) {
+        self.source = source
+        self.fixed = fixed
+        self.afterStart = afterStart
+    }
+
+    /// The free bytes on the volume holding `url`, for important usage.
+    static func volumeFreeBytes(at url: URL) -> Int64? {
+        let values = try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
+        return values?.volumeAvailableCapacityForImportantUsage
+    }
+
+    func read() -> Int64? {
+        let number = lock.withLock { () -> Int in
+            checks += 1
+            return checks
+        }
+        if number > 1, let afterStart { return afterStart }
+        if let fixed { return fixed }
+        return source()
+    }
+
+    /// The next read is a recording's start check.
+    func reset() { lock.withLock { checks = 0 } }
+}
+
+/// Lets the recorder, built first, reach the model, built second.
+private final class StopRelay: @unchecked Sendable {
+    private let lock = NSLock()
+    private weak var model: RecorderModel?
+
+    func set(_ model: RecorderModel) { lock.withLock { self.model = model } }
+
+    func fire() {
+        let target = lock.withLock { model }
+        Task { @MainActor in await target?.stopTapped() }
+    }
+}
+
+/// One background task, ended once. The expiration handler runs on the main thread.
+@MainActor
+private final class BackgroundTaskBox {
+    private var identifier = UIBackgroundTaskIdentifier.invalid
+
+    func begin(name: String) {
+        identifier = UIApplication.shared.beginBackgroundTask(withName: name) {
+            MainActor.assumeIsolated { self.end() }
+        }
+    }
+
+    func end() {
+        guard identifier != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(identifier)
+        identifier = .invalid
+    }
+}
+
+@MainActor @Observable
+final class RecorderModel {
+    var titleText = ""
+    private(set) var phaseName = RecordingPhaseName.idle.rawValue
+    private(set) var elapsedText = RecordingTimeText.elapsed(0)
+    private(set) var levelFraction = 0.0
+    private(set) var startErrorText: String?
+    private(set) var microphoneDenied = false
+    private(set) var isFinishing = false
+    private(set) var isRecovering = false
+    private(set) var rows: [RecordingRow] = []
+    /// What the recorder says about the recording now.
+    private var recorderNotice: RecordingNotice?
+    /// Why the last recording stopped, or that one was recovered.
+    private var lastNotice: RecordingNotice?
+
+    let recorder: MeetingRecorder
+    let root: URL
+    private let encoder: any FLACEncoding
+    private let access: MicrophoneAccess
+    private let freeSpace: FreeSpaceReader
+    private let timeZone: TimeZone
+    private let logger: AppLogger
+    @ObservationIgnored private var pollTask: Task<Void, Never>?
+
+    var noticeText: String? { (recorderNotice ?? lastNotice)?.message }
+    var canStart: Bool { phaseName == RecordingPhaseName.idle.rawValue && !isFinishing && !isRecovering }
+    var canPause: Bool { phaseName == RecordingPhaseName.recording.rawValue }
+    var canResume: Bool {
+        phaseName == RecordingPhaseName.paused.rawValue || phaseName == RecordingPhaseName.interrupted.rawValue
+    }
+    var canStop: Bool { phaseName != RecordingPhaseName.idle.rawValue }
+
+    init(root: URL, recorder: MeetingRecorder, encoder: any FLACEncoding, access: MicrophoneAccess,
+         freeSpace: FreeSpaceReader, timeZone: TimeZone, logger: AppLogger) {
+        self.root = root
+        self.recorder = recorder
+        self.encoder = encoder
+        self.access = access
+        self.freeSpace = freeSpace
+        self.timeZone = timeZone
+        self.logger = logger
+    }
+
+    /// Builds the recorder around `input` and wires the stop relay.
+    static func make(root: URL, input: any RecordingInput, encoder: any FLACEncoding,
+                     access: MicrophoneAccess, freeSpace: FreeSpaceReader, logger: AppLogger,
+                     timeZone: TimeZone = .current) -> RecorderModel {
+        let relay = StopRelay()
+        let recorder = MeetingRecorder(
+            root: root, input: input, clock: SystemClock(), timeZone: timeZone,
+            availableBytes: { freeSpace.read() },
+            protectFolder: { try DeviceFileProtection.protectFolder($0) },
+            logger: logger,
+            onStopRequest: { _ in relay.fire() })
+        let model = RecorderModel(root: root, recorder: recorder, encoder: encoder, access: access,
+                                  freeSpace: freeSpace, timeZone: timeZone, logger: logger)
+        relay.set(model)
+        return model
+    }
+
+    /// The app's model. Makes no AVAudioSession call and asks for no permission.
+    static func live() -> RecorderModel {
+        let logger = AppLogger.app("recording")
+        let root = PhoneMeetingsLocation.root(applicationSupport: URL.applicationSupportDirectory)
+        do {
+            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+            try DeviceFileProtection.protectFolder(root)
+        } catch {
+            logger.error("meetings folder could not be protected")
+        }
+        let overrides = debugFreeSpaceOverrides()
+        let freeSpace = FreeSpaceReader(source: { FreeSpaceReader.volumeFreeBytes(at: root) },
+                                        fixed: overrides.fixed, afterStart: overrides.afterStart)
+        let input = AudioEngineInput(logger: logger)
+        let model = make(root: root, input: input, encoder: FLACFileEncoder(), access: .system,
+                         freeSpace: freeSpace, logger: logger)
+        input.attach(model.recorder)
+        AudioSessionEvents.register(recorder: model.recorder, logger: logger)
+        model.beginLaunchRecovery()
+        return model
+    }
+
+    private static func debugFreeSpaceOverrides() -> (fixed: Int64?, afterStart: Int64?) {
+        #if DEBUG
+        let defaults = UserDefaults.standard
+        var fixed: Int64?
+        var afterStart: Int64?
+        if defaults.object(forKey: "earshot.debug.free-bytes") != nil {
+            fixed = Int64(defaults.integer(forKey: "earshot.debug.free-bytes"))
+        }
+        if defaults.object(forKey: "earshot.debug.free-bytes-after-start") != nil {
+            afterStart = Int64(defaults.integer(forKey: "earshot.debug.free-bytes-after-start"))
+        }
+        return (fixed, afterStart)
+        #else
+        return (nil, nil)
+        #endif
+    }
+
+    // MARK: Launch
+
+    /// Finishes recordings a kill left behind. The meetings root is already
+    /// protected, and nothing can start until this is done.
+    private func beginLaunchRecovery() {
+        isRecovering = true
+        Task { [weak self] in
+            await self?.recoverAtLaunch()
+        }
+    }
+
+    private func recoverAtLaunch() async {
+        let background = BackgroundTaskBox()
+        background.begin(name: "earshot recover recordings")
+        let root = self.root
+        let encoder = self.encoder
+        let zone = self.timeZone
+        let results = await Task.detached {
+            RecordingFinisher.recover(in: root, excluding: nil, encoder: encoder, timeZone: zone)
+        }.value
+        background.end()
+        if results.contains(where: { $0.wasCutShort }) { lastNotice = .recoveredAfterClose }
+        isRecovering = false
+        await refreshList()
+    }
+
+    // MARK: Controls
+
+    func startTapped() async {
+        guard canStart else { return }
+        startErrorText = nil
+        lastNotice = nil
+        var permission = access.current()
+        if MicrophoneGate.decide(permission) == .ask {
+            await access.request()
+            permission = access.current()
+        }
+        guard MicrophoneGate.decide(permission) == .proceed else {
+            microphoneDenied = true
+            startErrorText = RecordingStartError.microphoneDenied.message
+            return
+        }
+        freeSpace.reset()
+        do {
+            _ = try recorder.start(title: titleText)
+        } catch let error as RecordingStartError {
+            startErrorText = error.message
+            microphoneDenied = false
+            return
+        } catch {
+            startErrorText = RecordingStartError.couldNotStartMicrophone.message
+            return
+        }
+        microphoneDenied = false
+        startErrorText = nil
+        refreshStatus()
+        startPolling()
+        await refreshList()
+    }
+
+    func pauseTapped() {
+        recorder.pause()
+        refreshStatus()
+    }
+
+    func resumeTapped() {
+        recorder.resume()
+        refreshStatus()
+    }
+
+    /// Call when the title field changes; a recording keeps the new title.
+    func titleEdited() {
+        recorder.setTitle(titleText)
+    }
+
+    /// Returns after finishing (the encode) completes.
+    func stopTapped() async {
+        let result = recorder.stop()
+        pollTask?.cancel()
+        pollTask = nil
+        freeSpace.reset()
+        refreshStatus()
+        switch result {
+        case .notRecording:
+            return
+        case .discarded:
+            await refreshList()
+        case .saved(let folder, _, let reason):
+            switch reason {
+            case .lowStorage: lastNotice = .stoppedLowStorage
+            case .recorderExited: lastNotice = .stoppedRecorderFailed
+            case .manual, .interrupted: break
+            }
+            await finish(folder)
+        }
+    }
+
+    private func finish(_ folder: MeetingFolder) async {
+        isFinishing = true
+        await refreshList()
+        let background = BackgroundTaskBox()
+        background.begin(name: "earshot finish recording")
+        let encoder = self.encoder
+        let zone = self.timeZone
+        let outcome = await Task.detached {
+            try? RecordingFinisher.finish(folder, encoder: encoder, timeZone: zone)
+        }.value
+        background.end()
+        switch outcome {
+        case .encoded?: logger.info("finish encoded")
+        case .keptWAV?: logger.error("finish kept the WAV")
+        case .discarded?: logger.info("finish discarded")
+        case .alreadyFinished?: logger.info("finish found nothing to do")
+        case nil: logger.error("finish failed")
+        }
+        isFinishing = false
+        await refreshList()
+    }
+
+    // MARK: Status
+
+    func refreshStatus() {
+        let status = recorder.status()
+        phaseName = status.phase.name.rawValue
+        elapsedText = RecordingTimeText.elapsed(status.elapsedSeconds)
+        recorderNotice = status.notice
+        if status.phase == .idle {
+            levelFraction = 0
+            recorderNotice = nil
+        } else {
+            levelFraction = AudioLevel.meterFraction(recorder.takeLevel().rmsDB)
+        }
+    }
+
+    private func startPolling() {
+        pollTask?.cancel()
+        pollTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(200))
+                guard let self, !Task.isCancelled else { return }
+                if UIApplication.shared.applicationState != .background { self.refreshStatus() }
+                if self.recorder.status().phase == .idle { return }
+            }
+        }
+    }
+
+    // MARK: List
+
+    func refreshList() async {
+        let root = self.root
+        let zone = self.timeZone
+        let scan = await Task.detached {
+            try? MeetingLibrary(roots: [MeetingsRoot(url: root)], timeZone: zone).scan()
+        }.value
+        guard let scan else { return }
+        let active = recorder.status()
+        rows = scan.entries.map { entry in
+            let name = entry.folder.name
+            let title = entry.title.flatMap { $0.isEmpty ? nil : $0 } ?? name
+            let date = entry.startedAt?.formatted(date: .abbreviated, time: .shortened) ?? ""
+            let status: String
+            if active.phase != .idle, active.folderName == name {
+                status = "Recording"
+            } else if RecordingFinisher.isUnfinished(entry.folder) {
+                status = "Saving"
+            } else {
+                status = ""
+            }
+            return RecordingRow(id: entry.id, title: title, dateText: date,
+                                durationText: RecordingTimeText.elapsed(entry.durationSeconds ?? 0),
+                                statusText: status)
+        }
+    }
+}

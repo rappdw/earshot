@@ -50,6 +50,16 @@ public struct LevelAccumulator: Sendable {
         count += samples.count
     }
 
+    /// Each sample as Float(sample) / 32768.
+    public mutating func add(pcm16 samples: [Int16]) {
+        for s in samples {
+            let v = Double(s) / 32768
+            sumSquares += v * v
+            peak = max(peak, abs(v))
+        }
+        count += samples.count
+    }
+
     /// Level over everything added since the last take (silent if nothing), then resets.
     public mutating func take() -> AudioLevel {
         defer { sumSquares = 0; count = 0; peak = 0 }

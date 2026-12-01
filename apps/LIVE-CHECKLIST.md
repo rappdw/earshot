@@ -110,6 +110,55 @@ Each item is an action and the expected result.
 - [ ] D8, Mac lost folder: move or delete the meetings folder, relaunch. →
       "earshot can no longer open the meetings folder..." with Choose.
 
+## Step 13: iPhone recording
+
+- [ ] R1, permission. Install fresh, finish setup, tap Record. → the
+      microphone prompt shows "earshot records the room through the
+      microphone so your meeting can be transcribed." Tap Don't Allow. →
+      "earshot is not allowed to use the microphone. Tap Open Settings and
+      turn on Microphone." with Open Settings; it opens earshot's page in
+      Settings. Turn Microphone on, return, tap Record. → recording starts.
+- [ ] R2, 2 hours locked. Type a title, tap Record, lock the phone, leave it
+      for 2 hours in a room with talk (a podcast on another device is fine).
+      Unlock, open earshot. → still recording, elapsed about 2:00:00, the
+      meter moves. Tap Stop. → "Saving" briefly, then the row shows the
+      title, the date and about 2:00:00. In Xcode, Window > Devices and
+      Simulators > earshot > Download Container; in the container's
+      `Library/Application Support/Meetings/<folder>` run `afinfo
+      far_remote.flac`. → flac, 1 ch, 16000 Hz, about 7200 s; no
+      `far_remote.wav` or `.earshot-recording`; `meeting.json` has mode
+      `in-person` and stop_reason `manual`.
+- [ ] R3, an interrupting call. Record, lock the phone, call it from another
+      phone, answer, talk 30 s, hang up, wait 30 s, unlock and open earshot.
+      → one meeting; report whether the recording resumed by itself after
+      the call (elapsed grew while locked) or only when earshot was opened
+      (iOS may refuse a background restart). Repeat with earshot open on
+      screen. → it resumes on its own when the call ends. With "Incoming
+      calls: Banner" set, a declined call does not pause the recording.
+- [ ] R4, killed. Record for 1 minute, swipe earshot away in the app
+      switcher, reopen. → "A recording that was cut short when earshot
+      closed has been saved." and the meeting is listed with about 1:00.
+      Download the container. → `far_remote.flac` reads with `afinfo`;
+      `meeting.json` stop_reason `interrupted`.
+- [ ] R5, low storage. Run from Xcode (Debug) with the launch argument
+      `-earshot.debug.free-bytes 150000000` and tap Record. → "There is not
+      enough free space to record. Free at least 200 MB and try again." and
+      no new row. Run again with only
+      `-earshot.debug.free-bytes-after-start 40000000`, tap Record and talk.
+      → within about 10 s the recording stops with "The recording stopped
+      because storage is almost full. What was recorded is saved." and the
+      meeting is listed with its audio.
+- [ ] R6, file protection. Run the EarshotiOS tests (Cmd-U) on the phone. →
+      `recordingFolderIsProtectedUntilFirstUnlock` runs (not skipped) and
+      passes.
+- [ ] R7, input changes. While recording, plug in and remove wired
+      headphones, and connect and disconnect AirPods. → the recording keeps
+      going (at most a short gap); the room mic is still used (talk near the
+      phone, not the headset).
+- [ ] R8, pause. Record 30 s, Pause for 30 s (elapsed stops), Resume for
+      30 s, Stop. → one meeting of about 1:00, and `afplay far_remote.flac`
+      (after Download Container) has no paused part.
+
 ## Step 18: Mac capture spike (gate G3)
 
 **Passed 2026-11-30 on macOS 27.2.1 with Separate clocking; Combined fails

@@ -1,5 +1,7 @@
 import AudioToolbox
+#if os(macOS)
 import CoreAudio
+#endif
 import Foundation
 
 /// A failed audio file call. Carries the status and the name of the call.

@@ -29,6 +29,14 @@ XCCONFIG = ('EARSHOT_BUNDLE_ID_PREFIX = com.example\nDEVELOPMENT_TEAM =\n'
             '#include? "local.xcconfig"\n')
 EXAMPLE = "EARSHOT_BUNDLE_ID_PREFIX = com.example\nDEVELOPMENT_TEAM = ABCDE12345\n"
 MAC_KEYS = sorted(ac.ALLOWED_ENTITLEMENTS["macOS"])
+MAC_GROUP = ac.APP_ID_PREFIX + "$(EARSHOT_BUNDLE_ID_PREFIX).earshot.mac"
+MAC_BUNDLE = "com.example.earshot.mac"
+
+
+def mac_source() -> dict:
+    data = {k: True for k in MAC_KEYS}
+    data[ac.KEYCHAIN_GROUPS] = [MAC_GROUP]
+    return data
 
 
 def manifest(reasons):
@@ -61,7 +69,7 @@ def make_tree(tmp) -> Path:
     put(apps / "Earshot.xcconfig", XCCONFIG)
     put(apps / "local.xcconfig.example", EXAMPLE)
     put_plist(apps / ac.ENTITLEMENT_FILES["iOS"], {})
-    put_plist(apps / ac.ENTITLEMENT_FILES["macOS"], {k: True for k in MAC_KEYS})
+    put_plist(apps / ac.ENTITLEMENT_FILES["macOS"], mac_source())
     put_plist(apps / ac.MANIFESTS["iOS"], manifest(["C617.1"]))
     put_plist(apps / ac.MANIFESTS["macOS"], manifest(["C617.1", "3B52.1"]))
     put_plist(apps / "iOS/Support/Info.plist", {"ITSAppUsesNonExemptEncryption": False})
@@ -106,6 +114,56 @@ class TreeTests(unittest.TestCase):
 
     def test_valid_tree_passes(self):
         self.assertEqual(self.problems(), [])
+
+    def group_problem(self, value):
+        self.mac_entitlements(lambda d: d.__setitem__(ac.KEYCHAIN_GROUPS, value))
+        self.assertProblem(ac.KEYCHAIN_GROUPS, "EarshotMac.entitlements")
+
+    def test_mac_keychain_group_passes(self):
+        self.assertEqual(self.problems(), [])
+
+    def test_mac_keychain_group_wrong_value_fails(self):
+        self.group_problem([ac.APP_ID_PREFIX + "com.example.other"])
+
+    def test_mac_keychain_group_wildcard_fails(self):
+        self.group_problem([ac.APP_ID_PREFIX + "*"])
+
+    def test_mac_keychain_group_second_value_fails(self):
+        self.group_problem([MAC_GROUP, ac.APP_ID_PREFIX + "com.example.shared"])
+
+    def test_mac_keychain_group_not_a_list_fails(self):
+        self.group_problem(MAC_GROUP)
+
+    def test_mac_keychain_group_empty_list_fails(self):
+        self.group_problem([])
+
+    def test_mac_keychain_group_true_fails(self):
+        self.group_problem(True)
+
+    def test_mac_keychain_group_without_prefix_fails(self):
+        self.group_problem(["$(EARSHOT_BUNDLE_ID_PREFIX).earshot.mac"])
+
+    def test_ios_keychain_group_fails(self):
+        put_plist(self.apps / ac.ENTITLEMENT_FILES["iOS"], {ac.KEYCHAIN_GROUPS: [MAC_GROUP]})
+        self.assertProblem(ac.KEYCHAIN_GROUPS, "EarshotiOS.entitlements", "not allowed for iOS")
+
+    def test_mac_keychain_group_follows_project_yml(self):
+        put(self.apps / "project.yml", PROJECT_YML.replace(
+            "earshot.mac\n", "earshot.desk\n"))
+        self.assertProblem(ac.KEYCHAIN_GROUPS, "EarshotMac.entitlements")
+        self.mac_entitlements(lambda d: d.__setitem__(
+            ac.KEYCHAIN_GROUPS, [ac.APP_ID_PREFIX + "$(EARSHOT_BUNDLE_ID_PREFIX).earshot.desk"]))
+        self.assertEqual(self.problems(), [])
+
+    def test_mac_without_keychain_group_fails(self):
+        self.mac_entitlements(lambda d: d.pop(ac.KEYCHAIN_GROUPS))
+        self.assertProblem(ac.KEYCHAIN_GROUPS, "missing", "EarshotMac.entitlements")
+
+    def test_mac_bundle_id_missing_fails(self):
+        text = "\n".join(l for l in PROJECT_YML.splitlines()
+                         if "earshot.mac" not in l)
+        put(self.apps / "project.yml", text + "\n")
+        self.assertProblem("cannot find EarshotMac's PRODUCT_BUNDLE_IDENTIFIER")
 
     def test_repository_tree_passes(self):
         self.assertEqual(ac.check_tree(ac.ROOT), [])
@@ -415,35 +473,137 @@ class DebugMarkerTests(unittest.TestCase):
         self.assertEqual(run("--debug-marker", str(self.dir), "--expect", "absent"), 1)
 
 
+class BundleIdTests(unittest.TestCase):
+    def test_finds_mac_not_tests_target(self):
+        text = (HERE.parent / "project.yml").read_text(encoding="utf-8")
+        self.assertEqual(ac.target_bundle_id(text, "EarshotMac"),
+                         "$(EARSHOT_BUNDLE_ID_PREFIX).earshot.mac")
+        self.assertEqual(ac.target_bundle_id(text, "EarshotMacTests"),
+                         "$(EARSHOT_BUNDLE_ID_PREFIX).earshot.mac.tests")
+
+    def test_block_without_key_does_not_read_next_target(self):
+        text = PROJECT_YML.replace(
+            "        PRODUCT_BUNDLE_IDENTIFIER: $(EARSHOT_BUNDLE_ID_PREFIX).earshot.mac\n", "")
+        text += ("  EarshotMacTests:\n    settings:\n      base:\n"
+                 "        PRODUCT_BUNDLE_IDENTIFIER: $(EARSHOT_BUNDLE_ID_PREFIX).earshot.mac.tests\n")
+        self.assertIsNone(ac.target_bundle_id(text, "EarshotMac"))
+        self.assertEqual(ac.target_bundle_id(text, "EarshotMacTests"),
+                         "$(EARSHOT_BUNDLE_ID_PREFIX).earshot.mac.tests")
+
+    def test_missing_target_is_none(self):
+        self.assertIsNone(ac.target_bundle_id(PROJECT_YML, "Nope"))
+        self.assertIsNone(ac.mac_keychain_group("name: x\n"))
+
+
 class SignedTests(unittest.TestCase):
+    TEAM = "ABCDE12345"
+
     def source(self):
-        return {k: True for k in MAC_KEYS}
+        return mac_source()
+
+    def signed(self, group=MAC_BUNDLE):
+        data = {k: True for k in MAC_KEYS}
+        data[ac.KEYCHAIN_GROUPS] = [group]
+        return data
+
+    def compare(self, signed, source=None, bundle_id=MAC_BUNDLE):
+        return ac.compare_signed(signed, source or self.source(), bundle_id)
+
+    def assertFails(self, problems, *needles):
+        self.assertTrue(any(all(n in p for n in needles) for p in problems), problems)
 
     def test_signed_matches_source(self):
-        self.assertEqual(ac.compare_signed(self.source(), self.source()), [])
+        self.assertEqual(self.compare(self.signed()), [])
 
     def test_signed_ignores_get_task_allow(self):
-        signed = self.source()
+        signed = self.signed()
         signed["com.apple.security.get-task-allow"] = True
-        self.assertEqual(ac.compare_signed(signed, self.source()), [])
+        self.assertEqual(self.compare(signed), [])
 
     def test_signed_extra_key_fails(self):
-        signed = self.source()
+        signed = self.signed()
         signed["com.apple.security.files.downloads.read-write"] = True
-        problems = ac.compare_signed(signed, self.source())
-        self.assertTrue(any("downloads.read-write" in p for p in problems), problems)
+        self.assertFails(self.compare(signed), "downloads.read-write")
 
     def test_signed_missing_key_fails(self):
-        signed = self.source()
+        signed = self.signed()
         del signed["com.apple.security.device.audio-input"]
-        problems = ac.compare_signed(signed, self.source())
-        self.assertTrue(any("audio-input" in p for p in problems), problems)
+        self.assertFails(self.compare(signed), "audio-input")
 
     def test_signed_without_sandbox_fails(self):
         source = self.source()
         del source[ac.SANDBOX]
-        problems = ac.compare_signed(dict(source), source)
-        self.assertTrue(any("sandbox" in p for p in problems), problems)
+        signed = self.signed()
+        del signed[ac.SANDBOX]
+        self.assertFails(self.compare(signed, source), "sandbox")
+
+    def test_signed_group_without_team_passes(self):
+        self.assertEqual(self.compare(self.signed(MAC_BUNDLE)), [])
+
+    def test_signed_group_with_team_passes(self):
+        self.assertEqual(self.compare(self.signed(f"{self.TEAM}.{MAC_BUNDLE}")), [])
+
+    def test_signed_group_unexpanded_fails(self):
+        self.assertFails(self.compare(self.signed(MAC_GROUP)), ac.KEYCHAIN_GROUPS)
+
+    def test_signed_group_wildcard_fails(self):
+        self.assertFails(self.compare(self.signed(f"{self.TEAM}.*")), ac.KEYCHAIN_GROUPS)
+
+    def test_signed_group_other_bundle_fails(self):
+        self.assertFails(self.compare(self.signed(f"{self.TEAM}.com.example.other")),
+                         ac.KEYCHAIN_GROUPS)
+
+    def test_signed_group_bad_team_fails(self):
+        for team in ("abcde12345.", "ABCDE1234.", "ABCDE12345.."):
+            with self.subTest(team=team):
+                self.assertFails(self.compare(self.signed(team + MAC_BUNDLE)), ac.KEYCHAIN_GROUPS)
+
+    def test_signed_group_second_value_fails(self):
+        signed = self.signed()
+        signed[ac.KEYCHAIN_GROUPS].append(f"{self.TEAM}.com.example.shared")
+        self.assertFails(self.compare(signed), ac.KEYCHAIN_GROUPS)
+
+    def test_signed_group_missing_fails(self):
+        signed = self.signed()
+        del signed[ac.KEYCHAIN_GROUPS]
+        self.assertFails(self.compare(signed), "lack", ac.KEYCHAIN_GROUPS)
+
+    def test_signed_group_needs_bundle_id(self):
+        self.assertFails(self.compare(self.signed(), bundle_id=None), "--bundle-id")
+
+    def test_signed_group_empty_bundle_id_fails(self):
+        for bundle_id in ("", "  "):
+            for group in ("*", f"{self.TEAM}.*"):
+                with self.subTest(bundle_id=bundle_id, group=group):
+                    self.assertFails(self.compare(self.signed(group), bundle_id=bundle_id),
+                                     ac.KEYCHAIN_GROUPS, "bundle id")
+
+    def test_signed_group_not_in_source_fails(self):
+        source = {k: True for k in MAC_KEYS}
+        self.assertFails(self.compare(self.signed(), source), "extra key", ac.KEYCHAIN_GROUPS)
+
+    def team_signed(self):
+        group = f"{self.TEAM}.{MAC_BUNDLE}"
+        signed = self.signed(group)
+        signed[ac.SIGNED_APP_ID] = group
+        signed[ac.SIGNED_TEAM_ID] = self.TEAM
+        return signed
+
+    def test_signed_app_id_matching_group_passes(self):
+        self.assertEqual(self.compare(self.team_signed()), [])
+
+    def test_signed_app_id_mismatch_fails(self):
+        signed = self.team_signed()
+        signed[ac.SIGNED_APP_ID] = f"{self.TEAM}.com.example.other"
+        self.assertFails(self.compare(signed), ac.SIGNED_APP_ID)
+        signed = self.team_signed()
+        signed[ac.SIGNED_TEAM_ID] = "ZZZZZ12345"
+        self.assertFails(self.compare(signed), ac.SIGNED_TEAM_ID)
+
+    def test_signed_app_id_without_team_fails(self):
+        signed = self.signed()
+        signed[ac.SIGNED_APP_ID] = MAC_BUNDLE
+        self.assertFails(self.compare(signed), ac.SIGNED_APP_ID)
 
 
 def sim(name, udid, available=True):
@@ -492,6 +652,23 @@ class CliTests(unittest.TestCase):
             put_plist(bad, tracking)
             self.assertEqual(self.run_cli("--check-manifest", str(good), "--platform", "iOS").returncode, 0)
             self.assertEqual(self.run_cli("--check-manifest", str(bad), "--platform", "iOS").returncode, 1)
+
+    def test_cli_signed_bundle_id(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            signed = Path(tmp) / "signed.plist"
+            source = Path(tmp) / "source.plist"
+            data = {k: True for k in MAC_KEYS}
+            data[ac.KEYCHAIN_GROUPS] = [MAC_BUNDLE]
+            put_plist(signed, data)
+            put_plist(source, mac_source())
+            base = ["--signed-entitlements", str(signed), "--source", str(source)]
+            self.assertEqual(self.run_cli(*base, "--bundle-id", MAC_BUNDLE).returncode, 0)
+            self.assertEqual(self.run_cli(*base, "--bundle-id", "com.example.other").returncode, 1)
+            self.assertEqual(self.run_cli(*base, "--bundle-id", "").returncode, 2)
+            good = Path(tmp) / "good.xcprivacy"
+            put_plist(good, manifest(["C617.1"]))
+            self.assertEqual(self.run_cli("--check-manifest", str(good), "--platform", "iOS",
+                                          "--bundle-id", MAC_BUNDLE).returncode, 2)
 
     def test_cli_usage_error_exits_2(self):
         self.assertEqual(self.run_cli().returncode, 2)

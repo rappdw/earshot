@@ -37,7 +37,8 @@ the planner's job, written to `apps/steps/NN-<slug>.md`.
 | 22a | App icons; Release builds without debug menus | 22 | done |
 | 23 | Mac milestone: release runbook and device checklist | 22a | done |
 | 24 | Family onboarding | 17, 23, G2 | done |
-| 25 | Retire the command-line tool | 23, G5 | todo |
+| 24a | Pre-sitting fixes: Mac Keychain group, iPhone title | 24 | done |
+| 25 | Retire the command-line tool | 23, 24a, G5 | todo |
 
 Status is `todo` or `done`. A step is ready when it is `todo` and everything it
 depends on is `done`. A step inserted later takes a letter suffix (`07a`) so
@@ -791,6 +792,45 @@ anyone else. Needs gate G2.
 - The settings screen shows whose token is stored, from `whoami`'s label.
 - The setup screen can take the URL from a link or QR code the operator
   makes. The token is never in that link.
+
+## Step 24a: Pre-sitting fixes: Mac Keychain group, iPhone title
+
+Added by the main session on 2026-12-02 from the operator's decisions
+(decide-with-me, 2026-12-02). Gates G4 and G5 are run on a TestFlight build
+made after this step is merged.
+
+**Goal.** The Mac app always carries a provisioning profile and can use the
+data protection keychain from an Xcode run, and the iPhone title field does
+not carry a title into the next recording.
+
+**Build.** `apps/macOS/Support/EarshotMac.entitlements`,
+`apps/ci/apple_config.py` and its tests, `apps/iOS/App/Recording/`,
+`apps/iOS/Tests/`, `apps/DESIGN.md` 4.5 ("The Keychain item"),
+`apps/RELEASE.md` section 6, `apps/LIVE-CHECKLIST.md`.
+
+**Acceptance.**
+- Operator decision 1 (2026-12-02): the Mac entitlements add
+  `keychain-access-groups` with exactly one value, earshot's own Mac group
+  (`$(AppIdentifierPrefix)` followed by the Mac app's bundle identifier as
+  `apps/project.yml` builds it). The iPhone entitlements are unchanged. The
+  token's Keychain item is unchanged: no access group named in code, never
+  synchronizable, `AfterFirstUnlockThisDeviceOnly`, data protection keychain.
+- `apple_config.py --check` allows `keychain-access-groups` only for macOS
+  and only with that single value; any other value, a second value, or the
+  key in the iPhone file fails. A test proves each. The signed-entitlements
+  comparison accepts the value as Xcode expands it (the team prefix
+  substituted) and nothing broader.
+- Operator decision 2 (2026-12-02): after a recording stops (and after a
+  recovered recording is finished, if the field could hold its title then),
+  the iPhone title field is empty; the title still reaches the meeting. A
+  test proves it, including that a title typed during recording is saved.
+- `DESIGN.md` 4.5, `RELEASE.md` section 6 and the troubleshooting line on
+  ITMS-90889, and the LIVE-CHECKLIST items that describe the Keychain
+  outcome (Mac items 6, 7, 10) and the title carry-over (iPhone items near
+  21 and 22) are rewritten for the new behaviour, with expected results the
+  app can actually produce in the state earlier items leave.
+- Operator decision 4 (2026-12-02): the command-line tool is not changed.
+- `make check` and CI pass.
 
 ## Step 25: Retire the command-line tool
 

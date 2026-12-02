@@ -64,8 +64,9 @@ When the Xcode projects land in `apps/`:
    global across all developers.
 4. Pick the iPhone (or "My Mac") as the run destination and press Cmd-R. The
    first run from Xcode registers the phone with Apple (its identifiers; see
-   [`RELEASE.md`](RELEASE.md)). The Mac app's signing may show "Provisioning
-   Profile: None Required"; see `RELEASE.md` section 6 on ITMS-90889.
+   [`RELEASE.md`](RELEASE.md)). The Mac app's signing shows an Xcode Managed
+   Profile, because its Keychain Sharing entitlement needs one; making it
+   registers this Mac with Apple (see [`RELEASE.md`](RELEASE.md) section 1).
 
 With the paid program, a development install keeps working until the profile
 expires a year later. Rebuild from Xcode once a year to renew it.

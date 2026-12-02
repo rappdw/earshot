@@ -65,6 +65,76 @@ private let simulatorReason =
         #expect(model.rows.first?.statusText == "")
     }
 
+    @Test func stopEmptiesTitleAndSavesIt() async throws {
+        let root = try makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let model = RecorderModel.forTesting(root: root, freeBytes: 10_000_000_000, permission: "granted")
+        model.titleText = "Weekly sync"
+        model.titleEdited()
+        await model.startTapped()
+        model.deliverForTesting(seconds: 1)
+        await model.stopTapped()
+        #expect(model.titleText == "")
+        let folder = try #require(try folders(in: root).first)
+        #expect(try record(of: folder)["title"] as? String == "Weekly sync")
+    }
+
+    @Test func titleTypedDuringRecordingIsSaved() async throws {
+        let root = try makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let model = RecorderModel.forTesting(root: root, freeBytes: 10_000_000_000, permission: "granted")
+        model.titleText = ""
+        await model.startTapped()
+        model.deliverForTesting(seconds: 1)
+        model.titleText = "Typed later"
+        model.titleEdited()
+        model.deliverForTesting(seconds: 1)
+        await model.stopTapped()
+        #expect(model.titleText == "")
+        let folder = try #require(try folders(in: root).first)
+        #expect(try record(of: folder)["title"] as? String == "Typed later")
+    }
+
+    @Test func stopWhenIdleKeepsTitle() async throws {
+        let root = try makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let model = RecorderModel.forTesting(root: root, freeBytes: 10_000_000_000, permission: "granted")
+        model.titleText = "Next"
+        await model.stopTapped()
+        #expect(model.titleText == "Next")
+    }
+
+    @Test func discardedRecordingEmptiesTitle() async throws {
+        let root = try makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let model = RecorderModel.forTesting(root: root, freeBytes: 10_000_000_000, permission: "granted")
+        model.titleText = "Nothing"
+        model.titleEdited()
+        await model.startTapped()
+        await model.stopTapped()
+        #expect(model.titleText == "")
+        #expect(try folders(in: root).isEmpty)
+    }
+
+    @Test func nextRecordingStartsUntitled() async throws {
+        let root = try makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let model = RecorderModel.forTesting(root: root, freeBytes: 10_000_000_000, permission: "granted")
+        model.titleText = "Weekly sync"
+        model.titleEdited()
+        await model.startTapped()
+        model.deliverForTesting(seconds: 1)
+        await model.stopTapped()
+        await model.startTapped()
+        model.deliverForTesting(seconds: 1)
+        await model.stopTapped()
+        let made = try folders(in: root)
+        #expect(made.count == 2)
+        let untitled = try made.filter { try record(of: $0)["title"] as? String == "" }
+        #expect(untitled.count == 1)
+        #expect(!(untitled.first?.lastPathComponent.contains("weekly-sync") ?? true))
+    }
+
     @Test func deniedMicrophoneShowsSettingsHint() async throws {
         let root = try makeRoot()
         defer { try? FileManager.default.removeItem(at: root) }

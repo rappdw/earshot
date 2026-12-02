@@ -212,44 +212,44 @@ are used by later items.
       Covers: R1, U1, U6 (allow), step 02.
 - [ ] **19.** Title "Banner test", record 30 s, Stop, and stay in earshot. → a
       banner "Transcript ready", "A recording has been transcribed. Open
-      earshot to read it.", no title. The title field keeps the last title
-      until earshot is swiped away, so type a new one each time: title it
-      "Lock test", record 30 s, Stop, lock at once. → the same notification on
-      the lock screen if the transcript finished within iOS's grace time,
-      otherwise when earshot is next opened. Settings > Notifications >
-      earshot off, title it "Silent test", record 30 s, Stop. → no
-      notification; the row reaches
-      Done. Turn notifications back on.
-      Covers: U6.
+      earshot to read it.", no title; the title field is empty again after
+      Stop. Type "Lock test", record 30 s, Stop, lock at once. → the same
+      notification on the lock screen if the transcript finished within iOS's
+      grace time, otherwise when earshot is next opened. Settings >
+      Notifications > earshot off, type "Silent test", record 30 s, Stop. →
+      no notification; the row reaches Done. Turn notifications back on.
+      Covers: U6, 24a.
 - [ ] **20.** Open "Address test". → each transcript line shows `[HH:MM:SS]`
       and the text, which matches what you said; long-press selects a range
       and Copy works; the web address is plain text, not a link.
       Covers: U7, step 02.
 - [ ] **21.** Title "Pause test". Record 30 s, Pause for 30 s (elapsed
-      stops), Resume for 30 s, Stop. → one meeting of about 1:00 (its audio
-      is checked in item 39).
-      Covers: R8.
-- [ ] **22.** Clear the title field (it keeps the last title, "Pause test"),
-      so the meeting is untitled. Record, and during it plug in and remove
+      stops), Resume for 30 s, Stop. → one meeting "Pause test" of about 1:00
+      (its audio is checked in item 39), and the title field is empty.
+      Covers: R8, 24a.
+- [ ] **22.** Leave the title field empty (item 21's Stop emptied it), so the
+      meeting is untitled. Record, and during it plug in and remove
       wired headphones, then connect and disconnect AirPods, talking near the
       phone. Stop after 2 minutes. → the recording kept going (at most a
       short gap); the transcript has your words, so the phone's mic was used.
-      Covers: R7.
-- [ ] **23.** Interrupting calls. Title it "Call test" (replace the empty
-      title). With earshot on screen recording, call the
+      Covers: R7, 24a.
+- [ ] **23.** Interrupting calls. With the title field empty, tap Record, then
+      type "Call test" while it records. With earshot on screen, call the
       phone from the other phone, answer, talk 30 s, hang up. → recording
-      resumes on its own. Then record, lock, call, answer, talk 30 s, hang
-      up, wait 30 s, unlock, open earshot. → one meeting; note whether
-      elapsed grew while locked (resumed by itself) or only once opened (iOS
-      refused a background restart): either passes, report which. Set
-      Settings > Apps > Phone > Incoming Calls to Banner, record, call,
-      decline. → the recording does not pause.
-      Covers: R3.
+      resumes on its own. Stop. → the row is titled "Call test" and the title
+      field is empty. Title "Lock call test", Record, lock, call, answer,
+      talk 30 s, hang up, wait 30 s, unlock, open earshot, Stop. → one
+      meeting "Lock call test"; note whether elapsed grew while locked
+      (resumed by itself) or only once opened (iOS refused a background
+      restart): either passes, report which. Set Settings > Apps > Phone >
+      Incoming Calls to Banner, title "Declined call test", Record, call,
+      decline. → the recording does not pause. Stop.
+      Covers: R3, 24a.
 - [ ] **24.** Title "Kill test". Record 1 minute, swipe earshot away,
       reopen. → "A recording that was cut short when earshot closed has been
       saved." and the meeting listed with about 1:00 (its files are checked in
-      item 39).
-      Covers: R4.
+      item 39); the title field is empty.
+      Covers: R4, 24a.
 - [ ] **25.** Stop earmark on the Spark, with the phone's network up (a
       background upload waits for a network that is down, so Airplane Mode
       would leave the row at Uploading). First wait until every earlier row is
@@ -532,17 +532,29 @@ device gets its own earmark token; never use or revoke the operator token.
 Starts with: no container, no permissions, scheme EarshotMac with no run
 arguments, earmark up.
 
-- [ ] **6.** EarshotMac target > Signing & Capabilities. → your team; App
+- [ ] **6.** EarshotMac target > Signing & Capabilities. Look only; change
+      nothing here. → your team; Provisioning Profile shows a profile ("Xcode
+      Managed Profile"), not "None Required", and no signing error; App
       Sandbox with Outgoing Connections (Client), Audio Input and User
-      Selected File Read/Write; no iCloud capability. Write down the
-      Provisioning Profile line ("None Required" or a profile name).
-      Covers: step 10, D7 (evidence).
-- [ ] **7.** Cmd-U on My Mac. → all tests pass;
-      `roundTripSaveReadReplaceDelete` and `storedItemIsDeviceOnly` run and
-      pass. If they are skipped: Product > Show Build Folder in Finder, then
-      `codesign -d --entitlements - --xml <Products/Debug/EarshotMac.app>` and
-      report whether `com.apple.application-identifier` is present.
-      Covers: D2.
+      Selected File Read/Write; Keychain Sharing with exactly one group, the
+      app's own (shown as `$(EARSHOT_BUNDLE_ID_PREFIX).earshot.mac` or with
+      your prefix filled in); no iCloud capability. If Xcode shows a signing
+      error (for example that this Mac is not registered), use the button it
+      offers (Register Device or Try Again) and report the message. Then in
+      Terminal, in the repo, `git status --porcelain apps/macOS`. → prints
+      nothing (Xcode did not rewrite the entitlements file).
+      Covers: step 10, D7, 24a.
+- [ ] **7.** Cmd-U on My Mac. → all tests pass; `queriesAreDeviceOnly`,
+      `roundTripSaveReadReplaceDelete`, `storedItemIsDeviceOnly` and
+      `storedItemUsesTheAppIDGroup` run (not skipped) and pass. Product >
+      Show Build Folder in Finder, then
+      `codesign -d --entitlements - --xml <Products/Debug/EarshotMac.app> | plutil -p -`
+      and `ls <Products/Debug/EarshotMac.app>/Contents/embedded.provisionprofile`.
+      → `com.apple.application-identifier` is `<team ID>.<prefix>.earshot.mac`;
+      `keychain-access-groups` lists exactly that one value; the profile file
+      is listed. If the Keychain tests are skipped or fail, stop and report
+      with this output.
+      Covers: D2, 24a.
 - [ ] **8.** Cmd-R. → a waveform symbol in the menu bar; a window titled
       "earshot" with the setup screen: "earmark address", "Token", "Meetings
       folder" with "Not chosen" and "Choose…", Check and Save; the menu bar,
@@ -556,14 +568,10 @@ arguments, earmark up.
       Turn Wi-Fi back on.
       Covers: step 09.
 - [ ] **10.** Check. → "earmark accepted the address and the token." Choose…,
-      press Shift-Command-H, New Folder `earshot-xcode`, Choose; Save. →
-      either the library window (an empty list, "No meetings here.") or
-      "earshot could not save the token in the Keychain (error -34018). This
-      copy of earshot is not allowed to use the Keychain. Install earshot
-      through TestFlight." with the setup screen still showing and no crash.
-      Report which, with item 6's Provisioning Profile line. Adding
-      `keychain-access-groups` is your decision (`RELEASE.md` section 6).
-      Covers: D7.
+      press Shift-Command-H, New Folder `earshot-xcode`, Choose; Save. → the
+      library window (an empty list, "No meetings here."), with no Keychain
+      error. Cmd-, → "A token is stored on this device." Close Settings.
+      Covers: D7, 24a.
 - [ ] **11.** Press Option-Command-R. → the Capture Spike window opens (the
       Debug menu's "Capture Spike…" does the same). Mode Call, Start; allow
       the microphone and system audio prompts. When it records, close the
@@ -574,13 +582,15 @@ arguments, earmark up.
 - [ ] **12.** Quit earshot (menu-bar item > Quit earshot). Xcode: Product >
       Clean Build Folder. Repeat item 4's container move and `tccutil` reset,
       and move `~/earshot-xcode` to the Trash. Do not run earshot from Xcode
-      again in this sitting. → no earshot container; the Keychain may still
-      hold the item 3 token (setup asks for it anyway).
-      Covers: RELEASE (7.3 step 5).
+      again in this sitting. → no earshot container. The token item 10 saved
+      stays in the Keychain: the TestFlight build has the same app ID and can
+      read it, and item 15's Save replaces it.
+      Covers: RELEASE (7.3 step 5), 24a.
 
 ### B. The TestFlight build, first run (about 20 minutes)
 
-Starts with: no container, no permissions, no Xcode copy, earmark up.
+Starts with: no container, no permissions, no Xcode copy, item 10's token
+in the Keychain (replaced in item 15), earmark up.
 
 - [ ] **13.** When item 5's build has processed: TestFlight for Mac > earshot
       for Mac > Accept, Install. → version 0.1.0 and Xcode's build number.
@@ -1029,20 +1039,20 @@ Starts with: `alex-mac-2` stored; nettop still logging.
 For each item pass or fail and what you saw, with a screenshot of any
 unexpected message. Also: item 5's validation result and any ITMS code; item
 15's icon and Debug menu result (A2); item 6's Provisioning Profile line; item
-7 (ran, or skipped with the `codesign` answer); item 10's case; item 13's
-version, build and path; item 30's and 52's AirDrop behaviour; item 57's name;
-item 58's `pmset` output and minutes; item 60's output with the address
-replaced by `<earmark>`; any item not run because the archive had no such
-meeting. Replace personal names in device names or labels with "Alex".
+7's `codesign` output with the team ID and prefix replaced by `<team>` and
+`<prefix>`; item 13's version, build and path; item 30's and 52's AirDrop
+behaviour; item 57's name; item 58's `pmset` output and minutes; item 60's
+output with the address replaced by `<earmark>`; any item not run because the
+archive had no such meeting. Replace personal names in device names or labels
+with "Alex".
 
 ### Passing G5
 
-Every item passes. Item 10 passes with either case, reported. Items 30 and 52
-pass if the sheet appears after a double-click in Downloads. Item 37 passes on
-"Long call 2" if needed. If item 5 is refused, G5 cannot pass until the cause
-(an icon error, or the profile) is fixed. Then G5 is done; the operator (or
-the main session) flips it in `apps/PLAN.md`, and step 25 retires the
-command-line tool.
+Every item passes. Items 30 and 52 pass if the sheet appears after a
+double-click in Downloads. Item 37 passes on "Long call 2" if needed. If item 5
+is refused, G5 cannot pass until the cause (an icon error, or the profile) is
+fixed. Then G5 is done; the operator (or the main session) flips it in
+`apps/PLAN.md`, and step 25 retires the command-line tool.
 
 Gate G5 is yours.
 
@@ -1210,3 +1220,17 @@ item says what you do and what you should see.
 - [ ] **F11.** App Store Connect: the family member's role lists them under
       Invite Testers, and they can install from TestFlight. On your Mac,
       Shortcuts' Generate QR Code makes a code that the iPhone Camera reads.
+
+## Step 24a: Pre-sitting fixes
+
+The device checks for this step are folded into the sittings above; run them
+there, on a TestFlight build made after step 24a was merged.
+
+- [ ] Mac items 5, 6, 7 and 10. → The upload is accepted with no ITMS-90889;
+      Signing & Capabilities shows an Xcode Managed Profile and Keychain
+      Sharing with one group; Cmd-U runs `storedItemUsesTheAppIDGroup` and the
+      other Keychain tests (not skipped); Save from the Xcode build reaches the
+      library with no -34018 error.
+- [ ] iPhone items 19 and 21 to 24. → The title field is empty after each
+      Stop, and a title typed during a recording ("Call test") is the row's
+      title.

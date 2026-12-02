@@ -3,7 +3,8 @@
 Run as `python3 -I apps/ci/apple_config.py` with one of:
   --check [--root DIR]                     scan the tracked configuration
   --check-manifest FILE --platform P       check a privacy manifest (iOS, macOS)
-  --signed-entitlements FILE --source FILE compare signed entitlements to the file
+  --signed-entitlements FILE --source FILE [--bundle-id ID]
+                                           compare signed entitlements to the file
   --pick-simulator                         simctl JSON on stdin, prints a UDID
   --debug-marker DIR --expect present|absent
                                            scan a built Mac app's binaries for the
@@ -20,6 +21,9 @@ on this device). The word scan is blunt on purpose: a comment that
 names those services fails too. It also fails when a Capture Spike name, the
 "Debug" menu or the "capture-spike" window id appears in macOS/App or
 Shared/Sources outside `#if DEBUG`, so Release builds hold no developer-only UI.
+--check also requires the Mac entitlements to hold keychain-access-groups with
+exactly the app's own group, $(AppIdentifierPrefix) followed by EarshotMac's
+bundle id from project.yml, and refuses it in the iPhone file.
 """
 import argparse
 import json
@@ -71,6 +75,12 @@ DEBUG_ANCHOR = "macOS/App/EarshotMacApp.swift"         # relative to apps/
 DEBUG_BINARY_MARKER = b"CaptureSpikeView"
 
 SANDBOX = "com.apple.security.app-sandbox"
+KEYCHAIN_GROUPS = "keychain-access-groups"
+APP_ID_PREFIX = "$(AppIdentifierPrefix)"
+MAC_TARGET = "EarshotMac"
+SIGNED_TEAM_PREFIX = re.compile(r"^(?:[A-Z0-9]{10}\.)?$")   # "" or "ABCDE12345."
+SIGNED_APP_ID = "com.apple.application-identifier"
+SIGNED_TEAM_ID = "com.apple.developer.team-identifier"
 FILE_TIMESTAMP = "NSPrivacyAccessedAPICategoryFileTimestamp"
 APP_DIRS = ("iOS", "macOS", "Shared")
 CONFIG_SUFFIXES = {".entitlements", ".plist", ".xcprivacy", ".xcconfig", ".yml", ".yaml"}
@@ -157,17 +167,81 @@ def check_manifest(data: dict, platform: str) -> list[str]:
     return problems
 
 
-def compare_signed(signed: dict, source: dict) -> list[str]:
+def target_bundle_id(project_yml: str, target: str) -> str | None:
+    """PRODUCT_BUNDLE_IDENTIFIER inside the `  <target>:` block of project.yml
+    (2-space indent; the block ends at the next non-blank line indented 2 or
+    less). None when the block or the key is missing."""
+    inside = False
+    for line in project_yml.splitlines():
+        if not line.strip():
+            continue
+        indent = len(line) - len(line.lstrip(" "))
+        if not inside:
+            if indent == 2 and line.strip() == f"{target}:":
+                inside = True
+            continue
+        if indent <= 2:
+            return None
+        m = re.match(r"^\s*PRODUCT_BUNDLE_IDENTIFIER:\s*(\S+)\s*$", line)
+        if m:
+            return m.group(1)
+    return None
+
+
+def mac_keychain_group(project_yml: str) -> str | None:
+    """APP_ID_PREFIX + target_bundle_id(project_yml, MAC_TARGET), or None."""
+    bundle_id = target_bundle_id(project_yml, MAC_TARGET)
+    return None if bundle_id is None else APP_ID_PREFIX + bundle_id
+
+
+def compare_signed(signed: dict, source: dict, bundle_id: str | None = None) -> list[str]:
     problems = []
+    special = {KEYCHAIN_GROUPS, SIGNED_APP_ID, SIGNED_TEAM_ID}
     trimmed = {k: v for k, v in signed.items() if k not in SIGNED_EXTRA_ALLOWED}
     for key in sorted(source):
+        if key in special:
+            continue
         if key not in trimmed:
             problems.append(f"signed entitlements lack {key}")
         elif trimmed[key] != source[key]:
             problems.append(f"signed entitlement {key} is {trimmed[key]!r}, file has {source[key]!r}")
     for key in sorted(trimmed):
-        if key not in source:
+        if key not in source and key not in special:
             problems.append(f"signed entitlements have extra key {key}")
+
+    team_prefix = ""
+    if KEYCHAIN_GROUPS in source:
+        src = source[KEYCHAIN_GROUPS]
+        if bundle_id is None:
+            problems.append(f"{KEYCHAIN_GROUPS} needs --bundle-id to be checked")
+        elif not bundle_id.strip():
+            problems.append(f"{KEYCHAIN_GROUPS} needs a non-empty bundle id to be checked")
+        elif (not isinstance(src, list) or len(src) != 1 or not isinstance(src[0], str)
+              or not src[0].startswith(APP_ID_PREFIX)):
+            problems.append(f"source {KEYCHAIN_GROUPS} is not one {APP_ID_PREFIX} group")
+        elif KEYCHAIN_GROUPS not in signed:
+            problems.append(f"signed entitlements lack {KEYCHAIN_GROUPS}")
+        else:
+            got = signed[KEYCHAIN_GROUPS]
+            ok = (isinstance(got, list) and len(got) == 1 and isinstance(got[0], str)
+                  and got[0].endswith(bundle_id)
+                  and SIGNED_TEAM_PREFIX.match(got[0][:-len(bundle_id)]) is not None)
+            if ok:
+                team_prefix = got[0][:-len(bundle_id)]
+            else:
+                problems.append(f"signed {KEYCHAIN_GROUPS} is {got!r}, expected [<team>.]{bundle_id}")
+    elif KEYCHAIN_GROUPS in signed:
+        problems.append(f"signed entitlements have extra key {KEYCHAIN_GROUPS}")
+
+    group = signed[KEYCHAIN_GROUPS][0] if team_prefix else None
+    for key, want in ((SIGNED_APP_ID, group),
+                      (SIGNED_TEAM_ID, team_prefix[:-1] if team_prefix else None)):
+        if key not in signed:
+            continue
+        if want is None:
+            problems.append(f"signed entitlements have extra key {key}")
+        elif signed[key] != want:
+            problems.append(f"signed entitlement {key} is {signed[key]!r}, expected {want}")
     if signed.get(SANDBOX) is not True:
         problems.append(f"signed entitlements do not set {SANDBOX} to true (app is not sandboxed)")
     return problems
@@ -284,10 +358,21 @@ def check_tree(root: Path, use_git: bool = True) -> list[str]:
         data = _load_plist(path, root, problems)
         if data is not None:
             for key, value in data.items():
-                if key not in ALLOWED_ENTITLEMENTS[platform]:
+                if key == KEYCHAIN_GROUPS and platform == "macOS":
+                    want = mac_keychain_group(project_yml)
+                    if want is None:
+                        problems.append("apps/project.yml: cannot find EarshotMac's PRODUCT_BUNDLE_IDENTIFIER")
+                    elif not (isinstance(value, list) and len(value) == 1
+                              and isinstance(value[0], str) and value[0] == want):
+                        problems.append(f"apps/{rel}: {KEYCHAIN_GROUPS} must be exactly "
+                                        f"['{want}'] (the app's own group)")
+                elif key not in ALLOWED_ENTITLEMENTS[platform]:
                     problems.append(f"apps/{rel}: entitlement {key} is not allowed for {platform}")
                 elif value is not True:
                     problems.append(f"apps/{rel}: entitlement {key} must be true")
+            if platform == "macOS" and KEYCHAIN_GROUPS not in data:
+                problems.append(f"apps/{rel}: {KEYCHAIN_GROUPS} is missing (the Mac app needs its own "
+                                "group so Xcode embeds a provisioning profile)")
             if platform == "macOS" and data.get(SANDBOX) is not True:
                 problems.append(f"apps/{rel}: {SANDBOX} must be true (the Mac app must be sandboxed)")
         if not re.search(r"^\s*CODE_SIGN_ENTITLEMENTS:\s*" + re.escape(rel) + r"\s*$", project_yml, re.M):
@@ -368,6 +453,7 @@ def main(argv=None) -> int:
     ap.add_argument("--platform", choices=["iOS", "macOS"])
     ap.add_argument("--signed-entitlements", metavar="FILE", type=Path)
     ap.add_argument("--source", type=Path)
+    ap.add_argument("--bundle-id", metavar="ID")
     ap.add_argument("--pick-simulator", action="store_true")
     ap.add_argument("--debug-marker", metavar="DIR", type=Path)
     ap.add_argument("--expect", choices=["present", "absent"])
@@ -382,6 +468,12 @@ def main(argv=None) -> int:
         print("usage: give exactly one of --check, --check-manifest, --signed-entitlements, "
               "--pick-simulator, --debug-marker",
               file=sys.stderr)
+        return 2
+    if args.bundle_id is not None and not args.bundle_id.strip():
+        print("--bundle-id must not be empty", file=sys.stderr)
+        return 2
+    if args.bundle_id is not None and args.signed_entitlements is None:
+        print("--bundle-id is used only with --signed-entitlements", file=sys.stderr)
         return 2
     if args.check:
         return _report(check_tree(args.root))
@@ -407,7 +499,7 @@ def main(argv=None) -> int:
         signed = _load_plist(args.signed_entitlements, Path("."), problems)
         source = _load_plist(args.source, Path("."), problems)
         if signed is not None and source is not None:
-            problems += compare_signed(signed, source)
+            problems += compare_signed(signed, source, args.bundle_id)
         return _report(problems)
     try:
         print(pick_simulator(json.load(sys.stdin)))

@@ -143,7 +143,7 @@ UDID="$(xcrun simctl list --json devices available | python3 -I "${APPS}/ci/appl
 # (no team, no profile) makes Xcode link simulated entitlements, including the
 # app identifier, so the Keychain tests run. The Mac test host stays unsigned:
 # ad-hoc signing does not give a Mac app the app identifier entitlement (only a
-# provisioning profile does), so its two Keychain tests are skipped here and
+# provisioning profile does), so its three Keychain tests are skipped here and
 # run in a team-signed run on the operator's Mac.
 echo "check-apple: testing EarshotiOS on simulator ${UDID} (ad-hoc signed)"
 run_tests EarshotiOS "id=${UDID}" CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- \
@@ -162,11 +162,12 @@ xcodebuild build -scheme EarshotMac -configuration Release -destination 'generic
   PROVISIONING_PROFILE_SPECIFIER= CODE_SIGNING_REQUIRED=YES CODE_SIGNING_ALLOWED=YES
 
 MAC_APP="${DERIVED}/Build/Products/Release/EarshotMac.app"
+MAC_BUNDLE_ID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "${MAC_APP}/Contents/Info.plist")"
 echo "check-apple: checking the signed Mac entitlements"
 codesign --verify --strict "${MAC_APP}"
 codesign -d --entitlements - --xml "${MAC_APP}" | plutil -convert xml1 -o "${TMP}/signed.plist" -
 python3 -I "${APPS}/ci/apple_config.py" --signed-entitlements "${TMP}/signed.plist" \
-  --source "${APPS}/macOS/Support/EarshotMac.entitlements"
+  --source "${APPS}/macOS/Support/EarshotMac.entitlements" --bundle-id "${MAC_BUNDLE_ID}"
 
 echo "check-apple: checking the bundled privacy manifests"
 python3 -I "${APPS}/ci/apple_config.py" \

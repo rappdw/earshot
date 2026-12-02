@@ -266,9 +266,17 @@ final class RecorderModel {
         recorder.setTitle(titleText)
     }
 
-    /// Returns after finishing (the encode) completes.
+    /// Returns after finishing (the encode) completes. Once a recording has
+    /// ended the title field is emptied, before any suspension, so text typed
+    /// while it is finished is kept for the next recording. `recorder.stop()`
+    /// has already written the title to meeting.json. Stop with nothing
+    /// recording leaves the field alone.
     func stopTapped() async {
         let result = recorder.stop()
+        switch result {
+        case .saved, .discarded: titleText = ""
+        case .notRecording: break
+        }
         pollTask?.cancel()
         pollTask = nil
         freeSpace.reset()

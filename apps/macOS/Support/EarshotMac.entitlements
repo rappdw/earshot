@@ -12,5 +12,9 @@
 	<true/>
 	<key>com.apple.security.files.user-selected.read-write</key>
 	<true/>
+	<key>keychain-access-groups</key>
+	<array>
+		<string>$(AppIdentifierPrefix)$(EARSHOT_BUNDLE_ID_PREFIX).earshot.mac</string>
+	</array>
 </dict>
 </plist>

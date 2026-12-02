@@ -16,9 +16,10 @@ what is written here, look for the nearest equivalent.
   does this on the first run from Xcode. Rename the phone first if its name
   holds a family member's name you would rather not share.
 - The Mac's identifiers (hardware UUID, model, the name you gave it) when
-  Xcode registers it for development. Xcode does this only when it makes a
-  development profile for the Mac app. Rename the Mac first if its name
-  holds a family member's name.
+  Xcode registers it for development. Xcode does this when it makes the Mac
+  app's development profile, on the first build with your team (the Mac app
+  needs one since step 24a). Rename the Mac first if its name holds a family
+  member's name.
 - The app records: the name, bundle ID, SKU and primary language you enter,
   for the iPhone app and again for the Mac app (bundle ID
   `<prefix>.earshot.mac`).
@@ -128,10 +129,15 @@ not in it, which is why part A of the checklist uses the Xcode build.
   the built bundles, and report the message. Do not edit the icon files by
   hand; `apps/ci/app_icon.py` draws them (`apps/README.md`).
 - Mac upload or Validate App refused with ITMS-90889 ("missing a
-  provisioning profile"): the Mac app needs a restricted entitlement for
-  Xcode to embed a profile. Adding Keychain Sharing
-  (`keychain-access-groups`, the app's own group only) is your decision;
-  report it and stop.
+  provisioning profile"): since step 24a the Mac app carries Keychain
+  Sharing (`keychain-access-groups`, its own group only), so Xcode embeds a
+  profile. Check that the archive was made from a commit that has it
+  (`grep -c keychain-access-groups apps/macOS/Support/EarshotMac.entitlements`
+  prints 1) and that the target's Signing & Capabilities shows a profile,
+  not "None Required". If both hold, report the message and stop.
+- The Mac app run from Xcode says it "could not save the token in the
+  Keychain (error -34018)": the build has no profile. Check that Signing &
+  Capabilities shows your team and a profile, then report.
 - ITMS-90296 (App Sandbox not enabled): run `make check-apple`, which checks
   the signed entitlements, and report.
 - Mac Archive greyed out: pick the run destination Any Mac.
@@ -186,9 +192,9 @@ TestFlight for Mac needs macOS 13 or later (earshot itself needs macOS 26).
    updates (same bundle ID).
 4. A build stops opening 90 days after upload, as in section 5 step 3.
 5. Do not run an Xcode build of earshot alongside the TestFlight one. They
-   share the bundle ID, container, settings and permissions, and Finder may
-   open `.earshotmeeting` files with the Xcode copy. After running from
-   Xcode, quit it and use Product > Clean Build Folder.
+   share the bundle ID, container, settings, permissions and the token in the
+   Keychain, and Finder may open `.earshotmeeting` files with the Xcode copy.
+   After running from Xcode, quit it and use Product > Clean Build Folder.
 6. Removing the app (drag it from Applications to the Trash) leaves its
    settings in `~/Library/Containers/<prefix>.earshot.mac`, the token in the
    Keychain, and your meetings folder untouched.

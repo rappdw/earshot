@@ -1062,6 +1062,16 @@ its Keychain round trip runs only in a team-signed run on the operator's Mac.
 Data protection classes cannot be read in the simulator; those tests run on a
 device.
 
+The Release Mac app in `make check-apple` is signed ad hoc too, from a
+temporary copy of its entitlements without `keychain-access-groups`: Xcode
+27 will not sign that restricted entitlement without a provisioning
+profile, and the check has no team (operator decision, 2026-12-02; step
+24b). Its signed entitlements are compared with that copy, so the sandbox
+and the other entitlements are still checked in the built app. The group
+is checked in the file by `make check`, and in a team-signed build by Mac
+item 7 of `LIVE-CHECKLIST.md`. `make check-apple` needs Xcode selected and
+stops before building when the Command Line Tools are.
+
 A step whose behaviour needs a device still merges on the verifier's PASS and
 green CI. The verifier lists what it could not check as UNVERIFIED, and the
 orchestrator adds those items to `apps/LIVE-CHECKLIST.md`.
@@ -1082,7 +1092,7 @@ copies it into place from the Mac when it changes.
 - **No auto-stop.** A forgotten recording runs until stopped. The menu-bar
   indicator and the iPhone's recording indicator are the safeguards.
 - **Two toolchains.** EarshotCore must compile with Swift 6.0 on Linux and
-  with Xcode 26's compiler. The package's tools version stays at 6.0.
+  with Xcode's compiler (26 on CI's runner, 27 on the operator's Mac). The package's tools version stays at 6.0.
 - **CI is the first compiler the app layer meets.** A red macOS job caused by
   a step's own diff goes back to the implementer as a failed round.
 - **Backup exclusion is guidance, not a guarantee.** On the iPhone, meeting

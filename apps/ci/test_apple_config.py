@@ -637,6 +637,92 @@ class PickTests(unittest.TestCase):
             ac.pick_simulator(data)
 
 
+class StripTests(unittest.TestCase):
+    def test_strip_removes_only_keychain_group(self):
+        src = mac_source()
+        src["x.example"] = ["a", 1]
+        src["com.apple.security.network.client"] = False
+        copy, problems = ac.without_keychain_group(src)
+        self.assertEqual(problems, [])
+        expected = {k: v for k, v in src.items() if k != ac.KEYCHAIN_GROUPS}
+        self.assertEqual(copy, expected)
+        self.assertNotIn(ac.KEYCHAIN_GROUPS, copy)
+
+    def test_strip_does_not_modify_source(self):
+        src = mac_source()
+        ac.without_keychain_group(src)
+        self.assertEqual(src, mac_source())
+
+    def test_strip_without_group_is_identity(self):
+        src = {k: True for k in MAC_KEYS}
+        copy, problems = ac.without_keychain_group(src)
+        self.assertEqual((copy, problems), (src, []))
+
+    def test_strip_refuses_without_sandbox(self):
+        for change in ("missing", False, "YES"):
+            src = mac_source()
+            if change == "missing":
+                del src[ac.SANDBOX]
+            else:
+                src[ac.SANDBOX] = change
+            _, problems = ac.without_keychain_group(src)
+            self.assertEqual(len(problems), 1, change)
+            self.assertIn("app-sandbox", problems[0])
+
+    def test_repository_entitlements_strip(self):
+        path = ac.ROOT / "apps/macOS/Support/EarshotMac.entitlements"
+        with path.open("rb") as f:
+            real = plistlib.load(f)
+        copy, problems = ac.without_keychain_group(real)
+        self.assertEqual(problems, [])
+        self.assertEqual(set(copy), set(ac.ALLOWED_ENTITLEMENTS["macOS"]))
+        self.assertTrue(all(v is True for v in copy.values()))
+
+    def copy(self):
+        return ac.without_keychain_group(mac_source())[0]
+
+    def signed(self, **extra):
+        data = {k: True for k in MAC_KEYS}
+        data.update(extra)
+        return data
+
+    def test_copy_matches_signed_without_group(self):
+        self.assertEqual(ac.compare_signed(self.signed(), self.copy(), MAC_BUNDLE), [])
+        self.assertEqual(ac.compare_signed(
+            self.signed(**{"com.apple.security.get-task-allow": True}),
+            self.copy(), MAC_BUNDLE), [])
+
+    def test_copy_rejects_signed_group(self):
+        got = ac.compare_signed(self.signed(**{ac.KEYCHAIN_GROUPS: [MAC_BUNDLE]}),
+                                self.copy(), MAC_BUNDLE)
+        self.assertTrue(any("extra key keychain-access-groups" in p for p in got), got)
+
+    def test_copy_rejects_missing_sandbox(self):
+        signed = self.signed()
+        del signed[ac.SANDBOX]
+        got = ac.compare_signed(signed, self.copy(), MAC_BUNDLE)
+        self.assertTrue(any("lack" in p and "app-sandbox" in p for p in got), got)
+        self.assertTrue(any("sandbox" in p and "lack" not in p for p in got), got)
+
+    def test_copy_rejects_extra_key(self):
+        got = ac.compare_signed(
+            self.signed(**{"com.apple.security.files.downloads.read-write": True}),
+            self.copy(), MAC_BUNDLE)
+        self.assertTrue(any("extra key" in p and "downloads" in p for p in got), got)
+
+    def test_copy_rejects_changed_value(self):
+        got = ac.compare_signed(
+            self.signed(**{"com.apple.security.network.client": False}),
+            self.copy(), MAC_BUNDLE)
+        self.assertTrue(any("network.client" in p for p in got), got)
+
+    def test_copy_rejects_application_identifier(self):
+        got = ac.compare_signed(
+            self.signed(**{ac.SIGNED_APP_ID: "ABCDE12345." + MAC_BUNDLE}),
+            self.copy(), MAC_BUNDLE)
+        self.assertTrue(any("extra" in p for p in got), got)
+
+
 class CliTests(unittest.TestCase):
     def run_cli(self, *args):
         return subprocess.run([sys.executable, "-I", str(HERE / "apple_config.py"), *args],
@@ -669,6 +755,74 @@ class CliTests(unittest.TestCase):
             put_plist(good, manifest(["C617.1"]))
             self.assertEqual(self.run_cli("--check-manifest", str(good), "--platform", "iOS",
                                           "--bundle-id", MAC_BUNDLE).returncode, 2)
+
+    def test_cli_strip_writes_copy(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "src.entitlements"
+            out = Path(tmp) / "out.entitlements"
+            put_plist(src, mac_source())
+            before = src.read_bytes()
+            r = self.run_cli("--strip-keychain-group", str(src), "--out", str(out))
+            self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
+            with out.open("rb") as f:
+                self.assertEqual(plistlib.load(f), ac.without_keychain_group(mac_source())[0])
+            self.assertEqual(src.read_bytes(), before)
+
+    def test_cli_strip_refuses_without_sandbox(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "src.entitlements"
+            out = Path(tmp) / "out.entitlements"
+            data = mac_source()
+            del data[ac.SANDBOX]
+            put_plist(src, data)
+            r = self.run_cli("--strip-keychain-group", str(src), "--out", str(out))
+            self.assertEqual(r.returncode, 1)
+            self.assertIn("app-sandbox", r.stderr)
+            self.assertFalse(out.exists())
+
+    def test_cli_strip_unreadable_source(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "src.entitlements"
+            out = Path(tmp) / "out.entitlements"
+            src.write_text("not a plist")
+            r = self.run_cli("--strip-keychain-group", str(src), "--out", str(out))
+            self.assertEqual(r.returncode, 1)
+            self.assertFalse(out.exists())
+
+    def test_cli_strip_usage(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "src.entitlements"
+            put_plist(src, mac_source())
+            self.assertEqual(self.run_cli("--strip-keychain-group", str(src)).returncode, 2)
+            good = Path(tmp) / "good.xcprivacy"
+            put_plist(good, manifest(["C617.1"]))
+            self.assertEqual(self.run_cli("--check-manifest", str(good), "--platform", "iOS",
+                                          "--out", str(Path(tmp) / "o")).returncode, 2)
+            self.assertEqual(self.run_cli("--strip-keychain-group", str(src), "--check",
+                                          "--out", str(Path(tmp) / "o")).returncode, 2)
+            inside = ac.ROOT / "apps" / "zz-test-strip.entitlements"
+            try:
+                r = self.run_cli("--strip-keychain-group", str(src), "--out", str(inside))
+                self.assertEqual(r.returncode, 2)
+                self.assertFalse(inside.exists())
+            finally:
+                if inside.exists():
+                    inside.unlink()
+
+    def test_cli_strip_then_compare(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "src.entitlements"
+            copy = Path(tmp) / "copy.entitlements"
+            signed = Path(tmp) / "signed.plist"
+            put_plist(src, mac_source())
+            self.assertEqual(self.run_cli("--strip-keychain-group", str(src),
+                                          "--out", str(copy)).returncode, 0)
+            put_plist(signed, {k: True for k in MAC_KEYS})
+            cmp_ = ["--signed-entitlements", str(signed), "--source", str(copy),
+                    "--bundle-id", MAC_BUNDLE]
+            self.assertEqual(self.run_cli(*cmp_).returncode, 0)
+            put_plist(signed, {**{k: True for k in MAC_KEYS}, ac.KEYCHAIN_GROUPS: [MAC_BUNDLE]})
+            self.assertEqual(self.run_cli(*cmp_).returncode, 1)
 
     def test_cli_usage_error_exits_2(self):
         self.assertEqual(self.run_cli().returncode, 2)

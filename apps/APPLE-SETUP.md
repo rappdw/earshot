@@ -35,6 +35,11 @@ a development install last a year.
 3. In the same pane, select the team and choose Manage Certificates > + >
    Apple Development. Automatic signing would also create this the first
    time you build.
+4. In Terminal, run `xcode-select -p`. It should print
+   `/Applications/Xcode.app/Contents/Developer`. If it prints
+   `/Library/Developer/CommandLineTools`, run
+   `sudo xcode-select -s /Applications/Xcode.app/Contents/Developer`.
+   `make check-apple` needs Xcode selected (see [`README.md`](README.md)).
 
 ## 3. Prepare the iPhone
 

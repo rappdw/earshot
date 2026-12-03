@@ -38,7 +38,8 @@ the planner's job, written to `apps/steps/NN-<slug>.md`.
 | 23 | Mac milestone: release runbook and device checklist | 22a | done |
 | 24 | Family onboarding | 17, 23, G2 | done |
 | 24a | Pre-sitting fixes: Mac Keychain group, iPhone title | 24 | done |
-| 25 | Retire the command-line tool | 23, 24a, G5 | todo |
+| 24b | `make check-apple` on Xcode 27 and with the wrong toolchain | 24a | done |
+| 25 | Retire the command-line tool | 23, 24b, G5 | todo |
 
 Status is `todo` or `done`. A step is ready when it is `todo` and everything it
 depends on is `done`. A step inserted later takes a letter suffix (`07a`) so
@@ -830,6 +831,59 @@ not carry a title into the next recording.
   21 and 22) are rewritten for the new behaviour, with expected results the
   app can actually produce in the state earlier items leave.
 - Operator decision 4 (2026-12-02): the command-line tool is not changed.
+- `make check` and CI pass.
+
+## Step 24b: `make check-apple` on Xcode 27 and with the wrong toolchain
+
+Added by the main session on 2026-12-02 from the operator's decisions
+(2026-12-02), after the operator ran `make check-apple` on their Mac.
+
+**Findings.**
+- With Xcode 27.2 (operator's Mac), the Release, ad-hoc signed EarshotMac
+  build in `apps/ci/check-apple.sh` fails: `"EarshotMac" requires a
+  provisioning profile`. Step 24a's `keychain-access-groups` is a
+  restricted entitlement, and Xcode 27 refuses to sign it without a profile.
+  CI passed only because its runner has Xcode 26.6; it will fail the same
+  way when runners move to Xcode 27. Archive and Xcode runs with the
+  operator's team are unaffected.
+- With `xcode-select` pointing at the Command Line Tools, `swift test` on
+  EarshotCore fails with a wall of `plugin for module 'TestingMacros' not
+  found` errors, which does not say what to do.
+
+**Goal.** `make check-apple` passes on Xcode 26 and 27 without a team or
+secrets, keeps checking the signed Mac app's sandbox and entitlements, and
+stops early with a clear message when the toolchain is the Command Line
+Tools.
+
+**Build.** `apps/ci/check-apple.sh`, `apps/ci/apple_config.py` and its
+tests if needed, `apps/README.md`, `apps/RELEASE.md` / `apps/APPLE-SETUP.md`
+where they describe `make check-apple`, `apps/DESIGN.md` section 7 if it
+describes the check build.
+
+**Acceptance.**
+- Operator decision A (2026-12-02): for the Release, ad-hoc signed EarshotMac
+  build only, `check-apple.sh` writes a temporary copy of
+  `apps/macOS/Support/EarshotMac.entitlements` with `keychain-access-groups`
+  removed (every other key unchanged), builds with `CODE_SIGN_ENTITLEMENTS`
+  pointing at it, and compares the signed entitlements against that copy.
+  The signed comparison still fails on a missing sandbox, an extra key or a
+  changed value. The temporary file is outside the repository and removed
+  on exit. The real entitlements file is not changed, and `make check`
+  still requires it to hold exactly earshot's one group.
+- A test proves the stripping keeps every key except `keychain-access-groups`
+  and fails (or refuses) if the source lacks the sandbox key; if the
+  stripping is done in `apple_config.py`, it has its own CLI mode with
+  tests.
+- Operator decision (2026-12-02): before any build, `check-apple.sh` stops
+  with exit 1 and one message naming the fix when the active developer
+  directory (`xcode-select -p`, or `DEVELOPER_DIR` if set) is the Command
+  Line Tools, or when `xcodebuild -version` fails. The message gives
+  `sudo xcode-select -s /Applications/Xcode.app/Contents/Developer` and the
+  `DEVELOPER_DIR=… make check-apple` alternative. A test (bash or Python)
+  covers the detection logic without needing a Mac.
+- The docs that describe `make check-apple` say it needs Xcode (not the
+  Command Line Tools) and that the check build signs without the Keychain
+  group, with Mac LIVE-CHECKLIST item 7 as the place the group is checked.
 - `make check` and CI pass.
 
 ## Step 25: Retire the command-line tool

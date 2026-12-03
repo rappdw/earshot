@@ -123,6 +123,12 @@ final class RecorderModel {
     }
     var canStop: Bool { phaseName != RecordingPhaseName.idle.rawValue }
 
+    /// What the record panel shows now.
+    var panel: RecordPanel {
+        RecordPanel(phase: RecordingPhaseName(rawValue: phaseName) ?? .idle,
+                    canStart: canStart, canPause: canPause, canResume: canResume, canStop: canStop)
+    }
+
     init(root: URL, recorder: MeetingRecorder, encoder: any FLACEncoding, access: MicrophoneAccess,
          freeSpace: FreeSpaceReader, timeZone: TimeZone, logger: AppLogger) {
         self.root = root

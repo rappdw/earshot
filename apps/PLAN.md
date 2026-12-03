@@ -40,6 +40,7 @@ the planner's job, written to `apps/steps/NN-<slug>.md`.
 | 24a | Pre-sitting fixes: Mac Keychain group, iPhone title | 24 | done |
 | 24b | `make check-apple` on Xcode 27 and with the wrong toolchain | 24a | done |
 | 24c | Temporary folders on macOS 27 | 24b | done |
+| 24d | iPhone record controls that fit | 24c | done |
 | 25 | Retire the command-line tool | 23, 24c, G5 | todo |
 
 Status is `todo` or `done`. A step is ready when it is `todo` and everything it
@@ -928,6 +929,60 @@ where they describe how these scripts make temporary files.
 - On Linux the tests prove the template is honoured; macOS 27 behaviour is
   for the operator's Mac (LIVE-CHECKLIST: `make check` passes on macOS 27).
 - `make check` and CI pass.
+
+## Step 24d: iPhone record controls that fit
+
+Added by the main session on 2026-12-03 from the operator's decision
+("go, do 24d first", 2026-12-03), after the operator installed TestFlight
+build 0.1.0 (1) and sent a screenshot of the main screen. Gate G4 is run
+on a build made after this step.
+
+**Finding.** On the operator's iPhone (iOS 27, TestFlight build 0.1.0 (1)),
+the record panel in `apps/iOS/App/Recording/PhoneHomeView.swift`
+(`controls`) shows Record, Pause and Stop as three `.bordered` buttons, each
+a `Label` (icon and word), side by side in one `List` row. The row is too
+narrow, so each word wraps letter by letter ("Re / co / rd", "P / a / u / s
+/ e", "St / o / p"). While idle, the disabled Pause and Stop look almost the
+same as the enabled Record. The input level bar shows while nothing is
+recording, and a short stray separator sits under the elapsed time.
+
+**Goal.** The record panel reads cleanly on an iPhone at every Dynamic Type
+size, from the default up to the accessibility sizes: no label ever wraps
+inside a word, and the only controls shown are the ones that can be used.
+
+**Build.** `apps/iOS/App/Recording/PhoneHomeView.swift`, and
+`RecorderModel.swift` only if the panel needs a derived state from it;
+tests in `apps/iOS/Tests/`; `apps/LIVE-CHECKLIST.md` (iPhone items that
+describe the panel, and a "Step 24d" section); `apps/DESIGN.md` where it
+describes the iPhone record panel. The Mac app is out of scope.
+
+**Acceptance.**
+- While idle (nothing recording, nothing finishing), the panel shows one
+  Record button and no Pause, Resume or Stop. While recording, it shows
+  Pause and Stop; while paused, Resume and Stop; Record is not shown while a
+  recording is in progress. The enabled and disabled rules (`canStart`,
+  `canPause`, `canResume`, `canStop`) are unchanged, and a button that is
+  shown but cannot be used (for example while finishing) is visibly
+  disabled.
+- No button label wraps inside a word at any Dynamic Type size: each label
+  stays on one line, and at sizes where the words do not fit the buttons
+  stack vertically or show icon-only with the word kept as the
+  accessibility label (`ViewThatFits` or an equivalent). VoiceOver still
+  reads "Record", "Pause", "Resume" and "Stop".
+- The input level bar shows only while recording or paused.
+- The stray separator under the elapsed time is gone.
+- Every behaviour the existing checklist items rely on is unchanged: the
+  title field, the microphone-denied text and Open Settings, the notice
+  text, and the buttons' actions.
+- A unit test covers which controls the panel shows in each recorder state
+  (idle, recording, paused, finishing), from a value the view reads, so the
+  rule is tested without rendering.
+- LIVE-CHECKLIST: a "Step 24d" section has the operator check the panel on
+  the iPhone at the default text size and at the largest accessibility size
+  (Settings > Accessibility > Display & Text Size > Larger Text), idle,
+  recording and paused, with no letter-by-letter wrapping; iPhone items
+  that name the buttons still match.
+- `make check`, `make check-apple` and CI pass.
 
 ## Step 25: Retire the command-line tool
 

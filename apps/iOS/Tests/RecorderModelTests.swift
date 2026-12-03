@@ -172,4 +172,45 @@ private let simulatorReason =
         #expect(try DeviceFileProtection.protection(of: folder.appendingPathComponent("meeting.json"))
                 == .completeUntilFirstUserAuthentication)
     }
+
+    private func expectPanel(_ model: RecorderModel, _ titles: [String], level: Bool,
+                             sourceLocation: SourceLocation = #_sourceLocation) {
+        #expect(model.panelForTesting
+                == PanelSnapshot(titles: titles, enabled: titles.map { _ in true }, showsLevel: level),
+                sourceLocation: sourceLocation)
+    }
+
+    @Test func panelFollowsRecorderStates() async throws {
+        let root = try makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let model = RecorderModel.forTesting(root: root, freeBytes: 10_000_000_000, permission: "granted")
+        expectPanel(model, ["Record"], level: false)
+        await model.startTapped()
+        expectPanel(model, ["Pause", "Stop"], level: true)
+        model.pauseTapped()
+        expectPanel(model, ["Resume", "Stop"], level: true)
+        model.resumeTapped()
+        expectPanel(model, ["Pause", "Stop"], level: true)
+        model.deliverForTesting(seconds: 1)
+        await model.stopTapped()
+        expectPanel(model, ["Record"], level: false)
+    }
+
+    @Test(.timeLimit(.minutes(1))) func panelWhileFinishingShowsDisabledRecord() async throws {
+        let root = try makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let gate = EncodeGate()
+        defer { gate.release() }
+        let model = RecorderModel.forTesting(root: root, gate: gate)
+        await model.startTapped()
+        model.deliverForTesting(seconds: 1)
+        let stopping = Task { await model.stopTapped() }
+        var iterator = gate.started.makeAsyncIterator()
+        _ = await iterator.next()
+        #expect(model.isFinishing)
+        #expect(model.panelForTesting == PanelSnapshot(titles: ["Record"], enabled: [false], showsLevel: false))
+        gate.release()
+        await stopping.value
+        #expect(model.panelForTesting == PanelSnapshot(titles: ["Record"], enabled: [true], showsLevel: false))
+    }
 }

@@ -48,4 +48,53 @@ extension RecorderModel {
 
     var meetingsRootForTesting: URL { root }
 }
+
+/// The record panel as Foundation values, so test code need not name EarshotCore types.
+struct PanelSnapshot: Equatable {
+    var titles: [String]
+    var enabled: [Bool]
+    var showsLevel: Bool
+}
+
+/// Holds the encode until `release()`, so the model stays in "finishing".
+/// `started` yields once, when the encoder is reached.
+final class EncodeGate: FLACEncoding, @unchecked Sendable {
+    let started: AsyncStream<Void>
+    private let startedContinuation: AsyncStream<Void>.Continuation
+    private let semaphore = DispatchSemaphore(value: 0)
+    private let inner = FLACFileEncoder()
+
+    init() {
+        (started, startedContinuation) = AsyncStream<Void>.makeStream()
+    }
+
+    /// Lets the encode go on. An extra call is harmless.
+    func release() { semaphore.signal() }
+
+    func encodeFLAC(from wav: URL, to destination: URL) throws -> Int64 {
+        startedContinuation.yield(())
+        semaphore.wait()
+        return try inner.encodeFLAC(from: wav, to: destination)
+    }
+}
+
+extension RecorderModel {
+    /// What `panel` shows, as titles, enabled flags and the level bar flag.
+    var panelForTesting: PanelSnapshot {
+        let value = panel
+        return PanelSnapshot(titles: value.items.map { $0.control.title },
+                             enabled: value.items.map(\.isEnabled),
+                             showsLevel: value.showsLevel)
+    }
+
+    /// Like `forTesting` (microphone granted, 10 GB free), but the FLAC encode waits for `gate`.
+    static func forTesting(root: URL, gate: EncodeGate) -> RecorderModel {
+        let logger = AppLogger.app("recording")
+        try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try? DeviceFileProtection.protectFolder(root)
+        return make(root: root, input: TestRecordingInput(), encoder: gate,
+                    access: MicrophoneAccess(current: { .granted }, request: {}),
+                    freeSpace: FreeSpaceReader(source: { 10_000_000_000 }), logger: logger)
+    }
+}
 #endif

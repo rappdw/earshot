@@ -312,6 +312,16 @@ Pinned by step 13 (iPhone recording):
   restarts on its own; if restarting fails (iOS refuses it in the
   background), it is retried each time the app becomes active. Without the
   hint, or after a media services reset, the recording waits for Resume.
+- **Record panel** (step 24d). The main screen's panel shows the title
+  field, the elapsed time, and only the controls that apply, decided by
+  EarshotCore's `RecordPanel` from the recorder's phase: while idle (also
+  while a stopped recording is finishing or launch recovery runs) one Record
+  button, disabled until a recording can start; while recording Pause and
+  Stop; while paused or interrupted Resume and Stop. The input level bar
+  shows only while recording, paused or interrupted. A button's word never
+  wraps: the buttons sit side by side, stack when the words do not fit, and
+  show only their icons when even one word does not fit, with the word kept
+  for VoiceOver.
 
 Pinned by step 19 (Mac recording):
 

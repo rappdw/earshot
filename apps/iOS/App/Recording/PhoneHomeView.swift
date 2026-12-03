@@ -20,13 +20,7 @@ struct PhoneHomeView: View {
                 TextField("Title", text: $bindable.titleText)
                     .textInputAutocapitalization(.sentences)
                     .onChange(of: model.titleText) { model.titleEdited() }
-                Text(model.elapsedText)
-                    .font(.system(size: 48, weight: .light).monospacedDigit())
-                    .frame(maxWidth: .infinity)
-                    .accessibilityLabel("Elapsed time")
-                ProgressView(value: model.levelFraction)
-                    .accessibilityLabel("Input level")
-                controls
+                panelRow(model.panel)
                 if let text = model.startErrorText {
                     Text(verbatim: text)
                         .foregroundStyle(.red)
@@ -200,38 +194,70 @@ struct PhoneHomeView: View {
         }
     }
 
-    private var controls: some View {
-        HStack(spacing: 12) {
-            Button {
-                Task { await model.startTapped() }
-            } label: {
-                Label("Record", systemImage: "record.circle")
+    /// Elapsed time, level bar and buttons in one row, so the separator below
+    /// starts at the row's leading edge.
+    private func panelRow(_ panel: RecordPanel) -> some View {
+        VStack(spacing: 12) {
+            Text(model.elapsedText)
+                .font(.system(size: 48, weight: .light).monospacedDigit())
+                .frame(maxWidth: .infinity)
+                .accessibilityLabel("Elapsed time")
+            if panel.showsLevel {
+                ProgressView(value: model.levelFraction)
+                    .accessibilityLabel("Input level")
             }
-            .disabled(!model.canStart)
-
-            if model.canResume {
-                Button {
-                    model.resumeTapped()
-                } label: {
-                    Label("Resume", systemImage: "play.fill")
-                }
-            } else {
-                Button {
-                    model.pauseTapped()
-                } label: {
-                    Label("Pause", systemImage: "pause.fill")
-                }
-                .disabled(!model.canPause)
-            }
-
-            Button(role: .destructive) {
-                Task { await model.stopTapped() }
-            } label: {
-                Label("Stop", systemImage: "stop.fill")
-            }
-            .disabled(!model.canStop)
+            controls(panel)
         }
-        .buttonStyle(.bordered)
-        .frame(maxWidth: .infinity)
+        .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
+    }
+
+    /// Side by side, then stacked, then icons only: no word wraps.
+    private func controls(_ panel: RecordPanel) -> some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) { ForEach(panel.items) { button(for: $0, iconOnly: false) } }
+            VStack(spacing: 12) { ForEach(panel.items) { button(for: $0, iconOnly: false) } }
+            HStack(spacing: 12) { ForEach(panel.items) { button(for: $0, iconOnly: true) } }
+        }
+    }
+
+    @ViewBuilder private func button(for item: RecordPanel.Item, iconOnly: Bool) -> some View {
+        let role: ButtonRole? = item.control == .stop ? .destructive : nil
+        let base = Button(role: role) {
+            perform(item.control)
+        } label: {
+            if iconOnly {
+                Label(item.control.title, systemImage: item.control.systemImage)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity)
+                    .labelStyle(.iconOnly)
+            } else {
+                Label(item.control.title, systemImage: item.control.systemImage)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity)
+            }
+        }
+        if item.control == .record {
+            base
+                .buttonStyle(.borderedProminent)
+                .tint(.red)
+                .controlSize(.large)
+                .disabled(!item.isEnabled)
+                .accessibilityLabel(Text(item.control.title))
+        } else {
+            base
+                .buttonStyle(.bordered)
+                .controlSize(.large)
+                .disabled(!item.isEnabled)
+                .accessibilityLabel(Text(item.control.title))
+        }
+    }
+
+    private func perform(_ control: RecordControl) {
+        switch control {
+        case .record: Task { await model.startTapped() }
+        case .pause: model.pauseTapped()
+        case .resume: model.resumeTapped()
+        case .stop: Task { await model.stopTapped() }
+        }
     }
 }

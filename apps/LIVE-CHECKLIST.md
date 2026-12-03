@@ -115,11 +115,12 @@ are used by later items.
       is installed and trusted on this device." Turn full trust back on.
       Covers: step 09.
 - [ ] **10.** Tap Check, then Save. → "earmark accepted the address and the
-      token.", then the main screen: a title field, Record, "No recordings
-      yet." and a Settings button. Open Settings, set your name to Alex, Save
+      token.", then the main screen: a title field, 0:00, one Record
+      button (no Pause, Stop or level bar), "No recordings yet." and a
+      Settings button. Open Settings, set your name to Alex, Save
       (setup's Save writes only the earmark address; a Settings save writes
       the rest, so item 12 can see both). → Settings shows Alex.
-      Covers: D3, P2 (container).
+      Covers: D3, P2 (container), 24d.
 - [ ] **11.** Low storage. Product > Scheme > Edit Scheme > Run > Arguments:
       add `-earshot.debug.free-bytes 150000000`, Cmd-R, tap Record (allow the
       microphone). → "There is not enough free space to record. Free at least
@@ -1270,3 +1271,31 @@ Run on your Mac (macOS 27) after step 24c is merged.
 - [ ] Run `ls -d "$TMPDIR"parse-swift.* "$TMPDIR"check-core-scale.* 2>/dev/null`.
       → It prints nothing (each run's temporaries were removed).
 - [ ] Run `make check-apple`. → It ends with `check-apple: OK`.
+
+## Step 24d: iPhone record controls
+
+Run on the iPhone with a TestFlight build made after step 24d was merged,
+before or at the start of the G4 sitting.
+
+- [ ] Text at the default size (Settings > Accessibility > Display & Text
+      Size > Larger Text, slider in the middle, Larger Accessibility Sizes
+      off). Open earshot. → The panel shows the title field, 0:00 and one
+      red Record button; no Pause, no Stop, no level bar, no short line
+      under 0:00. "Record" is on one line.
+- [ ] Tap Record. → Pause and Stop side by side, each word on one line; the
+      level bar moves when you talk; no Record button. Tap Pause. → Resume
+      and Stop; elapsed stops. Tap Resume, then Stop. → for a moment a
+      greyed Record button (Saving), then the red Record button; the level
+      bar is gone.
+- [ ] Larger Accessibility Sizes on, slider at the largest size. Open
+      earshot and repeat the last two items (idle, recording, paused). →
+      No word breaks across lines anywhere in the panel: the buttons stand
+      one above the other with their words, or show only their icons. Each
+      button still does what it did. Set the text size back.
+- [ ] VoiceOver on (Settings > Accessibility > VoiceOver). Swipe through
+      the panel idle, recording and paused. → It reads "Record, button",
+      "Pause, button", "Resume, button" and "Stop, button" for the buttons
+      shown, and nothing for buttons not shown. Turn VoiceOver off.
+- [ ] iPhone items 10, 18, 21 and 28 of the G4 sitting. → They pass as
+      written (title field, microphone-denied text and Open Settings,
+      Pause and Resume, the meter while recording).

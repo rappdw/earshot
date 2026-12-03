@@ -1,5 +1,6 @@
 """Tests for parse_swift.sh with a fake swiftc: no Swift toolchain, no network, no sleeps."""
 import os
+import shlex
 import shutil
 import stat
 import subprocess
@@ -56,6 +57,60 @@ class ParseSwiftTmpdirTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertTrue(self.log.exists())
         self.assertEqual(list(self.caller_tmp.iterdir()), [])
+
+
+REAL_MKTEMP = shutil.which("mktemp")
+
+FAKE_MKTEMP = """#!/bin/sh
+# Emulates macOS 27: a mktemp with no template ignores TMPDIR.
+for a in "$@"; do
+  case "$a" in
+    -*) ;;
+    *) exec @REAL@ "$@" ;;
+  esac
+done
+echo "bare $*" >> @LOG@
+TMPDIR=@ELSEWHERE@ exec @REAL@ "$@"
+"""
+
+
+@unittest.skipUnless(REAL_MKTEMP, "needs mktemp")
+class ParseSwiftWithMacOS27MktempTests(ParseSwiftTmpdirTests):
+    def setUp(self):
+        super().setUp()
+        self.elsewhere = Path(tempfile.mkdtemp(prefix="parse-swift-elsewhere-"))
+        self.addCleanup(shutil.rmtree, self.elsewhere, True)
+        self.bare_log = self.base / "bare-mktemp.txt"
+        text = (FAKE_MKTEMP.replace("@REAL@", shlex.quote(REAL_MKTEMP))
+                .replace("@LOG@", shlex.quote(str(self.bare_log)))
+                .replace("@ELSEWHERE@", shlex.quote(str(self.elsewhere))))
+        fake = self.bin / "mktemp"
+        fake.write_text(text)
+        fake.chmod(0o755)
+
+    def test_mktemp_is_given_a_template(self):
+        result = self.run_script()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        shown = self.bare_log.read_text() if self.bare_log.exists() else ""
+        self.assertFalse(self.bare_log.exists(), shown)
+
+    def test_elsewhere_is_untouched(self):
+        self.run_script()
+        self.assertEqual(list(self.elsewhere.iterdir()), [])
+
+    def test_fake_ignores_tmpdir_without_a_template(self):
+        env = dict(os.environ)
+        env["TMPDIR"] = str(self.caller_tmp)
+        fake = str(self.bin / "mktemp")
+        bare = subprocess.run([fake, "-d"], env=env, capture_output=True,
+                              text=True, timeout=300).stdout.strip()
+        self.addCleanup(shutil.rmtree, bare, True)
+        self.assertTrue(bare.startswith(str(self.elsewhere) + os.sep), bare)
+        self.assertTrue(self.bare_log.exists())
+        named = subprocess.run([fake, "-d", f"{self.caller_tmp}/probe.XXXXXX"], env=env,
+                               capture_output=True, text=True, timeout=300).stdout.strip()
+        self.addCleanup(shutil.rmtree, named, True)
+        self.assertTrue(named.startswith(str(self.caller_tmp) + os.sep), named)
 
 
 if __name__ == "__main__":

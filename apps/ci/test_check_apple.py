@@ -135,7 +135,7 @@ class CheckAppleScriptTests(unittest.TestCase):
     def test_check_copy_is_in_tmp(self):
         line = self.lines[self.index(r"^CHECK_ENTITLEMENTS=")]
         self.assertTrue(line.startswith('CHECK_ENTITLEMENTS="${TMP}/'), line)
-        self.assertIn('TMP="$(mktemp -d)"', self.text)
+        self.assertIn('TMP="$(mktemp -d "${TMPDIR:-/tmp}/check-apple.XXXXXX")"', self.text)
         self.assertRegex(self.text, r'rm -rf "\$\{TMP\}"')
 
     def test_mac_release_build_uses_check_copy(self):

@@ -34,7 +34,7 @@ fi
 # Compile and test the shared package with Xcode's toolchain.
 if [ "${GENERATE_ONLY}" -eq 0 ] && [ -f "${APPS}/EarshotCore/Package.swift" ]; then
   swift --version
-  SCALE_LOG="$(mktemp)"
+  SCALE_LOG="$(mktemp "${TMPDIR:-/tmp}/check-apple-scale.XXXXXX")"
   trap 'rm -f "${SCALE_LOG}"' EXIT
   # EARSHOT_SKIP_SCALE_TESTS=1 makes LibraryScaleTests skip (reported with a
   # reason) in the main run, so their time bounds are not measured while the
@@ -68,7 +68,7 @@ cleanup() {
   fi
 }
 trap cleanup EXIT
-TMP="$(mktemp -d)"
+TMP="$(mktemp -d "${TMPDIR:-/tmp}/check-apple.XXXXXX")"
 
 # XcodeGen: one on the PATH (the spec's minimumXcodeGenVersion rejects an old
 # one), else the pinned release, checked against its digest before unzipping.

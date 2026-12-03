@@ -39,7 +39,8 @@ the planner's job, written to `apps/steps/NN-<slug>.md`.
 | 24 | Family onboarding | 17, 23, G2 | done |
 | 24a | Pre-sitting fixes: Mac Keychain group, iPhone title | 24 | done |
 | 24b | `make check-apple` on Xcode 27 and with the wrong toolchain | 24a | done |
-| 25 | Retire the command-line tool | 23, 24b, G5 | todo |
+| 24c | Temporary folders on macOS 27 | 24b | done |
+| 25 | Retire the command-line tool | 23, 24c, G5 | todo |
 
 Status is `todo` or `done`. A step is ready when it is `todo` and everything it
 depends on is `done`. A step inserted later takes a letter suffix (`07a`) so
@@ -884,6 +885,48 @@ describes the check build.
 - The docs that describe `make check-apple` say it needs Xcode (not the
   Command Line Tools) and that the check build signs without the Keychain
   group, with Mac LIVE-CHECKLIST item 7 as the place the group is checked.
+- `make check` and CI pass.
+
+## Step 24c: Temporary folders on macOS 27
+
+Added by the main session on 2026-12-03 from the operator's decision
+("go", 2026-12-03), after the operator ran `make check` on their Mac.
+
+**Finding.** On macOS 27.2 (operator's Mac), `make check` fails in `lint`:
+`test_parse_swift.ParseSwiftTmpdirTests.test_swiftc_gets_a_private_tmpdir`
+reports the script's folder at `/var/folders/.../T/tmp.CEu0nQ9x84/tmp`
+instead of inside the test's `TMPDIR`. The operator confirmed the cause:
+`TMPDIR=/tmp/x mktemp -d` prints `/var/folders/.../T/tmp.6h18gqE26E`. On
+macOS 27 a bare `mktemp` (no template) ignores `TMPDIR`. CI passes because
+the test runs only in the Ubuntu `lint` job, where GNU `mktemp` honours
+`TMPDIR` (corrected by the planner).
+
+**Goal.** Every temporary file or folder the check scripts make honours
+`TMPDIR` on macOS 26, macOS 27 and Linux, and `make check` passes on the
+operator's Mac.
+
+**Build.** `apps/ci/parse_swift.sh`, `apps/ci/check-apple.sh`,
+`apps/ci/check-core.sh`, any other script under `apps/ci/` or the
+`Makefile` that calls a bare `mktemp`, and their tests
+(`apps/ci/test_parse_swift.py`, `apps/ci/test_check_apple.py`). Docs only
+where they describe how these scripts make temporary files.
+
+**Acceptance.**
+- Every `mktemp` call in `apps/ci/` and the `Makefile` passes an explicit
+  template under `${TMPDIR:-/tmp}` (for example
+  `mktemp -d "${TMPDIR:-/tmp}/parse-swift.XXXXXX"`), a form GNU and BSD
+  `mktemp` both accept. Files and folders are still removed on exit as
+  today.
+- `test_parse_swift.py` keeps its existing assertions unchanged (the
+  private folder is inside the caller's `TMPDIR`, and the caller's
+  `TMPDIR` is left empty). Do not loosen them.
+- A new test fails if any script under `apps/ci/` or the `Makefile` calls
+  `mktemp` without a template (a bare `mktemp` or `mktemp -d`). It must
+  catch the old line in `parse_swift.sh`.
+- `test_check_apple.py`'s assertion on the `TMP=` line is updated to the
+  new form, not removed.
+- On Linux the tests prove the template is honoured; macOS 27 behaviour is
+  for the operator's Mac (LIVE-CHECKLIST: `make check` passes on macOS 27).
 - `make check` and CI pass.
 
 ## Step 25: Retire the command-line tool

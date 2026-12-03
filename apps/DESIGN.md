@@ -597,6 +597,16 @@ Pinned by step 12:
   and last the server URL, so a Keychain failure leaves nothing half saved.
   Changing the server from settings may leave the token field blank, which
   checks and keeps the stored token.
+- **Token AutoFill** (step 24h). The token field is a `SecureField` with
+  `.textContentType(.password)` on both apps, so the system offers
+  Password AutoFill and the operator can fill the token from Bitwarden or
+  any enabled AutoFill provider. The app has no associated domain and no
+  password-manager code, entitlement or network call for this, so the
+  provider shows a search rather than a matched entry. The token is still
+  stored only in the Keychain item above. If the system offers to save the
+  password after Save, decline it unless it saves to the operator's own
+  provider: saving to Apple Passwords would sync the token through iCloud
+  Keychain, against the no-iCloud rule (section 5).
 - **401.** Every later earmark request goes through
   `TokenRejectionWatch`: a 401 answer to a request that carried
   `Authorization` sends the app to the token screen. The setup check uses the

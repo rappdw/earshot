@@ -44,6 +44,7 @@ the planner's job, written to `apps/steps/NN-<slug>.md`.
 | 24e | Meeting rows and playback | 24d | done |
 | 24f | Context selector | 24e | done |
 | 24g | Fake mktemp on macOS 27 | 24c | done |
+| 24h | Token AutoFill | 24g | done |
 | 25 | Retire the command-line tool | 23, 24c, G5 | todo |
 
 Status is `todo` or `done`. A step is ready when it is `todo` and everything it
@@ -1145,6 +1146,42 @@ check-core / check-apple tests, if they do).
 - No change to the scripts under `apps/ci/` that the tests exercise.
 - `make check` and CI pass. LIVE-CHECKLIST: the operator re-runs `make check`
   on macOS 27.
+
+## Step 24h: Token AutoFill
+
+Added by the main session on 2026-12-03 from the operator's decision
+("go, do 24h now", 2026-12-03), after asking for a Bitwarden selector to fill
+the token on the setup screen.
+
+**Finding.** The setup screen's token field (`apps/Shared/Sources/SetupView.swift`,
+`tokenField`) is a `SecureField` with no AutoFill hint, so neither system
+offers a password manager for it.
+
+**Goal.** On both apps the token field offers the system Password AutoFill,
+so the operator can pick the earmark token from Bitwarden (or whichever
+AutoFill provider is enabled), with no password-manager code in the app.
+
+**Build.** `apps/Shared/Sources/SetupView.swift`, `apps/DESIGN.md` (the
+setup / token section), `apps/LIVE-CHECKLIST.md`, and a test if one can
+observe the hint without importing EarshotCore in app tests.
+
+**Acceptance.**
+- The token field on iOS and macOS carries `.textContentType(.password)`
+  (or the platform's equivalent). Its other modifiers stay
+  (`privacySensitive`, no autocapitalization, no autocorrection).
+- No new entitlement, no associated domains, no Bitwarden SDK or other
+  dependency, no network call. The token is still stored only in the
+  Keychain as today.
+- DESIGN.md says the field accepts AutoFill, that there is no associated
+  domain (so the provider shows a search, not a matched entry), and that a
+  "Save password?" offer after Save should be declined unless the provider
+  is the operator's own (saving to Apple Passwords would sync the token
+  through iCloud Keychain, against the no-iCloud rule).
+- LIVE-CHECKLIST: a "Step 24h" section for both apps: the key / AutoFill
+  offer appears on the token field, picking a Bitwarden entry fills it,
+  Save and the setup check succeed, and any "Save password?" offer is noted
+  and declined.
+- `make check`, `make check-apple` and CI pass.
 
 ## Step 25: Retire the command-line tool
 

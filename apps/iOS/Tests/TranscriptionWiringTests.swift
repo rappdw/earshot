@@ -79,7 +79,7 @@ private final class SavedHook {
         #expect(missing == .unreadable)
     }
 
-    @Test func tapHandlerKeepsViewPlain() {
+    @Test func tapHandlerKeepsViewPlain() throws {
         let text = "[00:00:01] see https://e.invalid/x and **bold**"
         let coordinator = TranscriptTextView.Coordinator()
         coordinator.onTapOffset = { _ in }
@@ -94,9 +94,11 @@ private final class SavedHook {
         }
         #expect(links == 0)
         let taps = (view.gestureRecognizers ?? []).compactMap { $0 as? UITapGestureRecognizer }
+            .filter { $0.delegate === coordinator }
         #expect(taps.count == 1)
-        #expect(taps.first?.cancelsTouchesInView == false)
+        let tap = try #require(taps.first)
+        #expect(tap.cancelsTouchesInView == false)
         let other = UITapGestureRecognizer()
-        #expect(coordinator.gestureRecognizer(taps[0], shouldRecognizeSimultaneouslyWith: other))
+        #expect(coordinator.gestureRecognizer(tap, shouldRecognizeSimultaneouslyWith: other))
     }
 }

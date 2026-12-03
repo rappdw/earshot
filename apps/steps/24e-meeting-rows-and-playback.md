@@ -1089,3 +1089,13 @@ The key ones are:
   behaviour.
 - Running gates G4 and G5, which the operator does on builds made after
   steps 24e and 24f.
+
+## Orchestrator additions
+
+**CI round 1.** `TranscriptionWiringTests.tapHandlerKeepsViewPlain` failed on
+the macOS job: `UITextView` carries its own tap recognizers, so counting every
+`UITapGestureRecognizer` gave 5 and the first one had
+`cancelsTouchesInView == true`. The test now selects only recognizers whose
+delegate is the coordinator, expects exactly one, expects its
+`cancelsTouchesInView == false`, and uses it for the
+`shouldRecognizeSimultaneouslyWith` check. The app code is unchanged.

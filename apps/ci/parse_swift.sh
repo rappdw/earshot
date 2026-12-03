@@ -8,7 +8,8 @@
 #
 # swiftc leaves a TemporaryDirectory.* folder in TMPDIR on every call, so the
 # script gives it a private TMPDIR (and keeps its file list there), removed on
-# exit.
+# exit. The folder is made from an explicit template under the caller's TMPDIR,
+# because on macOS 27 a bare mktemp ignores TMPDIR.
 #
 # Skips with a message when swiftc is not installed, is older than 6, or its
 # version cannot be read. Fails when git cannot
@@ -19,7 +20,7 @@ if ! command -v swiftc >/dev/null 2>&1; then
   echo "swiftc not installed, swift syntax check skipped"
   exit 0
 fi
-work=$(mktemp -d)
+work=$(mktemp -d "${TMPDIR:-/tmp}/parse-swift.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/tmp"
 # swiftc leaves a TemporaryDirectory.* folder in TMPDIR on every call.

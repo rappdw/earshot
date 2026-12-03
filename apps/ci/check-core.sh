@@ -13,7 +13,7 @@ if ! command -v swift >/dev/null 2>&1; then
   exit 1
 fi
 swift --version
-SCALE_LOG="$(mktemp)"
+SCALE_LOG="$(mktemp "${TMPDIR:-/tmp}/check-core-scale.XXXXXX")"
 trap 'rm -f "${SCALE_LOG}"' EXIT
 # EARSHOT_SKIP_SCALE_TESTS=1 makes LibraryScaleTests skip (reported with a
 # reason) in the main run, so their time bounds are not measured while the

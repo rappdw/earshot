@@ -1255,3 +1255,18 @@ Run on your Mac after step 24b is merged, before the G5 sitting.
 
 If a later stage fails on Xcode 27 (privacy manifest, icons, Debug menu),
 report it; those stages had never run on Xcode 27 before.
+
+## Step 24c: Temporary folders on macOS 27
+
+Run on your Mac (macOS 27) after step 24c is merged.
+
+- [ ] `TMPDIR=/tmp/x mktemp -d` (no template). → It prints a path under
+      `/var/folders/`, not `/tmp/x`: this macOS still ignores `TMPDIR` for a
+      bare `mktemp`, so the next item tests the fix. (Remove the folder it
+      printed with `rmdir`.)
+- [ ] In the repo, run `make check`. → It exits 0; the `lint` part prints
+      `swift syntax OK (N files)` and the unittest summary ends with `OK`, with
+      no `test_swiftc_gets_a_private_tmpdir` failure.
+- [ ] Run `ls -d "$TMPDIR"parse-swift.* "$TMPDIR"check-core-scale.* 2>/dev/null`.
+      → It prints nothing (each run's temporaries were removed).
+- [ ] Run `make check-apple`. → It ends with `check-apple: OK`.

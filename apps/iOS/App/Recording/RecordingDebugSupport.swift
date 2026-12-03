@@ -26,19 +26,45 @@ final class TestRecordingInput: RecordingInput, @unchecked Sendable {
     }
 }
 
+/// The stored default context of a test model: "business", "personal" or nil.
+final class DefaultContextBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: String?
+
+    init(_ name: String?) { stored = name }
+
+    var name: String? {
+        get { lock.withLock { stored } }
+        set { lock.withLock { stored = newValue } }
+    }
+
+    var settings: EarshotSettings {
+        EarshotSettings(defaultContext: name.flatMap { MeetingContext(rawValue: $0) })
+    }
+}
+
 extension RecorderModel {
     /// A fake input, the real FLACFileEncoder and DeviceFileProtection, in `root`.
     /// `permission` is a MicrophonePermission raw value: granted, denied or undetermined.
-    static func forTesting(root: URL, freeBytes: Int64?, permission: String) -> RecorderModel {
+    /// `defaultContext` is the settings' default context ("business", "personal" or nil).
+    static func forTesting(root: URL, freeBytes: Int64?, permission: String,
+                           defaultContext: String? = "business") -> RecorderModel {
         let logger = AppLogger.app("recording")
         try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         try? DeviceFileProtection.protectFolder(root)
         let fixed = MicrophonePermission(rawValue: permission) ?? .undetermined
         let access = MicrophoneAccess(current: { fixed }, request: {})
+        let box = DefaultContextBox(defaultContext)
         let model = make(root: root, input: TestRecordingInput(), encoder: FLACFileEncoder(),
                          access: access, freeSpace: FreeSpaceReader(source: { freeBytes }),
-                         logger: logger)
+                         logger: logger, settings: { box.settings })
+        model.defaultContextBox = box
         return model
+    }
+
+    /// Changes what the model's settings source returns; call refreshContext() to apply.
+    func setDefaultContextForTesting(_ name: String?) {
+        defaultContextBox?.name = name
     }
 
     /// Appends `seconds` of sine to the running recording.
@@ -101,13 +127,18 @@ extension RecorderModel {
     }
 
     /// Like `forTesting` (microphone granted, 10 GB free), but the FLAC encode waits for `gate`.
-    static func forTesting(root: URL, gate: EncodeGate) -> RecorderModel {
+    static func forTesting(root: URL, gate: EncodeGate,
+                           defaultContext: String? = "business") -> RecorderModel {
         let logger = AppLogger.app("recording")
         try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         try? DeviceFileProtection.protectFolder(root)
-        return make(root: root, input: TestRecordingInput(), encoder: gate,
-                    access: MicrophoneAccess(current: { .granted }, request: {}),
-                    freeSpace: FreeSpaceReader(source: { 10_000_000_000 }), logger: logger)
+        let box = DefaultContextBox(defaultContext)
+        let model = make(root: root, input: TestRecordingInput(), encoder: gate,
+                         access: MicrophoneAccess(current: { .granted }, request: {}),
+                         freeSpace: FreeSpaceReader(source: { 10_000_000_000 }), logger: logger,
+                         settings: { box.settings })
+        model.defaultContextBox = box
+        return model
     }
 }
 #endif

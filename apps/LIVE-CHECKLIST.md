@@ -115,7 +115,8 @@ are used by later items.
       is installed and trusted on this device." Turn full trust back on.
       Covers: step 09.
 - [ ] **10.** Tap Check, then Save. → "earmark accepted the address and the
-      token.", then the main screen: a title field, 0:00, one Record
+      token.", then the main screen: a title field, a Business / Personal selector with
+      Business selected, 0:00, one Record
       button (no Pause, Stop or level bar), "No recordings yet." and a
       Settings button. Open Settings, set your name to Alex, Save
       (setup's Save writes only the earmark address; a Settings save writes
@@ -695,9 +696,11 @@ earmark up; speakers, not headphones.
       → `personal/<date>_room-test/` has `far_remote.flac` and `meeting.json`
       (mode "in-person") and no `near_me.flac`; then Done, every speaker in
       `transcript.md` is ROOM, earmark's log shows POST /v1/transcriptions.
-      The mode stays In person for the next recording.
+      The mode stays In person for the next recording, and Save to stays on
+      Personal.
       Covers: M4, T2.
-- [ ] **25.** A real call. Choose Call (it was In person), title "Real call",
+- [ ] **25.** A real call. Choose Call (it was In person) and Save to Business (it was
+      Personal), title "Real call",
       Record, and hold a 5-minute call in your usual calling app with the
       other person, through speakers, both talking. Stop. → Done;
       `transcript.json` has a `channels` block and a `channel` on each
@@ -732,7 +735,8 @@ earmark up; speakers, not headphones.
       offline", Stop (it waits for earmark). Share > Send to earshot on a Mac,
       Include audio on, AirDrop to this Mac. → earshot comes forward with
       "Import “Phone offline”", its date, "No transcript yet", "With audio",
-      Save to Business. (If the file only lands in Downloads, double-click it
+      Save to Business (the context the iPhone recorded it under; record
+      these with Business chosen on the iPhone). (If the file only lands in Downloads, double-click it
       and report.) Import. → the library shows it selected; Pending lists it
       as In person.
       Covers: I2.
@@ -917,7 +921,8 @@ network.
 - [ ] **52.** iPhone: record 30 s titled "Phone import", wait for Done, Share
       > Send to earshot on a Mac, Include audio on, AirDrop to this Mac. →
       earshot comes forward with "Import “Phone import”", the date, "With
-      transcript", "With audio", Save to Business (if only Downloads gets it,
+      transcript", "With audio", Save to Business (the context the iPhone recorded it under;
+      record these with Business chosen on the iPhone) (if only Downloads gets it,
       double-click it and report). Import. → All meetings with it selected and
       its transcript; Finder shows its folder under business with
       `meeting.json`, `transcript.json`, `transcript.md` and
@@ -1279,7 +1284,8 @@ before or at the start of the G4 sitting.
 
 - [ ] Text at the default size (Settings > Accessibility > Display & Text
       Size > Larger Text, slider in the middle, Larger Accessibility Sizes
-      off). Open earshot. → The panel shows the title field, 0:00 and one
+      off). Open earshot. → The panel shows the title field, the Business /
+      Personal selector, 0:00 and one
       red Record button; no Pause, no Stop, no level bar, no short line
       under 0:00. "Record" is on one line.
 - [ ] Tap Record. → Pause and Stop side by side, each word on one line; the
@@ -1361,3 +1367,51 @@ Mac
 - [ ] **M6.** Right-click a meeting while it is Uploading or Transcribing,
       and one with no transcript. → no Delete Recording…. Pending's Delete
       Recording… is unchanged (whole folder).
+
+## Step 24f: Context selector
+
+Run with TestFlight builds made after step 24f was merged, before or at the
+start of the G4 and G5 sittings.
+
+iPhone
+- [ ] **F1.** Settings > Default context Business, Save, Done. → The panel
+      shows the title field, then Business / Personal with Business selected,
+      then 0:00 and Record.
+- [ ] **F2.** Choose Personal, title "Context test", record 10 s, Stop. → The
+      title field is empty, Personal is still selected, and the row reads
+      "Personal" next to its date and length. Record 10 s untitled, Stop. →
+      that row also reads "Personal".
+- [ ] **F3.** Record, then try to tap Business while recording and while
+      paused. → The selector is greyed and stays on Personal. Stop.
+- [ ] **F4.** Settings > Default context Personal, Save, Done (the selector
+      was chosen, so it stays). Swipe earshot away and reopen. → Personal is
+      selected (from Settings). Set Default context back to Business, Done. →
+      the selector moves to Business (nothing was chosen since launch).
+- [ ] **F5.** A meeting recorded before this build. → Its row shows no
+      context; it opens, plays and shares as before.
+
+Mac
+- [ ] **F6.** Settings > Default context Business. Open the menu. → Call / In
+      person, then Save to Business; the Save to menu offers Business, Personal
+      and Meetings folder.
+- [ ] **F7.** iPhone: share "Context test" (Personal), Send to earshot on a Mac,
+      AirDrop. → The Import sheet presets Save to Personal. Import. → It lands
+      in `personal/`, and its `meeting.json` ends with `"context": "personal"`.
+      Share an iPhone meeting recorded before this build. → The preset is
+      Business (the default).
+- [ ] **F8.** Choose Save to Personal, In person, title "Mac context", record
+      10 s. While recording, the menu reads "In person, Personal" and shows no
+      Save to. Stop. → `personal/<date>_mac-context/`; the idle form shows an
+      empty title, In person and Save to Personal. Record again without
+      choosing. → also `personal/`.
+- [ ] **F9.** Choose Save to Meetings folder, title "Root test", record 10 s,
+      Stop. → `~/Notes/meetings/<date>_root-test/` (directly in the meetings
+      folder; the library lists it under Other); the idle form still shows
+      Save to Meetings folder. Choose Save to Business.
+- [ ] **F10.** Settings > Default context Meetings folder itself, then quit and
+      reopen earshot. Open the menu. → Save to Meetings folder. Set Default
+      context back to Business, then open the menu again. → Save to Business
+      (nothing was chosen since launch).
+- [ ] **F11.** In a terminal: `EARSHOT_ROOTS=~/Notes/meetings/personal earshot
+      list` (or `earshot pending`). → "Mac context" and the imported "Context
+      test" are listed, with no error.

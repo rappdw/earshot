@@ -121,6 +121,7 @@ extension MacRecorderModel {
             devices: { MicrophoneDevices(devices: [], defaultUID: nil) })
         model.syntheticInput = input
         model.meetingsRootBox = box
+        model.testPreferences = preferences
         return model
     }
 
@@ -129,7 +130,28 @@ extension MacRecorderModel {
     func setFormForTesting(mode: String, title: String, context: String?) {
         form.mode = CaptureMode(rawValue: mode) ?? .call
         form.title = title
-        form.choose(RecordingDestination(context.flatMap { MeetingContext(rawValue: $0) }))
+        chooseDestination(RecordingDestination(context.flatMap { MeetingContext(rawValue: $0) }))
+    }
+
+    /// Writes the default context ("business", "personal" or nil) into the test
+    /// preferences; call menuOpened() to apply it.
+    func setDefaultContextForTesting(_ name: String?) {
+        let context = name.flatMap { MeetingContext(rawValue: $0) }
+        testPreferences?.set(EarshotSettings(defaultContext: context).encoded(), forKey: PreferenceKey.settings)
+    }
+
+    /// Sets the form's title only.
+    func setTitleForTesting(_ title: String) { form.title = title }
+
+    /// "business", "personal" or "root".
+    var destinationNameForTesting: String { form.destination.stagingFolderName }
+
+    /// Picks the destination named "business", "personal" or "root". False for
+    /// an unknown name, or while a recording is in progress.
+    @discardableResult
+    func chooseDestinationForTesting(_ name: String) -> Bool {
+        guard let destination = RecordingDestination(stagingFolderName: name) else { return false }
+        return chooseDestination(destination)
     }
 
     /// Feeds `seconds` of audio to every track of the running recording.

@@ -22,6 +22,8 @@ struct RecordingRow: Identifiable, Equatable, Sendable {
     let hasAudio: Bool
     /// The folder has a .earmark.json.
     let hasTranscriptionJob: Bool
+    /// "Business", "Personal" or "".
+    let contextText: String
 }
 
 /// One entry of a row's long-press menu, as Foundation values.
@@ -123,6 +125,13 @@ final class RecorderModel {
     private let freeSpace: FreeSpaceReader
     private let timeZone: TimeZone
     private let logger: AppLogger
+    /// Where the next recording goes (step 24f): sticky, locked while recording.
+    private var contextChoice: RecordingChoice<MeetingContext>
+    @ObservationIgnored private let settings: @Sendable () -> EarshotSettings
+    #if DEBUG
+    /// The default context of a test model.
+    @ObservationIgnored var defaultContextBox: DefaultContextBox?
+    #endif
     @ObservationIgnored private var pollTask: Task<Void, Never>?
     /// Called once at the end of finish(_:) for a stopped recording, after its FLAC exists.
     @ObservationIgnored var onRecordingSaved: (@MainActor () -> Void)?
@@ -146,8 +155,26 @@ final class RecorderModel {
                     canStart: canStart, canPause: canPause, canResume: canResume, canStop: canStop)
     }
 
+    /// "business" or "personal".
+    var contextName: String { contextChoice.value.rawValue }
+    /// The selector can be used: the recorder is idle.
+    var canChooseContext: Bool { phaseName == RecordingPhaseName.idle.rawValue }
+    var contextChoices: [ContextChoiceItem] { ContextChoiceItem.all }
+
+    /// Ignored for an unknown name, or while a recording is in progress.
+    func chooseContext(named name: String) {
+        guard let context = MeetingContext(rawValue: name) else { return }
+        contextChoice.choose(context, locked: !canChooseContext)
+    }
+
+    /// An untouched selector follows the settings; nothing while recording.
+    func refreshContext() {
+        contextChoice.refresh(start: RecordingChoices.phoneStart(settings()), locked: !canChooseContext)
+    }
+
     init(root: URL, recorder: MeetingRecorder, encoder: any FLACEncoding, access: MicrophoneAccess,
-         freeSpace: FreeSpaceReader, timeZone: TimeZone, logger: AppLogger) {
+         freeSpace: FreeSpaceReader, timeZone: TimeZone, logger: AppLogger,
+         settings: @escaping @Sendable () -> EarshotSettings) {
         self.root = root
         self.recorder = recorder
         self.encoder = encoder
@@ -155,12 +182,15 @@ final class RecorderModel {
         self.freeSpace = freeSpace
         self.timeZone = timeZone
         self.logger = logger
+        self.settings = settings
+        self.contextChoice = RecordingChoice(start: RecordingChoices.phoneStart(settings()))
     }
 
     /// Builds the recorder around `input` and wires the stop relay.
     static func make(root: URL, input: any RecordingInput, encoder: any FLACEncoding,
                      access: MicrophoneAccess, freeSpace: FreeSpaceReader, logger: AppLogger,
-                     timeZone: TimeZone = .current) -> RecorderModel {
+                     timeZone: TimeZone = .current,
+                     settings: @escaping @Sendable () -> EarshotSettings) -> RecorderModel {
         let relay = StopRelay()
         let recorder = MeetingRecorder(
             root: root, input: input, clock: SystemClock(), timeZone: timeZone,
@@ -169,7 +199,8 @@ final class RecorderModel {
             logger: logger,
             onStopRequest: { _ in relay.fire() })
         let model = RecorderModel(root: root, recorder: recorder, encoder: encoder, access: access,
-                                  freeSpace: freeSpace, timeZone: timeZone, logger: logger)
+                                  freeSpace: freeSpace, timeZone: timeZone, logger: logger,
+                                  settings: settings)
         relay.set(model)
         return model
     }
@@ -189,7 +220,8 @@ final class RecorderModel {
                                         fixed: overrides.fixed, afterStart: overrides.afterStart)
         let input = AudioEngineInput(logger: logger)
         let model = make(root: root, input: input, encoder: FLACFileEncoder(), access: .system,
-                         freeSpace: freeSpace, logger: logger)
+                         freeSpace: freeSpace, logger: logger,
+                         settings: { PhoneEarmarkAccess.currentSettings() })
         input.attach(model.recorder)
         AudioSessionEvents.register(recorder: model.recorder, logger: logger)
         model.beginLaunchRecovery()
@@ -259,7 +291,7 @@ final class RecorderModel {
         }
         freeSpace.reset()
         do {
-            _ = try recorder.start(title: titleText)
+            _ = try recorder.start(title: titleText, context: contextChoice.value)
         } catch let error as RecordingStartError {
             startErrorText = error.message
             microphoneDenied = false
@@ -387,7 +419,8 @@ final class RecorderModel {
                          durationText: row.durationText, statusText: row.statusText, folderName: row.folderName,
                          hasTranscript: row.hasTranscript, hasNotes: row.hasNotes, canEdit: row.canEdit,
                          audioRemoved: row.audioRemoved, hasAudio: row.hasAudio,
-                         hasTranscriptionJob: row.hasTranscriptionJob)
+                         hasTranscriptionJob: row.hasTranscriptionJob,
+                         contextText: row.contextText)
         }
     }
 

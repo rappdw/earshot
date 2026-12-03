@@ -60,33 +60,56 @@ struct MacRecorderTextTests {
 
     @Test func untouchedFormFollowsSettings() {
         var form = RecorderForm.initial(settings: EarshotSettings(defaultContext: .business))
-        form.refresh(settings: EarshotSettings(defaultContext: .personal))
+        form.refresh(settings: EarshotSettings(defaultContext: .personal), locked: false)
         #expect(form.destination == .context(.personal))
-        form.refresh(settings: EarshotSettings(defaultContext: nil))
+        form.refresh(settings: EarshotSettings(defaultContext: nil), locked: false)
         #expect(form.destination == .meetingsFolder)
         #expect(!form.destinationEdited)
     }
 
     @Test func chosenContextIsKept() {
         var form = RecorderForm.initial(settings: EarshotSettings(defaultContext: .business))
-        form.choose(.meetingsFolder)
+        form.choose(.meetingsFolder, locked: false)
         #expect(form.destinationEdited)
-        form.refresh(settings: EarshotSettings(defaultContext: .personal))
+        form.refresh(settings: EarshotSettings(defaultContext: .personal), locked: false)
         #expect(form.destination == .meetingsFolder)
     }
 
-    @Test func resetClearsTitleAndChoice() {
+    @Test func recordingEndedClearsTitleKeepsChoice() {
         var form = RecorderForm.initial(settings: EarshotSettings(defaultContext: .business))
         form.title = "Weekly sync"
         form.mode = .inPerson
-        form.choose(.context(.personal))
-        form.reset(settings: EarshotSettings(defaultContext: .business))
+        form.choose(.context(.personal), locked: false)
+        form.recordingEnded()
         #expect(form.title == "")
+        #expect(form.destination == .context(.personal))
+        #expect(form.destinationEdited)
+        #expect(form.mode == .inPerson)
+        form.refresh(settings: EarshotSettings(defaultContext: .business), locked: false)
+        #expect(form.destination == .context(.personal))
+    }
+
+    @Test func lockedFormKeepsDestination() {
+        var form = RecorderForm.initial(settings: EarshotSettings(defaultContext: .business))
+        let picked = form.choose(.context(.personal), locked: true)
+        #expect(!picked)
         #expect(form.destination == .context(.business))
         #expect(!form.destinationEdited)
-        #expect(form.mode == .inPerson)
-        form.refresh(settings: EarshotSettings(defaultContext: .personal))
-        #expect(form.destination == .context(.personal))
+        form.refresh(settings: EarshotSettings(defaultContext: .personal), locked: true)
+        #expect(form.destination == .context(.business))
+    }
+
+    @Test func meetingsFolderChoiceSurvivesRecording() {
+        var form = RecorderForm.initial(settings: EarshotSettings(defaultContext: .business))
+        form.choose(.meetingsFolder, locked: false)
+        form.recordingEnded()
+        #expect(form.destination == .meetingsFolder)
+    }
+
+    @Test func destinationTitles() {
+        #expect(RecordingDestination.context(.business).title == "Business")
+        #expect(RecordingDestination.context(.personal).title == "Personal")
+        #expect(RecordingDestination.meetingsFolder.title == "Meetings folder")
     }
 
     // MARK: Texts

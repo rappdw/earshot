@@ -21,12 +21,18 @@ public struct MeetingListRow: Sendable, Equatable, Identifiable {
     public let hasAudio: Bool
     /// The folder has a .earmark.json.
     public let hasTranscriptionJob: Bool
+    /// The folder's context, else meeting.json's (entry.context ?? entry.recordContext).
+    public let context: MeetingContext?
+
+    /// context?.title ?? "".
+    public var contextText: String { context?.title ?? "" }
 
     public static let audioRemovedText = "Audio removed"
 
     public init(id: String, folderName: String, title: String, startedAt: Date?, durationText: String,
                 recorderState: MeetingRecorderState, hasTranscript: Bool, hasNotes: Bool,
-                audioRemoved: Bool = false, hasAudio: Bool = false, hasTranscriptionJob: Bool = false) {
+                audioRemoved: Bool = false, hasAudio: Bool = false, hasTranscriptionJob: Bool = false,
+                context: MeetingContext? = nil) {
         self.id = id
         self.folderName = folderName
         self.title = title
@@ -38,6 +44,7 @@ public struct MeetingListRow: Sendable, Equatable, Identifiable {
         self.audioRemoved = audioRemoved
         self.hasAudio = hasAudio
         self.hasTranscriptionJob = hasTranscriptionJob
+        self.context = context
     }
 
     /// "Recording", "Saving" or "".
@@ -71,7 +78,8 @@ public struct MeetingListRow: Sendable, Equatable, Identifiable {
                 durationText: entry.durationSeconds.map { RecordingTimeText.elapsed($0) } ?? "",
                 recorderState: state, hasTranscript: entry.hasTranscript, hasNotes: entry.hasNotes,
                 audioRemoved: entry.hasTranscript && state == .none && !entry.hasAudio,
-                hasAudio: entry.hasAudio, hasTranscriptionJob: entry.hasTranscriptionJob)
+                hasAudio: entry.hasAudio, hasTranscriptionJob: entry.hasTranscriptionJob,
+                context: entry.context ?? entry.recordContext)
         }
     }
 }

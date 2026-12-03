@@ -86,7 +86,7 @@ private struct ReadyView: View {
                     }
                 }
         }
-        .sheet(isPresented: $showingSettings) {
+        .sheet(isPresented: $showingSettings, onDismiss: { app.settingsSheetClosed() }) {
             NavigationStack {
                 SettingsView(model: app.makeSettingsModel(), app: app)
                     .toolbar {

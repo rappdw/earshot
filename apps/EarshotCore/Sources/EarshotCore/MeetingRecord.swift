@@ -69,7 +69,8 @@ public struct MeetingRecord: Sendable, Equatable {
                                     sampleRate: Int, farChannels: Int, nearChannels: Int?,
                                     startedAt: Date, endedAt: Date?, durationSeconds: Int?,
                                     stopReason: String?, files: Files,
-                                    timeZone: TimeZone) -> MeetingRecord {
+                                    timeZone: TimeZone,
+                                    context: MeetingContext? = nil) -> MeetingRecord {
         var filesObject = JSONObject()
         filesObject["far_remote"] = .string(files.farRemote)
         filesObject["near_me"] = .optional(files.nearMe)
@@ -88,7 +89,18 @@ public struct MeetingRecord: Sendable, Equatable {
         o["duration_sec"] = .optional(durationSeconds)
         o["stop_reason"] = .optional(stopReason)
         o["files"] = .object(filesObject)
+        if let context { o[contextKey] = .string(context.rawValue) }
         return MeetingRecord(json: o)
+    }
+
+    /// "context"
+    public static let contextKey = "context"
+
+    /// .business or .personal when "context" is exactly "business" or
+    /// "personal"; nil otherwise.
+    public var context: MeetingContext? {
+        guard let text = string(Self.contextKey) else { return nil }
+        return MeetingContext(rawValue: text)
     }
 
     // MARK: Typed reads

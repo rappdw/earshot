@@ -13,9 +13,11 @@ public struct MacBundlePreview: Sendable, Equatable {
     public let hasTranscript: Bool
     public let hasNotes: Bool
     public let hasAudio: Bool
+    /// The bundle's meeting.json "context" (MeetingRecord.context).
+    public let context: MeetingContext?
 
     public init(fileName: String, folderName: String, title: String, startedAt: Date?, hasTranscript: Bool,
-                hasNotes: Bool, hasAudio: Bool) {
+                hasNotes: Bool, hasAudio: Bool, context: MeetingContext? = nil) {
         self.fileName = fileName
         self.folderName = folderName
         self.title = title
@@ -23,6 +25,7 @@ public struct MacBundlePreview: Sendable, Equatable {
         self.hasTranscript = hasTranscript
         self.hasNotes = hasNotes
         self.hasAudio = hasAudio
+        self.context = context
     }
 }
 
@@ -86,9 +89,11 @@ public struct MacBundleImporter: Sendable {
         url.isFileURL && url.pathExtension.lowercased() == MeetingBundle.fileExtension
     }
 
-    /// The destination the sheet starts on.
-    public static func defaultDestination(_ settings: EarshotSettings) -> RecordingDestination {
-        RecordingDestination(settings.defaultContext)
+    /// The destination the sheet starts on: the bundle's context when it names
+    /// one, else the settings' default context.
+    public static func defaultDestination(_ settings: EarshotSettings,
+                                          bundleContext: MeetingContext? = nil) -> RecordingDestination {
+        RecordingDestination(bundleContext ?? settings.defaultContext)
     }
 
     /// Every check of the import, writing nothing.
@@ -115,7 +120,8 @@ public struct MacBundleImporter: Sendable {
             fileName: url.lastPathComponent, folderName: name, title: title.isEmpty ? name : title,
             startedAt: contents.record.startedAt ?? contents.folderName.date(in: timeZone),
             hasTranscript: files.contains(.transcriptJSON) || files.contains(.transcriptMarkdown),
-            hasNotes: files.contains(.notes), hasAudio: contents.hasAudio))
+            hasNotes: files.contains(.notes), hasAudio: contents.hasAudio,
+            context: contents.record.context))
     }
 
     /// Removes leftover import folders first, then imports. Nothing is

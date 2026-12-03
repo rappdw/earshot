@@ -59,12 +59,15 @@ public struct LibraryEntry: Sendable, Equatable, Identifiable {
     public let isIgnored: Bool
     public let hasTranscriptionJob: Bool
     public let hasSummaryJob: Bool
+    /// meeting.json's "context" (MeetingRecord.context); nil without a readable record.
+    public let recordContext: MeetingContext?
 
     public init(folder: MeetingFolder, context: MeetingContext?, title: String?, startedAt: Date?,
                 mode: MeetingMode?, durationSeconds: Double?, hasRecord: Bool, hasEnded: Bool,
                 recordProblem: MeetingFolderError?, hasTranscript: Bool, hasNotes: Bool,
                 audioFiles: [LibraryAudioFile], isIgnored: Bool,
-                hasTranscriptionJob: Bool, hasSummaryJob: Bool) {
+                hasTranscriptionJob: Bool, hasSummaryJob: Bool,
+                recordContext: MeetingContext? = nil) {
         self.folder = folder
         self.context = context
         self.title = title
@@ -80,6 +83,7 @@ public struct LibraryEntry: Sendable, Equatable, Identifiable {
         self.isIgnored = isIgnored
         self.hasTranscriptionJob = hasTranscriptionJob
         self.hasSummaryJob = hasSummaryJob
+        self.recordContext = recordContext
     }
 
     /// The folder's standardized path.

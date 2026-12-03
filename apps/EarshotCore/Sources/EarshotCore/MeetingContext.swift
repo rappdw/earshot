@@ -3,6 +3,14 @@ import Foundation
 public enum MeetingContext: String, Sendable, Codable, CaseIterable {
     case business, personal
 
+    /// "Business" or "Personal".
+    public var title: String {
+        switch self {
+        case .business: return "Business"
+        case .personal: return "Personal"
+        }
+    }
+
     /// infer_context_from_dir: `meetingFolder` equal to or under personalRoot
     /// gives .personal; else under businessRoot gives .business; else nil.
     /// Paths are compared as standardized path components, case-sensitively.

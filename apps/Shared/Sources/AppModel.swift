@@ -31,6 +31,9 @@ final class AppModel {
     /// folder having been chosen.
     @ObservationIgnored var onMeetingsFolderAvailable: (@MainActor () -> Void)?
     #endif
+    /// iPhone: called when the Settings sheet closes (the record panel's
+    /// selector reads the default context again).
+    @ObservationIgnored var onSettingsSheetClosed: (@MainActor () -> Void)?
     @ObservationIgnored private var settingsModel: SettingsViewModel?
     @ObservationIgnored private var pendingLinkURL: URL?
     @ObservationIgnored private var linkSerial = 0
@@ -144,6 +147,8 @@ final class AppModel {
                               linkedAddress: resolved == .firstRun ? linkedAddress?.endpoint : nil,
                               onSaved: { [weak self] in await self?.launch() })
     }
+
+    func settingsSheetClosed() { onSettingsSheetClosed?() }
 
     /// One model for the life of the app, so a Settings window that is
     /// rebuilt keeps what is typed in it.

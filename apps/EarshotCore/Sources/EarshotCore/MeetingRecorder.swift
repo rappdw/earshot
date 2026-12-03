@@ -107,7 +107,7 @@ public final class MeetingRecorder: @unchecked Sendable {
     // MARK: Start
 
     /// Throws RecordingStartError. Returns the new folder.
-    public func start(title: String) throws -> MeetingFolder {
+    public func start(title: String, context: MeetingContext? = nil) throws -> MeetingFolder {
         let isIdle = locked { $0.phase == .idle }
         guard isIdle else { throw RecordingStartError.alreadyRecording }
         guard RecordingStorage.canStart(availableBytes: availableBytes()) else {
@@ -161,7 +161,8 @@ public final class MeetingRecorder: @unchecked Sendable {
             title: title, mode: .inPerson, profile: Self.profile, farDevice: input.deviceName,
             nearDevice: nil, sampleRate: WAVRecording.sampleRate, farChannels: 1, nearChannels: nil,
             startedAt: now, endedAt: nil, durationSeconds: nil, stopReason: nil,
-            files: MeetingRecord.Files(farRemote: Self.wavFileName), timeZone: timeZone)
+            files: MeetingRecord.Files(farRemote: Self.wavFileName), timeZone: timeZone,
+            context: context)
         do {
             try folder.writeRecord(record)
         } catch {

@@ -22,6 +22,14 @@ public enum RecordingDestination: Sendable, Hashable, CaseIterable {
         }
     }
 
+    /// "Business", "Personal" or "Meetings folder".
+    public var title: String {
+        switch self {
+        case .meetingsFolder: return "Meetings folder"
+        case .context(let context): return context.title
+        }
+    }
+
     /// "business", "personal" or "root".
     public var stagingFolderName: String {
         switch self {

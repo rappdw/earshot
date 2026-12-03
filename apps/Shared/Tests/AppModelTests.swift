@@ -9,6 +9,16 @@ import Testing
 @Suite(.serialized) @MainActor struct AppModelTests {
     private let readyScreen: AppScreen = PlatformExpectations.needsMeetingsFolder ? .chooseMeetingsFolder : .ready
 
+    @Test func settingsSheetClosedCallsHook() {
+        let t = TestServices()
+        defer { t.tearDown() }
+        let model = AppModel(services: t.services)
+        var calls = 0
+        model.onSettingsSheetClosed = { calls += 1 }
+        model.settingsSheetClosed()
+        #expect(calls == 1)
+    }
+
     @Test func launchWithoutServerShowsSetup() async {
         let t = TestServices()
         defer { t.tearDown() }

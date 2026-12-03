@@ -194,7 +194,8 @@ public struct MeetingLibrary: Sendable {
             hasNotes: isFile(MeetingFolder.notesFileName), audioFiles: audio,
             isIgnored: isFile(MeetingFolder.ignoreMarkerFileName),
             hasTranscriptionJob: isFile(MeetingJobStateFile.transcriptionFileName),
-            hasSummaryJob: isFile(MeetingJobStateFile.summaryFileName))
+            hasSummaryJob: isFile(MeetingJobStateFile.summaryFileName),
+            recordContext: record?.context)
         return .entry(entry, problems)
     }
 }

@@ -259,7 +259,13 @@ which a Python test and a Swift test both check):
   (`2026-11-28T09:00:00+0100`), `duration_sec` (whole seconds), `stop_reason`,
   and `files` (`far_remote`, `near_me`, `monitor_stereo`). A field that does
   not apply is `null`. Reading and rewriting keeps every field, known or not,
-  in its place.
+  in its place. One field of the apps' own (step 24f): `context`,
+  `"business"` or `"personal"`, after `files`, written only by the iPhone
+  (4.3). It is optional: a reader treats a missing field, `null`, or any
+  other value as no context, so a meeting without it behaves as before. The
+  CLI never writes it and reads `meeting.json` only through `dict.get`, so
+  it tolerates it. On the Mac the folder decides a meeting's context (4.6);
+  the field is read only to preset an import (4.4).
 - **JSON layout.** Python's `json.dump(..., ensure_ascii=False, indent=2)`.
   `meeting.json` ends with a newline; `transcript.json` does not.
   `transcript.json`, `transcript.md` and `notes.md` are byte for byte what
@@ -294,7 +300,9 @@ Pinned by step 13 (iPhone recording):
 - **`meeting.json` on the iPhone.** Written when capture starts with `mode`
   `in-person`, `profile` `iphone`, `far_device` the input's name,
   `sample_rate` 16000, `far_channels` `"1"`, the near fields `null`, and
-  `ended_at`, `duration_sec` and `stop_reason` `null` until it stops.
+  `ended_at`, `duration_sec` and `stop_reason` `null` until it stops, and
+  (step 24f) `context` the record panel's choice at Record. Finishing,
+  launch recovery and rename keep it in place.
   `duration_sec` is the recorded audio in whole seconds (pauses and
   interruptions excluded). `stop_reason` is `manual`, `low-storage`,
   `recorder-exited` (the microphone or the file failed), or `interrupted`
@@ -322,6 +330,23 @@ Pinned by step 13 (iPhone recording):
   wraps: the buttons sit side by side, stack when the words do not fit, and
   show only their icons when even one word does not fit, with the word kept
   for VoiceOver.
+- **Context selector** (step 24f; both apps, EarshotCore's `RecordingChoice`).
+  It sets where the next recording goes. On the iPhone it is a Business /
+  Personal segmented control in its own row right under the title field. On
+  the Mac it is the menu window's "Save to" picker, which keeps its three
+  choices: Business, Personal and Meetings folder (the meetings folder
+  itself). At launch it starts on the settings' default context. When that
+  default is the meetings folder itself, the Mac starts on Meetings folder
+  and the iPhone on Business. Until the user picks in it, it follows the
+  settings' default (read again when the iPhone's Settings sheet closes and
+  when the iPhone list appears; on the Mac when the menu window opens). A
+  pick holds for the rest of the process: Stop clears the title but keeps
+  the choice. It cannot be changed, and does not follow the settings, while
+  a recording is in progress (iPhone: the recorder's phase is not idle; Mac:
+  the activity is not idle). It is not stored: the next launch starts again
+  from the settings. A Mac recording goes to the chosen folder (staging
+  `business`, `personal` or `root`); an iPhone recording stays in the one
+  meetings folder and writes the choice to `meeting.json`'s `context`.
 
 Pinned by step 19 (Mac recording):
 
@@ -477,7 +502,10 @@ Pinned by step 22 (Mac import):
   writing nothing); an invalid one is explained and nothing is written. A
   valid one shows its title, date, and whether it has a transcript and audio,
   and asks where to save it: Business, Personal or the meetings folder itself,
-  preset to the settings' default context. The import refuses a collision
+  preset to the context its `meeting.json` names (`context`, 4.2; step 24f),
+  else to the settings' default context. The bundle's files are written
+  unchanged whatever the user picks, so a meeting saved elsewhere keeps its
+  `context` field; on the Mac the folder decides. The import refuses a collision
   (any of the three locations) and says so, offering "Import as Copy" (the
   next free name, `-2` and so on). On success the library shows All meetings
   with the new meeting selected. The bundle file is left where it is.
@@ -519,7 +547,10 @@ Pinned by step 09:
   stored value falls back to its default and never blocks launch. Defaults:
   no name (`YOU`), no glossary, detect the language, context `business` (as
   `etc/earshot.conf` ships), 14 days. Retention days are 0 to 3650; 0 means
-  never delete.
+  never delete. Since step 24f the default context is where the record
+  panel's context selector starts (4.3; the meetings folder itself starts
+  the Mac on Meetings folder and the iPhone on Business) and the import preset for a bundle that names no context
+  (4.4).
 - **Retention.** A pure rule over library entries and the current time: a
   meeting's audio files (every `far_remote`, `near_me` and `monitor_stereo`,
   `.wav` or `.flac`) are due when it has `transcript.json`, has no
@@ -659,7 +690,9 @@ the archive and what is pending:
 
 - **Where.** A meetings folder's own entries, then `business/`, then
   `personal/`, one level deep each. The context is the folder a meeting was
-  found in (none for one directly in the meetings folder).
+  found in (none for one directly in the meetings folder). The scan also
+  reads `meeting.json`'s optional `context` (4.2, step 24f) as the entry's
+  record context; it changes no rule here.
 - **A meeting** is a folder holding any of `meeting.json`, `transcript.json`,
   `far_remote.wav`, `far_remote.flac` as a file. Hidden entries and the
   `business` and `personal` folders are passed over silently; any other folder
@@ -766,7 +799,9 @@ Pinned by step 15. EarshotCore decides; the app wires it.
 
 - **List.** The scan of the phone's meetings folder, newest first (4.6). A
   row shows the title (`meeting.json`'s, else the folder name), the date, the
-  duration (`H:MM:SS` or `M:SS`, blank when unknown), the recorder's state
+  duration (`H:MM:SS` or `M:SS`, blank when unknown), the context (step
+  24f: "Business" or "Personal" from the folder, else from `meeting.json`'s
+  `context`; nothing when neither names one), the recorder's state
   (Recording, Saving), the transcription status (4.8) and the summary status.
   A row with `transcript.json` opens the meeting screen (transcript and
   summary). The list is scanned again whenever the transcriber changes a

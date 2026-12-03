@@ -79,6 +79,8 @@ final class MacRecorderModel {
     @ObservationIgnored var syntheticInput: SyntheticCaptureInput?
     /// The meetings folder a test model delivers into.
     @ObservationIgnored var meetingsRootBox: MeetingsRootBox?
+    /// The preference store of a test model, so a test can change the settings.
+    @ObservationIgnored var testPreferences: MemoryPreferenceStore?
     #endif
 
     var appearance: MenuBarAppearance { MenuBarAppearance.of(activity) }
@@ -90,6 +92,9 @@ final class MacRecorderModel {
     /// Idle, and the launch recovery is done.
     var isIdle: Bool { activity == .idle && !isRecovering }
     var canStart: Bool { isIdle }
+    /// The menu's "Save to" can be used: no recording is starting, running or saving.
+    var canChooseDestination: Bool { activity == .idle }
+
     var canStop: Bool {
         if case .recording = activity { return true }
         return false
@@ -187,10 +192,17 @@ final class MacRecorderModel {
         isRecovering = false
     }
 
+    /// The "Save to" picker's setter. Ignored while a recording is starting,
+    /// running or saving.
+    @discardableResult
+    func chooseDestination(_ destination: RecordingDestination) -> Bool {
+        form.choose(destination, locked: !canChooseDestination)
+    }
+
     /// The menu opened: an untouched destination follows the settings, and the
     /// microphone line is read from the devices now.
     func menuOpened() {
-        form.refresh(settings: settings())
+        form.refresh(settings: settings(), locked: !canChooseDestination)
         let now = devices()
         microphoneSummary = MicrophoneChoice.summary(
             devices: now.devices, choice: MicrophoneChoice.load(from: preferences), defaultUID: now.defaultUID)
@@ -334,7 +346,7 @@ final class MacRecorderModel {
             logger.info("stop found no recording")
         }
         await deliverPass()
-        form.reset(settings: settings())
+        form.recordingEnded()
         activity = .idle
         if case .saved = outcome.result { onRecordingSaved?() }
     }

@@ -42,7 +42,7 @@ the planner's job, written to `apps/steps/NN-<slug>.md`.
 | 24c | Temporary folders on macOS 27 | 24b | done |
 | 24d | iPhone record controls that fit | 24c | done |
 | 24e | Meeting rows and playback | 24d | done |
-| 24f | Context selector | 24e | todo |
+| 24f | Context selector | 24e | done |
 | 25 | Retire the command-line tool | 23, 24c, G5 | todo |
 
 Status is `todo` or `done`. A step is ready when it is `todo` and everything it
@@ -1067,10 +1067,12 @@ on the iPhone library, the Mac library and retention), and
 Added by the main session on 2026-12-03 from the operator's decision
 ("go for 24e and 24f", 2026-12-03).
 
-**Finding.** Contexts (business, personal) exist only as a setting. The
-Mac records into the default context's folder and the context can only be
-changed in Settings; the iPhone stores the setting and ignores it, keeping
-every meeting in one folder with no context.
+**Finding.** The Mac recorder window has had a "Save to" picker since
+step 19 (Business, Personal, Meetings folder) that resets to the settings'
+default after every Stop. The iPhone stores the default context setting and
+ignores it, keeping every meeting in one folder with no context. (The first
+version of this brief said the Mac could change context only in Settings;
+that was wrong, and the operator chose option A on 2026-12-03.)
 
 **Goal.** Both apps choose the context of the next recording on the main
 screen.
@@ -1083,11 +1085,11 @@ meeting record and import), and `apps/LIVE-CHECKLIST.md`.
 
 **Acceptance.**
 - A Business / Personal selector on the iPhone record panel (next to the
-  title) and in the Mac recorder window. It sets the context of the next
-  recording. It starts on the settings' default context at launch, keeps
-  the last choice after Stop (unlike the title), and cannot be changed
-  while a recording is in progress. The meetings folder itself is not a
-  choice here (import keeps offering it).
+  title). The Mac recorder window keeps its three choices (Business,
+  Personal, Meetings folder). On both, it sets the context of the next
+  recording, starts on the settings' default at launch, keeps the last
+  choice after Stop (unlike the title), and cannot be changed while a
+  recording is in progress.
 - Mac: the recording goes to the chosen context's folder, exactly as the
   default context routes it today.
 - iPhone: the meeting stays in the one meetings folder; its context is

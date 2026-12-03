@@ -51,7 +51,7 @@ struct RecorderMenuView: View {
             Text("Starting. macOS may ask for permission; answer within a minute.")
         case .recording:
             VStack(alignment: .leading, spacing: 6) {
-                Text(recorder.form.mode == .call ? "Call" : "In person")
+                Text((recorder.form.mode == .call ? "Call" : "In person") + ", " + recorder.form.destination.title)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Text(recorder.form.title.isEmpty ? "Untitled" : recorder.form.title)
@@ -80,10 +80,10 @@ struct RecorderMenuView: View {
         .labelsHidden()
         Picker("Save to", selection: Binding(
             get: { recorder.form.destination },
-            set: { recorder.form.choose($0) })) {
-            Text("Business").tag(RecordingDestination.context(.business))
-            Text("Personal").tag(RecordingDestination.context(.personal))
-            Text("Meetings folder").tag(RecordingDestination.meetingsFolder)
+            set: { recorder.chooseDestination($0) })) {
+            Text(RecordingDestination.context(.business).title).tag(RecordingDestination.context(.business))
+            Text(RecordingDestination.context(.personal).title).tag(RecordingDestination.context(.personal))
+            Text(RecordingDestination.meetingsFolder.title).tag(RecordingDestination.meetingsFolder)
         }
         Text("Microphone: \(recorder.microphoneSummary)")
             .font(.callout)

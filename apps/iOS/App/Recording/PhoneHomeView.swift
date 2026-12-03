@@ -23,6 +23,16 @@ struct PhoneHomeView: View {
                 TextField("Title", text: $bindable.titleText)
                     .textInputAutocapitalization(.sentences)
                     .onChange(of: model.titleText) { model.titleEdited() }
+                Picker("Context", selection: Binding(
+                    get: { model.contextName },
+                    set: { model.chooseContext(named: $0) })) {
+                    ForEach(model.contextChoices) { item in
+                        Text(item.title).tag(item.id)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .disabled(!model.canChooseContext)
                 panelRow(model.panel)
                 if let text = model.startErrorText {
                     Text(verbatim: text)
@@ -68,7 +78,10 @@ struct PhoneHomeView: View {
         .navigationDestination(item: $openRoute) { route in
             MeetingScreen(route: route)
         }
-        .task { await model.refreshList() }
+        .task {
+            model.refreshContext()
+            await model.refreshList()
+        }
         .sheet(item: $renaming) { target in
             RenameSheet(target: target)
         }
@@ -213,6 +226,9 @@ struct PhoneHomeView: View {
             HStack {
                 Text(verbatim: row.dateText)
                 Text(verbatim: row.durationText)
+                if !row.contextText.isEmpty {
+                    Text(verbatim: row.contextText)
+                }
                 if !row.statusText.isEmpty {
                     Text(verbatim: row.statusText)
                         .foregroundStyle(.orange)

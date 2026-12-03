@@ -96,34 +96,35 @@ public struct MenuBarAppearance: Sendable, Equatable {
     }
 }
 
-/// The menu's fields. An untouched destination follows the settings; one the
-/// user chose is kept until the recording is over.
+/// The menu's fields (step 24f): the destination is a sticky
+/// RecordingChoice and survives a recording; only the title is cleared.
 public struct RecorderForm: Sendable, Equatable {
     public var title: String
     public var mode: CaptureMode
-    public private(set) var destination: RecordingDestination
-    public private(set) var destinationEdited: Bool
+    public private(set) var destinationChoice: RecordingChoice<RecordingDestination>
+
+    /// business, personal or the meetings folder itself.
+    public var destination: RecordingDestination { destinationChoice.value }
+    /// Whether the user picked a destination in this process.
+    public var destinationEdited: Bool { destinationChoice.isChosen }
 
     public static func initial(settings: EarshotSettings) -> RecorderForm {
-        RecorderForm(title: "", mode: .call, destination: RecordingDestination(settings.defaultContext),
-                     destinationEdited: false)
+        RecorderForm(title: "", mode: .call,
+                     destinationChoice: RecordingChoice(start: RecordingChoices.macStart(settings)))
     }
 
-    public mutating func choose(_ destination: RecordingDestination) {
-        self.destination = destination
-        destinationEdited = true
+    @discardableResult
+    public mutating func choose(_ destination: RecordingDestination, locked: Bool) -> Bool {
+        destinationChoice.choose(destination, locked: locked)
     }
 
-    /// An unedited destination follows the settings; an edited one is kept.
-    public mutating func refresh(settings: EarshotSettings) {
-        guard !destinationEdited else { return }
-        destination = RecordingDestination(settings.defaultContext)
+    /// An unchosen destination follows the settings; a chosen one is kept.
+    public mutating func refresh(settings: EarshotSettings, locked: Bool) {
+        destinationChoice.refresh(start: RecordingChoices.macStart(settings), locked: locked)
     }
 
-    /// After a recording: title "", destination from settings, edited false; mode kept.
-    public mutating func reset(settings: EarshotSettings) {
+    /// After a recording: title "". Mode and destination are kept.
+    public mutating func recordingEnded() {
         title = ""
-        destination = RecordingDestination(settings.defaultContext)
-        destinationEdited = false
     }
 }

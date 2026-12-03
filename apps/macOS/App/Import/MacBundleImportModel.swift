@@ -78,13 +78,18 @@ final class MacBundleImportModel {
         }
     }
 
+    /// "business", "personal" or "root": the bundle's context, else the settings' default.
+    static func preset(for preview: MacBundlePreview, settings: EarshotSettings) -> String {
+        MacBundleImporter.defaultDestination(settings, bundleContext: preview.context).stagingFolderName
+    }
+
     private func previewed(_ result: Result<MacBundlePreview, MacBundleImportFailure>, settings: EarshotSettings) {
         switch result {
         case .failure(let failure):
             logger.info("a bundle was refused")
             stage = .failed(message: failure.message)
         case .success(let preview):
-            destination = MacBundleImporter.defaultDestination(settings).stagingFolderName
+            destination = Self.preset(for: preview, settings: settings)
             let date = preview.startedAt?.formatted(date: .abbreviated, time: .shortened) ?? ""
             stage = .choosing(Preview(fileName: preview.fileName, title: preview.title, dateText: date,
                                       hasTranscript: preview.hasTranscript, hasAudio: preview.hasAudio))

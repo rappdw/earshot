@@ -19,6 +19,7 @@ struct EarshotiOSApp: App {
         let app = AppModel(services: .live())
         let recorder = RecorderModel.live()
         TranscriptionModel.shared.connect(app: app, recorder: recorder)
+        app.onSettingsSheetClosed = { [weak recorder] in recorder?.refreshContext() }
         let retention = RetentionModel.live(recorder: recorder)
         let library = LibraryModel.live(transcriptions: TranscriptionModel.shared, retention: retention.retention)
         library.connect(app: app, recorder: recorder)

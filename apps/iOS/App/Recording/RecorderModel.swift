@@ -18,6 +18,20 @@ struct RecordingRow: Identifiable, Equatable, Sendable {
     let canEdit: Bool
     /// The meeting has a transcript and its channel audio was removed.
     let audioRemoved: Bool
+    /// The folder has far_remote or near_me audio.
+    let hasAudio: Bool
+    /// The folder has a .earmark.json.
+    let hasTranscriptionJob: Bool
+}
+
+/// One entry of a row's long-press menu, as Foundation values.
+struct RowMenuItem: Identifiable, Equatable {
+    /// The action's raw value.
+    let id: String
+    let title: String
+    let systemImage: String
+    let isDestructive: Bool
+    let isEnabled: Bool
 }
 
 /// Where the microphone permission comes from. Tests pass fixed answers.
@@ -114,6 +128,9 @@ final class RecorderModel {
     @ObservationIgnored var onRecordingSaved: (@MainActor () -> Void)?
     /// Called at the end of launch recovery.
     @ObservationIgnored var onRecordingsChanged: (@MainActor () -> Void)?
+    /// Called in startTapped() right after the start is allowed, before anything
+    /// else happens: playback stops here, so its audio session is released first.
+    @ObservationIgnored var onWillStartRecording: (@MainActor () -> Void)?
 
     var noticeText: String? { (recorderNotice ?? lastNotice)?.message }
     var canStart: Bool { phaseName == RecordingPhaseName.idle.rawValue && !isFinishing && !isRecovering }
@@ -227,6 +244,7 @@ final class RecorderModel {
 
     func startTapped() async {
         guard canStart else { return }
+        onWillStartRecording?()
         startErrorText = nil
         lastNotice = nil
         var permission = access.current()
@@ -368,7 +386,27 @@ final class RecorderModel {
                          dateText: row.startedAt?.formatted(date: .abbreviated, time: .shortened) ?? "",
                          durationText: row.durationText, statusText: row.statusText, folderName: row.folderName,
                          hasTranscript: row.hasTranscript, hasNotes: row.hasNotes, canEdit: row.canEdit,
-                         audioRemoved: row.audioRemoved)
+                         audioRemoved: row.audioRemoved, hasAudio: row.hasAudio,
+                         hasTranscriptionJob: row.hasTranscriptionJob)
+        }
+    }
+
+    /// The meeting's files changed on disk (a transcript was stored, a job's
+    /// state was cleared): scan the list again.
+    func meetingFilesChanged(folderName: String) async {
+        await refreshList()
+    }
+
+    /// The long-press menu of a row, from EarshotCore's MeetingRowMenu.
+    func menuItems(for row: RecordingRow, transcriptionInFlight: Bool) -> [RowMenuItem] {
+        MeetingRowMenu.items(
+            canEdit: row.canEdit, hasTranscript: row.hasTranscript, hasAudio: row.hasAudio,
+            hasTranscriptionJob: row.hasTranscriptionJob, transcriptionInFlight: transcriptionInFlight,
+            recordingInProgress: phaseName != RecordingPhaseName.idle.rawValue
+        ).map { item in
+            RowMenuItem(id: item.action.rawValue, title: item.action.title,
+                        systemImage: item.action.systemImage, isDestructive: item.action.isDestructive,
+                        isEnabled: item.isEnabled)
         }
     }
 }

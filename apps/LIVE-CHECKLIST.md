@@ -1299,3 +1299,65 @@ before or at the start of the G4 sitting.
 - [ ] iPhone items 10, 18, 21 and 28 of the G4 sitting. → They pass as
       written (title field, microphone-denied text and Open Settings,
       Pause and Resume, the meter while recording).
+
+## Step 24e: Meeting rows and playback
+
+Run with TestFlight builds made after step 24e was merged, before or at the
+start of the G4 and G5 sittings. Use a meeting you can delete.
+
+iPhone
+- [ ] **E1.** Title "Row test", record 30 s, Stop, and watch the row without
+      leaving the list. → When it shows Done, one tap opens the transcript
+      (no relaunch, rename or new recording needed).
+- [ ] **E2.** Long-press "Row test". → Open Transcript, Play Recording,
+      Rename, Share, Delete Recording, Delete Meeting, in that order. Open
+      Transcript opens it. Long-press a row while it says Uploading. → no
+      Delete Recording. Start a recording and long-press its row. → no menu;
+      long-press another row. → Play Recording is greyed. Stop.
+- [ ] **E3.** Swipe a row. → Delete, Rename and Share, as before.
+- [ ] **E4.** Long-press "Row test" > Play Recording. → a sheet with the
+      title and the player, already playing what you said; Pause, Play,
+      back and forward 15 s and dragging the bar each work; the times read
+      M:SS. Done. → playback stops.
+- [ ] **E5.** Open "Row test". → the player above Transcript / Summary with
+      "Tap a time to play from there." Tap a line's [00:00:10]-style time.
+      → playback starts there. Long-press the text. → a range selects and
+      Copy works. Go back to the list. → playback stops.
+- [ ] **E6.** Open "Row test", play, then press the side button to lock, and
+      also try going to the Home screen. → playback stops; nothing shows on
+      the lock screen.
+- [ ] **E7.** Open "Row test", play, go back, tap Record. → no sound from the
+      app while recording, the recording works (Stop, it uploads). While it
+      records, open another meeting. → Play is greyed.
+- [ ] **E8.** Long-press "Row test" > Delete Recording. → "Delete this
+      recording?" with "The audio is removed from this iPhone. The
+      transcript, the summary and the meeting's details are kept." Cancel
+      keeps it. Delete Recording. → the row shows "Audio removed"; opening
+      it shows the transcript and "Audio removed" in place of the player;
+      its menu has no Play Recording or Delete Recording.
+- [ ] **E9.** Long-press "Row test" > Delete Meeting. → the existing
+      confirmation; Delete removes the row.
+
+Mac
+- [ ] **M1.** Select a call meeting with both channels. → the player under
+      the title; play. → you hear both sides of the call together, in sync
+      (your voice and the remote side, no echo-like offset).
+- [ ] **M2.** Drag the bar, back and forward 15 s, pause and play. → each
+      works; elapsed and total update.
+- [ ] **M3.** Click a transcript line's time. → playback jumps there and
+      plays. Drag-select some text starting on a time and Copy. → the
+      selection and copy work.
+- [ ] **M4.** While playing, select another meeting. → playback stops. Play,
+      then press Record in the menu-bar window. → playback stops, the
+      recording works; while it records, the player's Play is disabled.
+- [ ] **M5.** Right-click a transcribed meeting. → Delete Recording… above
+      Delete…. Choose it. → "Delete the recording of “<title>”?" with "The
+      audio files are removed from the meeting folder. The transcript, the
+      notes and meeting.json are kept. This cannot be undone."; Delete
+      Recording. → Finder shows the folder without its .flac/.wav files and
+      with transcript.json, transcript.md, notes.md and meeting.json; the
+      detail shows "Audio removed". Right-click it again. → no Delete
+      Recording….
+- [ ] **M6.** Right-click a meeting while it is Uploading or Transcribing,
+      and one with no transcript. → no Delete Recording…. Pending's Delete
+      Recording… is unchanged (whole folder).

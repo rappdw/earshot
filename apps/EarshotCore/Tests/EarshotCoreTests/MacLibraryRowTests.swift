@@ -126,4 +126,23 @@ struct MacLibraryRowTests {
         #expect(r.statusText(transcription: .failed(.unexpected), summary: .none)
                 == "Failed: Something went wrong. Click Retry.")
     }
+
+    @Test func rowsCarryAudioAndJobFacts() throws {
+        try F.withDirectory { dir in
+            try F.meeting("2026-11-02_090000_job", in: dir,
+                          record: F.record(title: "Job", startedAt: "2026-11-02T09:00:00Z", endedAt: nil, durationSec: nil),
+                          files: ["transcript.json": F.transcriptJSON(segments: []),
+                                  "far_remote.flac": Data(count: 5), ".earmark.json": Data("{}".utf8)])
+            try F.meeting("2026-11-01_090000_bare", in: dir,
+                          record: F.record(title: "Bare", startedAt: "2026-11-01T09:00:00Z", endedAt: nil, durationSec: nil),
+                          files: ["transcript.json": F.transcriptJSON(segments: []),
+                                  "monitor_stereo.wav": Data(count: 5)])
+            let rows = MacLibraryRow.rows(from: try library(dir).scan(), section: .all)
+            let byTitle = Dictionary(uniqueKeysWithValues: rows.map { ($0.title, $0) })
+            #expect(byTitle["Job"]?.hasAudio == true)
+            #expect(byTitle["Job"]?.hasTranscriptionJob == true)
+            #expect(byTitle["Bare"]?.hasAudio == false)
+            #expect(byTitle["Bare"]?.hasTranscriptionJob == false)
+        }
+    }
 }

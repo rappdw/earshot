@@ -59,6 +59,16 @@ extension MacLibraryModel {
     }
 
     var rowTitlesForTesting: [String] { rows.map(\.title) }
+
+    /// Whether Delete Recording is offered for the row with this key; nil when there is no such row.
+    func canDeleteRecordingForTesting(key: String) -> Bool? {
+        rows.first { $0.id == key }?.canDeleteRecording
+    }
+
+    /// The file names the open meeting's player would open, in order.
+    var detailPlaybackFileNamesForTesting: [String] {
+        detail?.playbackFiles.map(\.lastPathComponent) ?? []
+    }
     var detailTranscriptForTesting: String? { detail?.transcriptText }
     var detailNotesForTesting: String? { detail?.notesText }
     var pasteboardStringForTesting: String? { pasteboardString }

@@ -1,4 +1,5 @@
 import AppKit
+import EarshotCore
 import Foundation
 
 /// Owns the app's models, so the menu-bar item and the windows share them, and
@@ -11,6 +12,8 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate {
     let library: MacLibraryModel
     let pending: MacPendingModel
     let importer: MacBundleImportModel
+    /// Plays a meeting's audio; stops when a recording starts.
+    let playback: PlaybackModel
 
     override init() {
         let app = AppModel(services: .live())
@@ -30,6 +33,11 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate {
         pending.connect()
         self.pending = pending
         self.importer = MacBundleImportModel(library: library, transcription: transcription, app: app)
+        let playback = PlaybackModel(recordingInProgress: { [weak recorder] in
+            recorder.map { $0.activity != .idle } ?? false
+        })
+        recorder.onWillStartRecording = { [weak playback] in playback?.recordingWillStart() }
+        self.playback = playback
         super.init()
     }
 

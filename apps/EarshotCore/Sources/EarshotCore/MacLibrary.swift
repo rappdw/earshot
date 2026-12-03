@@ -57,11 +57,16 @@ public struct MacLibraryRow: Sendable, Equatable, Identifiable {
     /// transcript.json is a file.
     public let hasTranscript: Bool
     public let hasNotes: Bool
+    /// far_remote or near_me audio exists (any size).
+    public let hasAudio: Bool
+    /// .earmark.json exists.
+    public let hasTranscriptionJob: Bool
 
     public static let notTranscribedText = "Not transcribed"
 
     public init(id: String, folderName: String, title: String, context: MeetingContext?, startedAt: Date?,
-                durationText: String, hasTranscript: Bool, hasNotes: Bool) {
+                durationText: String, hasTranscript: Bool, hasNotes: Bool,
+                hasAudio: Bool = false, hasTranscriptionJob: Bool = false) {
         self.id = id
         self.folderName = folderName
         self.title = title
@@ -70,6 +75,8 @@ public struct MacLibraryRow: Sendable, Equatable, Identifiable {
         self.durationText = durationText
         self.hasTranscript = hasTranscript
         self.hasNotes = hasNotes
+        self.hasAudio = hasAudio
+        self.hasTranscriptionJob = hasTranscriptionJob
     }
 
     /// Scan order (newest first), entries of `section` only.
@@ -79,7 +86,8 @@ public struct MacLibraryRow: Sendable, Equatable, Identifiable {
                 id: MacMeetingsLocation.key(for: entry), folderName: entry.folder.name,
                 title: entry.title ?? entry.folder.name, context: entry.context, startedAt: entry.startedAt,
                 durationText: entry.durationSeconds.map { RecordingTimeText.elapsed($0) } ?? "",
-                hasTranscript: entry.hasTranscript, hasNotes: entry.hasNotes)
+                hasTranscript: entry.hasTranscript, hasNotes: entry.hasNotes,
+                hasAudio: entry.hasAudio, hasTranscriptionJob: entry.hasTranscriptionJob)
         }
     }
 

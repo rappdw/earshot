@@ -14,8 +14,10 @@ extension LibraryModel {
             makeClient: { nil },
             statusChanged: { _, _ in },
             notesWritten: { _ in })
+        let retention = PhoneAudioRetention(root: root, clock: SystemClock(), timeZone: .current, logger: logger)
         return LibraryModel(summarizer: PhoneSummarizer(environment: environment), deletions: queue,
-                            root: root, timeZone: .current, transcriptions: nil, clientProvider: { nil })
+                            root: root, timeZone: .current, transcriptions: nil, retention: retention,
+                            clientProvider: { nil })
     }
 
     /// The queued earmark job ids, as text.

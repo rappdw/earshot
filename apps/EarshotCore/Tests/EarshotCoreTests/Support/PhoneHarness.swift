@@ -2,6 +2,33 @@ import Foundation
 import Testing
 import EarshotCore
 
+/// Records each `filesChanged` call: the folder name, and whether transcript.json
+/// and .earmark.json existed at that moment.
+final class FilesChangedLog: @unchecked Sendable {
+    struct Call: Equatable {
+        let folder: String
+        let transcriptExisted: Bool
+        let jobFileExisted: Bool
+    }
+
+    private let root: URL
+    private let lock = NSLock()
+    private var recorded: [Call] = []
+
+    init(root: URL) { self.root = root }
+
+    func record(_ folder: String) {
+        let base = root.appendingPathComponent(folder, isDirectory: true)
+        let call = Call(
+            folder: folder,
+            transcriptExisted: FileManager.default.fileExists(atPath: base.appendingPathComponent("transcript.json").path),
+            jobFileExisted: FileManager.default.fileExists(atPath: base.appendingPathComponent(".earmark.json").path))
+        lock.withLock { recorded.append(call) }
+    }
+
+    var calls: [Call] { lock.withLock { recorded } }
+}
+
 /// A temp meetings root and staging folder, the fakes, and a transcriber builder.
 final class PhoneHarness: @unchecked Sendable {
     static let utc = TimeZone(identifier: "UTC")!
@@ -13,6 +40,7 @@ final class PhoneHarness: @unchecked Sendable {
     let clock = FakeClock()
     let uploads: FakeBackgroundUploads
     let sink = MemoryLogSink()
+    let filesChanged: FilesChangedLog
 
     private let lock = NSLock()
     private var statusLog: [(folder: String, status: TranscriptionStatus)] = []
@@ -36,6 +64,7 @@ final class PhoneHarness: @unchecked Sendable {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
         uploads = FakeBackgroundUploads(stagingDirectory: staging)
+        filesChanged = FilesChangedLog(root: root)
     }
 
     func cleanup() { try? FileManager.default.removeItem(at: dir) }
@@ -88,7 +117,8 @@ final class PhoneHarness: @unchecked Sendable {
             settings: { [self] in settings },
             notify: { [self] notice in lock.withLock { noticeLog.append(notice) } },
             tokenRejected: { [self] in lock.withLock { rejections += 1 } },
-            statusChanged: { [self] folder, status in lock.withLock { statusLog.append((folder, status)) } }))
+            statusChanged: { [self] folder, status in lock.withLock { statusLog.append((folder, status)) } },
+            filesChanged: { [self] folder in filesChanged.record(folder) }))
     }
 
     func jobFile(_ folder: MeetingFolder) -> MeetingJobStateFile {

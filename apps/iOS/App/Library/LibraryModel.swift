@@ -74,13 +74,17 @@ final class LibraryModel {
     @ObservationIgnored private let root: URL
     @ObservationIgnored private let timeZone: TimeZone
     @ObservationIgnored private let transcriptions: TranscriptionModel?
+    /// Delete Recording runs on this actor, so it never overlaps a sweep or a share.
+    @ObservationIgnored private let retention: PhoneAudioRetention
     @ObservationIgnored private let clientProvider: @Sendable () -> EarmarkClient?
     @ObservationIgnored private weak var app: AppModel?
     @ObservationIgnored private weak var recorder: RecorderModel?
 
     init(summarizer: PhoneSummarizer, deletions: EarmarkDeletionQueue, root: URL, timeZone: TimeZone,
-         transcriptions: TranscriptionModel?, clientProvider: @escaping @Sendable () -> EarmarkClient?) {
+         transcriptions: TranscriptionModel?, retention: PhoneAudioRetention,
+         clientProvider: @escaping @Sendable () -> EarmarkClient?) {
         self.summarizer = summarizer
+        self.retention = retention
         self.deletions = deletions
         self.root = root
         self.timeZone = timeZone
@@ -90,7 +94,7 @@ final class LibraryModel {
 
     // MARK: Wiring
 
-    static func live(transcriptions: TranscriptionModel) -> LibraryModel {
+    static func live(transcriptions: TranscriptionModel, retention: PhoneAudioRetention) -> LibraryModel {
         let logger = AppLogger.app("library")
         let root = PhoneMeetingsLocation.root(applicationSupport: URL.applicationSupportDirectory)
         let relay = LibraryRelay()
@@ -104,7 +108,7 @@ final class LibraryModel {
             notesWritten: { folderName in await relay.notesWritten(folderName) })
         let model = LibraryModel(
             summarizer: PhoneSummarizer(environment: environment), deletions: transcriptions.deletions,
-            root: root, timeZone: .current, transcriptions: transcriptions,
+            root: root, timeZone: .current, transcriptions: transcriptions, retention: retention,
             clientProvider: { PhoneEarmarkAccess.makeClient(transport: transport) })
         relay.set(model)
         return model
@@ -205,6 +209,27 @@ final class LibraryModel {
             }
         }.value
         if result == .done {
+            await recorder?.refreshList()
+            if isSearching { await search() }
+        }
+        return result
+    }
+
+    /// Delete Recording: removes the meeting's audio and keeps everything else.
+    /// A refusal comes back as its message.
+    func deleteRecording(folderName: String) async -> EditResult {
+        let inFlight = transcriptions?.statuses[folderName]?.isInFlight ?? false
+        let result: EditResult
+        do {
+            _ = try await retention.removeAudio(folderName: folderName, transcriptionInFlight: inFlight)
+            result = .done
+        } catch let error as AudioRemovalError {
+            result = .refused(error.message(for: .iPhone))
+        } catch {
+            result = .refused(AudioRemovalError.couldNotRemove.message(for: .iPhone))
+        }
+        // Some files may be gone even after couldNotRemove.
+        if result == .done || result == .refused(AudioRemovalError.couldNotRemove.message(for: .iPhone)) {
             await recorder?.refreshList()
             if isSearching { await search() }
         }

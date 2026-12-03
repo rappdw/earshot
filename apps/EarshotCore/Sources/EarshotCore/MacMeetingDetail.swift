@@ -21,6 +21,12 @@ public enum TranscriptContent: Sendable, Equatable {
         }
     }
 
+    /// A page's seek map; empty for every other case.
+    public var seekMap: TranscriptSeekMap {
+        if case .page(let page) = self { return page.seekMap }
+        return .empty
+    }
+
     /// page or markdown.
     public var hasTranscript: Bool {
         switch self {
@@ -67,6 +73,8 @@ public struct MacMeetingDetail: Sendable, Equatable {
     public let notices: [String]
     public let recordingPointer: String
     public let folderURL: URL
+    /// MeetingPlaybackFiles.files(in: folderURL): the local audio the player opens.
+    public let playbackFiles: [URL]
 
     /// nil when the key does not parse or the folder is not a meeting directory.
     public static func load(key: String, root: URL, timeZone: TimeZone) -> MacMeetingDetail? {
@@ -114,6 +122,7 @@ public struct MacMeetingDetail: Sendable, Equatable {
             startedAt: entry.startedAt,
             durationText: entry.durationSeconds.map { RecordingTimeText.elapsed($0) } ?? "",
             transcript: transcript, notes: notes, notices: notices,
-            recordingPointer: RecordingPointer.line(for: folder.url), folderURL: folder.url)
+            recordingPointer: RecordingPointer.line(for: folder.url), folderURL: folder.url,
+            playbackFiles: MeetingPlaybackFiles.files(in: folder.url))
     }
 }

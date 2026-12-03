@@ -111,4 +111,30 @@ public struct MacMeetingEditor: Sendable {
         await transcriber.endReservation(id: key)
         return ids
     }
+
+    /// Delete Recording (DESIGN 4.14). deletionRefusal(key:) mapped to
+    /// AudioRemovalError, then the transcriber's reservation (or .beingTranscribed),
+    /// then the audio is removed with the reservation held. The summarizer is not
+    /// touched. Returns the number of files removed.
+    @discardableResult
+    public func deleteRecording(key: String) async throws -> Int {
+        if let refusal = deletionRefusal(key: key) {
+            switch refusal {
+            case .stillRecording: throw AudioRemovalError.stillRecording
+            case .beingDelivered: throw AudioRemovalError.beingDelivered
+            default: throw AudioRemovalError.notFound
+            }
+        }
+        guard let parsed = MacMeetingsLocation.parse(key),
+              let folder = MacMeetingsLocation.folder(key: key, in: root) else { throw AudioRemovalError.notFound }
+        guard await transcriber.reserveForDeletion(id: key) else { throw AudioRemovalError.beingTranscribed }
+        do {
+            let count = try MeetingAudioRemoval.removeAudio(folder, context: parsed.context, timeZone: timeZone)
+            await transcriber.endReservation(id: key)
+            return count
+        } catch {
+            await transcriber.endReservation(id: key)
+            throw error
+        }
+    }
 }

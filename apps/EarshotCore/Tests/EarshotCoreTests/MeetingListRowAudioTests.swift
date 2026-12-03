@@ -48,4 +48,23 @@ struct MeetingListRowAudioTests {
                               "monitor_stereo.wav": Data(count: 10)])
         #expect(try rows(w).map(\.audioRemoved) == [true])
     }
+
+    @Test func rowsCarryAudioAndJobFacts() throws {
+        let w = try ShareWorld()
+        defer { w.remove() }
+        var withJob = ShareWorld.fullFiles()
+        withJob[".earmark.json"] = Data("{}".utf8)
+        try w.meeting("2026-11-28_090000_job", files: withJob)
+        try w.meeting("2026-11-28_080000_plain", files: ShareWorld.fullFiles())
+        try w.meeting("2026-11-28_070000_none", files: ["meeting.json": ShareWorld.record(),
+                                                         "transcript.json": LibraryFixtures.transcriptJSON(segments: []),
+                                                         "monitor_stereo.wav": Data(count: 10)])
+        let rows = Dictionary(uniqueKeysWithValues: try rows(w).map { ($0.folderName, $0) })
+        #expect(rows["2026-11-28_090000_job"]?.hasAudio == true)
+        #expect(rows["2026-11-28_090000_job"]?.hasTranscriptionJob == true)
+        #expect(rows["2026-11-28_080000_plain"]?.hasAudio == true)
+        #expect(rows["2026-11-28_080000_plain"]?.hasTranscriptionJob == false)
+        #expect(rows["2026-11-28_070000_none"]?.hasAudio == false)
+        #expect(rows["2026-11-28_070000_none"]?.hasTranscriptionJob == false)
+    }
 }

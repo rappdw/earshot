@@ -107,4 +107,49 @@ import UIKit
         let missing = await model.delete(folderName: "no-such-meeting")
         #expect(missing == .refused("This meeting is no longer on this iPhone."))
     }
+
+    @Test func deleteRecordingKeepsTranscript() async throws {
+        let root = try makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let folder = try makeMeeting(in: root, withJob: true)
+        for name in ["far_remote.flac", "near_me.flac", "monitor_stereo.wav"] {
+            try Data(count: 32).write(to: folder.appendingPathComponent(name))
+        }
+        try Data("notes".utf8).write(to: folder.appendingPathComponent("notes.md"))
+        let record = try Data(contentsOf: folder.appendingPathComponent("meeting.json"))
+        let model = LibraryModel.forTesting(root: root)
+        let result = await model.deleteRecording(folderName: folder.lastPathComponent)
+        #expect(result == .done)
+        let left = try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted()
+        #expect(left == [".earmark-summary.json", "meeting.json", "notes.md", "transcript.json"])
+        #expect(try Data(contentsOf: folder.appendingPathComponent("meeting.json")) == record)
+        #expect(await model.pendingDeletionsForTesting().isEmpty)
+    }
+
+    @Test func deleteRecordingRefusedWithoutTranscript() async throws {
+        let root = try makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let folder = try makeMeeting(in: root)
+        try FileManager.default.removeItem(at: folder.appendingPathComponent("transcript.json"))
+        try Data(count: 32).write(to: folder.appendingPathComponent("far_remote.flac"))
+        let model = LibraryModel.forTesting(root: root)
+        let result = await model.deleteRecording(folderName: folder.lastPathComponent)
+        #expect(result == .refused("The recording is kept until the meeting has a transcript."))
+        #expect(FileManager.default.fileExists(atPath: folder.appendingPathComponent("far_remote.flac").path))
+
+        let missing = await model.deleteRecording(folderName: "no-such-meeting")
+        #expect(missing == .refused("This meeting is no longer on this iPhone."))
+    }
+
+    @Test func deleteRecordingRefusedWhileTranscriptionJobExists() async throws {
+        let root = try makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let folder = try makeMeeting(in: root)
+        try Data(count: 32).write(to: folder.appendingPathComponent("far_remote.flac"))
+        try Data("{}".utf8).write(to: folder.appendingPathComponent(".earmark.json"))
+        let model = LibraryModel.forTesting(root: root)
+        let result = await model.deleteRecording(folderName: folder.lastPathComponent)
+        #expect(result == .refused("This meeting is being transcribed. Try again when it is finished."))
+        #expect(FileManager.default.fileExists(atPath: folder.appendingPathComponent("far_remote.flac").path))
+    }
 }

@@ -43,6 +43,7 @@ the planner's job, written to `apps/steps/NN-<slug>.md`.
 | 24d | iPhone record controls that fit | 24c | done |
 | 24e | Meeting rows and playback | 24d | done |
 | 24f | Context selector | 24e | done |
+| 24g | Fake mktemp on macOS 27 | 24c | done |
 | 25 | Retire the command-line tool | 23, 24c, G5 | todo |
 
 Status is `todo` or `done`. A step is ready when it is `todo` and everything it
@@ -1107,6 +1108,43 @@ meeting record and import), and `apps/LIVE-CHECKLIST.md`.
 - LIVE-CHECKLIST: a "Step 24f" section for both apps, and existing items
   that describe the panel or import still match.
 - `make check`, `make check-apple` and CI pass.
+
+## Step 24g: Fake mktemp on macOS 27
+
+Added by the main session on 2026-12-03 after the operator's `make check`
+on macOS 27 failed (pasted output, 2026-12-03).
+
+**Finding.** `apps/ci/test_parse_swift.py`,
+`ParseSwiftWithMacOS27MktempTests.test_fake_ignores_tmpdir_without_a_template`
+fails on the operator's Mac:
+
+    AssertionError: False is not true : /var/folders/pg/.../T/tmp.KU9YOrx1wJ
+
+The step 24c fake `mktemp` emulates a bare `mktemp` by running the real one
+with `TMPDIR` set to the "elsewhere" folder. On macOS 27 the real `mktemp`
+ignores `TMPDIR` without a template (the very bug 24c works around), so the
+fake's bare call lands in `/var/folders/...` instead. It passes on Linux CI
+because GNU `mktemp` honours `TMPDIR`. The scripts under test are fine.
+
+**Goal.** The fake places a bare call in the "elsewhere" folder on every
+platform, without relying on `TMPDIR`, so `make check` passes on macOS 27.
+
+**Build.** `apps/ci/test_parse_swift.py` (and any sibling test that uses the
+same `TMPDIR` trick for a bare `mktemp`, e.g. `test_tmp_templates.py` or the
+check-core / check-apple tests, if they do).
+
+**Acceptance.**
+- The fake passes an explicit template under the "elsewhere" folder for a
+  bare call (e.g. appending `@ELSEWHERE@/tmp.XXXXXXXXXX`), keeping `-d` and
+  other flags, and still logs the call.
+- The test still proves what it was for: a bare call lands in "elsewhere"
+  and a templated call lands where its template says.
+- A test or check shows the fake does not depend on `TMPDIR` for the bare
+  case (for example, run it with a `TMPDIR` that points somewhere else and
+  confirm the result is still in "elsewhere").
+- No change to the scripts under `apps/ci/` that the tests exercise.
+- `make check` and CI pass. LIVE-CHECKLIST: the operator re-runs `make check`
+  on macOS 27.
 
 ## Step 25: Retire the command-line tool
 

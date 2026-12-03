@@ -1415,3 +1415,10 @@ Mac
 - [ ] **F11.** In a terminal: `EARSHOT_ROOTS=~/Notes/meetings/personal earshot
       list` (or `earshot pending`). → "Mac context" and the imported "Context
       test" are listed, with no error.
+
+## Step 24g: Fake mktemp on macOS 27
+
+Run on your Mac (macOS 27) after step 24g is merged.
+
+- [ ] In the repo, run `make check`. → It exits 0; the unittest summary ends
+      with `OK`, with no `test_fake_ignores_tmpdir_without_a_template` failure.

@@ -10,6 +10,7 @@ struct MeetingDetailView: View {
     /// The window owns the rename sheet and the delete confirmation.
     let requestRename: () -> Void
     let requestDelete: () -> Void
+    @Environment(PlaybackModel.self) private var playback
 
     private enum Page: Hashable { case transcript, notes }
 
@@ -19,6 +20,8 @@ struct MeetingDetailView: View {
         let panel = model.summaryPanel(key: detail.key, hasNotes: detail.hasNotes)
         VStack(alignment: .leading, spacing: 8) {
             header(panel)
+            PlaybackControls(model: playback)
+                .padding(.horizontal)
             Picker("Show", selection: $page) {
                 Text("Transcript").tag(Page.transcript)
                 Text("Notes").tag(Page.notes)
@@ -26,8 +29,24 @@ struct MeetingDetailView: View {
             .pickerStyle(.segmented)
             .labelsHidden()
             .padding(.horizontal)
-            PlainTextView(text: page == .transcript ? detail.transcriptText : detail.notesText)
+            if page == .transcript, playback.availability == .ready, !detail.seekMap.targets.isEmpty {
+                Text("Click a time to play from there.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal)
+            }
+            if page == .transcript {
+                PlainTextView(text: detail.transcriptText, onClickIndex: { index in
+                    if let seconds = model.seekSeconds(atTranscriptIndex: index) { playback.jump(to: seconds) }
+                })
+            } else {
+                PlainTextView(text: detail.notesText)
+            }
         }
+        .task(id: detail.key + "\u{0}" + detail.playbackFiles.map(\.path).joined(separator: "\u{0}")) {
+            playback.load(key: detail.key, files: detail.playbackFiles)
+        }
+        .onDisappear { playback.close(key: detail.key) }
         .toolbar {
             ToolbarItemGroup {
                 Button(panel.summarizeTitle) { model.summarize(key: detail.key) }

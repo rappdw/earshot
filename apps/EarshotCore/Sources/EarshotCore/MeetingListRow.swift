@@ -17,12 +17,16 @@ public struct MeetingListRow: Sendable, Equatable, Identifiable {
     public let hasNotes: Bool
     /// hasTranscript, recorderState == .none, and no channel audio file.
     public let audioRemoved: Bool
+    /// The folder has far_remote or near_me audio (any size).
+    public let hasAudio: Bool
+    /// The folder has a .earmark.json.
+    public let hasTranscriptionJob: Bool
 
     public static let audioRemovedText = "Audio removed"
 
     public init(id: String, folderName: String, title: String, startedAt: Date?, durationText: String,
                 recorderState: MeetingRecorderState, hasTranscript: Bool, hasNotes: Bool,
-                audioRemoved: Bool = false) {
+                audioRemoved: Bool = false, hasAudio: Bool = false, hasTranscriptionJob: Bool = false) {
         self.id = id
         self.folderName = folderName
         self.title = title
@@ -32,6 +36,8 @@ public struct MeetingListRow: Sendable, Equatable, Identifiable {
         self.hasTranscript = hasTranscript
         self.hasNotes = hasNotes
         self.audioRemoved = audioRemoved
+        self.hasAudio = hasAudio
+        self.hasTranscriptionJob = hasTranscriptionJob
     }
 
     /// "Recording", "Saving" or "".
@@ -64,7 +70,8 @@ public struct MeetingListRow: Sendable, Equatable, Identifiable {
                 id: entry.id, folderName: name, title: entry.title ?? name, startedAt: entry.startedAt,
                 durationText: entry.durationSeconds.map { RecordingTimeText.elapsed($0) } ?? "",
                 recorderState: state, hasTranscript: entry.hasTranscript, hasNotes: entry.hasNotes,
-                audioRemoved: entry.hasTranscript && state == .none && !entry.hasAudio)
+                audioRemoved: entry.hasTranscript && state == .none && !entry.hasAudio,
+                hasAudio: entry.hasAudio, hasTranscriptionJob: entry.hasTranscriptionJob)
         }
     }
 }

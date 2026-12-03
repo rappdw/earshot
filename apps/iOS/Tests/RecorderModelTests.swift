@@ -213,4 +213,96 @@ private let simulatorReason =
         await stopping.value
         #expect(model.panelForTesting == PanelSnapshot(titles: ["Record"], enabled: [true], showsLevel: false))
     }
+
+    // MARK: Step 24e
+
+    private func makeMeeting(in root: URL, name: String, withTranscript: Bool) throws -> URL {
+        let folder = root.appendingPathComponent(name, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let record = #"{"title": "Weekly sync", "mode": "in-person", "started_at": "2026-11-28T09:00:00Z"}"#
+        try Data(record.utf8).write(to: folder.appendingPathComponent("meeting.json"))
+        try Data(count: 64).write(to: folder.appendingPathComponent("far_remote.flac"))
+        if withTranscript {
+            try Data(#"{"schema": 1, "segments": []}"#.utf8).write(to: folder.appendingPathComponent("transcript.json"))
+        }
+        return folder
+    }
+
+    @Test func filesChangedReloadsRows() async throws {
+        let root = try makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let folder = try makeMeeting(in: root, name: "2026-11-28_090000_weekly", withTranscript: false)
+        let model = RecorderModel.forTesting(root: root, freeBytes: 10_000_000_000, permission: "granted")
+        await model.refreshList()
+        let name = folder.lastPathComponent
+        #expect(model.rowForTesting(folderName: name)?.hasTranscript == false)
+
+        try Data(#"{"schema": 1, "segments": []}"#.utf8).write(to: folder.appendingPathComponent("transcript.json"))
+        // Until the list is scanned again the row cannot open.
+        #expect(model.rowForTesting(folderName: name)?.hasTranscript == false)
+        await model.meetingFilesChanged(folderName: name)
+        let row = try #require(model.rowForTesting(folderName: name))
+        #expect(row.hasTranscript)
+        #expect(row.canEdit)
+        #expect(row.hasAudio)
+        #expect(!row.hasTranscriptionJob)
+    }
+
+    @Test func rowMenuForStates() async throws {
+        let root = try makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let folder = try makeMeeting(in: root, name: "2026-11-28_090000_weekly", withTranscript: true)
+        let name = folder.lastPathComponent
+        let model = RecorderModel.forTesting(root: root, freeBytes: 10_000_000_000, permission: "granted")
+        await model.refreshList()
+        #expect(model.rowMenuForTesting(folderName: name, transcriptionInFlight: false)
+            == ["Open Transcript", "Play Recording", "Rename", "Share", "Delete Recording", "Delete Meeting"])
+        #expect(model.rowMenuForTesting(folderName: name, transcriptionInFlight: true)
+            == ["Open Transcript", "Play Recording", "Rename", "Share", "Delete Meeting"])
+        #expect(model.rowMenuForTesting(folderName: "missing", transcriptionInFlight: false).isEmpty)
+
+        await model.startTapped()
+        #expect(model.phaseName == "recording")
+        let recording = try #require(model.rows.first { !$0.canEdit })
+        #expect(model.rowMenuForTesting(folderName: recording.folderName, transcriptionInFlight: false) == [])
+        #expect(model.rowMenuForTesting(folderName: name, transcriptionInFlight: false)
+            == ["Open Transcript", "Play Recording (disabled)", "Rename", "Share", "Delete Recording",
+                "Delete Meeting"])
+        await model.stopTapped()
+    }
+
+    @Test func rowMenuWithoutTranscriptOrAudio() async throws {
+        let root = try makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let folder = try makeMeeting(in: root, name: "2026-11-28_090000_weekly", withTranscript: false)
+        let name = folder.lastPathComponent
+        let model = RecorderModel.forTesting(root: root, freeBytes: 10_000_000_000, permission: "granted")
+        await model.refreshList()
+        #expect(model.rowMenuForTesting(folderName: name, transcriptionInFlight: false)
+            == ["Play Recording", "Rename", "Share", "Delete Meeting"])
+        try FileManager.default.removeItem(at: folder.appendingPathComponent("far_remote.flac"))
+        await model.refreshList()
+        #expect(model.rowMenuForTesting(folderName: name, transcriptionInFlight: false)
+            == ["Rename", "Share", "Delete Meeting"])
+    }
+
+    @Test func startCallsWillStartHookFirst() async throws {
+        let root = try makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let model = RecorderModel.forTesting(root: root, freeBytes: 10_000_000_000, permission: "granted")
+        var calls = 0
+        var foldersAtCall = -1
+        model.onWillStartRecording = {
+            calls += 1
+            foldersAtCall = (try? self.folders(in: root).count) ?? -2
+        }
+        await model.startTapped()
+        #expect(calls == 1)
+        #expect(foldersAtCall == 0)
+        #expect(try folders(in: root).count == 1)
+        // A second tap while recording is not a start.
+        await model.startTapped()
+        #expect(calls == 1)
+        await model.stopTapped()
+    }
 }

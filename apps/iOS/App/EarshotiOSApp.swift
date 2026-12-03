@@ -10,6 +10,8 @@ struct EarshotiOSApp: App {
     @State private var library: LibraryModel
     /// Share preparation, and the removal of a share's files.
     @State private var share: ShareModel
+    /// Plays a meeting's audio; stops when a recording starts or the app leaves the foreground.
+    @State private var playback: PlaybackModel
     /// Deletes expired audio when the app is active.
     private let retention: RetentionModel
 
@@ -17,12 +19,15 @@ struct EarshotiOSApp: App {
         let app = AppModel(services: .live())
         let recorder = RecorderModel.live()
         TranscriptionModel.shared.connect(app: app, recorder: recorder)
-        let library = LibraryModel.live(transcriptions: TranscriptionModel.shared)
-        library.connect(app: app, recorder: recorder)
         let retention = RetentionModel.live(recorder: recorder)
+        let library = LibraryModel.live(transcriptions: TranscriptionModel.shared, retention: retention.retention)
+        library.connect(app: app, recorder: recorder)
+        let playback = PlaybackModel.live(recorder: recorder)
+        recorder.onWillStartRecording = { [weak playback] in playback?.recordingWillStart() }
         let share = ShareModel.live(retention: retention.retention)
         Task { await share.sweepLeftovers() }
         self.retention = retention
+        _playback = State(initialValue: playback)
         _share = State(initialValue: share)
         _model = State(initialValue: app)
         _recorder = State(initialValue: recorder)
@@ -36,6 +41,7 @@ struct EarshotiOSApp: App {
                 .environment(TranscriptionModel.shared)
                 .environment(library)
                 .environment(share)
+                .environment(playback)
         }
     }
 }

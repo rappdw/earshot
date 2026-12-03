@@ -11,6 +11,9 @@ struct PhoneHomeView: View {
     @State private var renaming: RenameTarget?
     @State private var sharing: ShareTarget?
     @State private var refusal: String?
+    @State private var pendingAudioDelete: RenameTarget?
+    @State private var openRoute: MeetingRoute?
+    @State private var playing: PlayTarget?
 
     var body: some View {
         @Bindable var bindable = model
@@ -62,12 +65,25 @@ struct PhoneHomeView: View {
         .navigationDestination(for: MeetingRoute.self) { route in
             MeetingScreen(route: route)
         }
+        .navigationDestination(item: $openRoute) { route in
+            MeetingScreen(route: route)
+        }
         .task { await model.refreshList() }
         .sheet(item: $renaming) { target in
             RenameSheet(target: target)
         }
         .sheet(item: $sharing) { target in
             ShareOptionsSheet(target: target)
+        }
+        .sheet(item: $playing) { target in
+            PlayerSheet(target: target)
+        }
+        .confirmationDialog(MeetingAudioRemoval.confirmationTitle, isPresented: audioDialogShown,
+                            titleVisibility: .visible, presenting: pendingAudioDelete) { target in
+            Button(MeetingAudioRemoval.confirmButtonTitle, role: .destructive) { deleteRecording(target) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text(MeetingAudioRemoval.confirmationMessage(for: .iPhone))
         }
         .confirmationDialog("Delete this meeting?", isPresented: deleteDialogShown, titleVisibility: .visible,
                             presenting: pendingDelete) { target in
@@ -87,6 +103,10 @@ struct PhoneHomeView: View {
         Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } })
     }
 
+    private var audioDialogShown: Binding<Bool> {
+        Binding(get: { pendingAudioDelete != nil }, set: { if !$0 { pendingAudioDelete = nil } })
+    }
+
     private var refusalShown: Binding<Bool> {
         Binding(get: { refusal != nil }, set: { if !$0 { refusal = nil } })
     }
@@ -94,6 +114,13 @@ struct PhoneHomeView: View {
     private func delete(_ target: RenameTarget) {
         Task {
             let result = await library.delete(folderName: target.id)
+            if case .refused(let text) = result { refusal = text }
+        }
+    }
+
+    private func deleteRecording(_ target: RenameTarget) {
+        Task {
+            let result = await library.deleteRecording(folderName: target.id)
             if case .refused(let text) = result { refusal = text }
         }
     }
@@ -129,8 +156,35 @@ struct PhoneHomeView: View {
                 if row.canEdit { rowActions(row) }
             }
             .contextMenu {
-                if row.canEdit { rowActions(row) }
+                ForEach(model.menuItems(for: row,
+                                        transcriptionInFlight: transcriptions.statuses[row.folderName]?.isInFlight
+                                            ?? false)) { item in
+                    Button(role: item.isDestructive ? .destructive : nil) {
+                        perform(item, on: row)
+                    } label: {
+                        Label(item.title, systemImage: item.systemImage)
+                    }
+                    .disabled(!item.isEnabled)
+                }
             }
+    }
+
+    private func perform(_ item: RowMenuItem, on row: RecordingRow) {
+        guard let action = MeetingRowAction(rawValue: item.id) else { return }
+        switch action {
+        case .openTranscript:
+            openRoute = MeetingRoute(folderName: row.folderName, title: row.title)
+        case .playRecording:
+            playing = PlayTarget(id: row.folderName, title: row.title)
+        case .rename:
+            renaming = RenameTarget(id: row.folderName, title: row.title)
+        case .share:
+            sharing = ShareTarget(id: row.folderName, title: row.title)
+        case .deleteRecording:
+            pendingAudioDelete = RenameTarget(id: row.folderName, title: row.title)
+        case .deleteMeeting:
+            pendingDelete = RenameTarget(id: row.folderName, title: row.title)
+        }
     }
 
     @ViewBuilder private func rowActions(_ row: RecordingRow) -> some View {

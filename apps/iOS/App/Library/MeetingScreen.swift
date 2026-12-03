@@ -13,6 +13,7 @@ struct MeetingScreen: View {
     let route: MeetingRoute
     @Environment(TranscriptionModel.self) private var transcriptions
     @Environment(LibraryModel.self) private var library
+    @Environment(PlaybackModel.self) private var playback
     @State private var tab = Tab.transcript
     @State private var page: TranscriptPageResult?
     @State private var notes: LibraryModel.NotesResult?
@@ -31,6 +32,9 @@ struct MeetingScreen: View {
             }
             .pickerStyle(.segmented)
             .padding()
+            PlaybackControls(model: playback)
+                .padding(.horizontal)
+                .padding(.bottom, 8)
             switch tab {
             case .transcript:
                 transcriptContent
@@ -52,6 +56,8 @@ struct MeetingScreen: View {
         .sheet(item: $sharing) { target in
             ShareOptionsSheet(target: target)
         }
+        .task { playback.loadPhoneMeeting(folderName: route.folderName) }
+        .onDisappear { playback.close(key: route.folderName) }
         .task { page = await transcriptions.transcriptPage(folderName: route.folderName) }
         .task(id: library.notesRevision[route.folderName] ?? 0) {
             notes = await library.notesText(folderName: route.folderName)
@@ -61,8 +67,16 @@ struct MeetingScreen: View {
     @ViewBuilder private var transcriptContent: some View {
         if let page {
             switch page {
-            case .page(_, let text):
-                TranscriptTextView(text: text)
+            case .page(_, let text, _):
+                if playback.availability == .ready && page.hasTimestamps {
+                    Text("Tap a time to play from there.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal)
+                }
+                TranscriptTextView(text: text, onTapOffset: { offset in
+                    if let seconds = page.seekSeconds(atUTF16Offset: offset) { playback.jump(to: seconds) }
+                })
             case .unreadable:
                 Text(verbatim: TranscriptPageResult.unreadableText)
                     .foregroundStyle(.secondary)

@@ -72,6 +72,8 @@ final class MacRecorderModel {
     @ObservationIgnored var onDeliveryPassFinished: (@MainActor () -> Void)?
     /// Called at the end of a stop that saved a recording.
     @ObservationIgnored var onRecordingSaved: (@MainActor () -> Void)?
+    /// Called first in performStart, before the microphone check: playback stops here.
+    @ObservationIgnored var onWillStartRecording: (@MainActor () -> Void)?
     #if DEBUG
     /// The synthetic input of a test model, so a test can feed it audio.
     @ObservationIgnored var syntheticInput: SyntheticCaptureInput?
@@ -208,6 +210,7 @@ final class MacRecorderModel {
     }
 
     private func performStart() async {
+        onWillStartRecording?()
         startErrorText = nil
         eventNotice = nil
         pendingStop = nil

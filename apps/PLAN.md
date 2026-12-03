@@ -41,6 +41,8 @@ the planner's job, written to `apps/steps/NN-<slug>.md`.
 | 24b | `make check-apple` on Xcode 27 and with the wrong toolchain | 24a | done |
 | 24c | Temporary folders on macOS 27 | 24b | done |
 | 24d | iPhone record controls that fit | 24c | done |
+| 24e | Meeting rows and playback | 24d | done |
+| 24f | Context selector | 24e | todo |
 | 25 | Retire the command-line tool | 23, 24c, G5 | todo |
 
 Status is `todo` or `done`. A step is ready when it is `todo` and everything it
@@ -982,6 +984,126 @@ describes the iPhone record panel. The Mac app is out of scope.
   (Settings > Accessibility > Display & Text Size > Larger Text), idle,
   recording and paused, with no letter-by-letter wrapping; iPhone items
   that name the buttons still match.
+- `make check`, `make check-apple` and CI pass.
+
+## Step 24e: Meeting rows and playback
+
+Added by the main session on 2026-12-03 from the operator's decisions
+(2026-12-03: "go with the two deletes, and go for 24e and 24f"), made
+while the operator used TestFlight build 0.1.0 (1). Gates G4 and G5 are run
+on builds made after steps 24e and 24f.
+
+**Findings.**
+- On the iPhone, a row that turns Done cannot be opened until the list is
+  reloaded (relaunch, a new recording, a rename or delete). The
+  transcription model sets the status, but nothing calls
+  `RecorderModel.refreshList()` when a transcript is written, so the row's
+  `hasTranscript` stays false and its `NavigationLink` is not built.
+- Neither app can play a recording back.
+
+**Goal.** On the iPhone, tapping a row opens its transcript as soon as the
+row says Done; a long press offers what can be done with the meeting,
+including playing it; and both apps can play a meeting's audio from the
+meeting screen, with the transcript's timestamps as a way to jump in it.
+
+**Build.** The iPhone recordings list and meeting screen
+(`apps/iOS/App/Recording/PhoneHomeView.swift`,
+`apps/iOS/App/Library/MeetingScreen.swift`, the transcription and library
+models), the Mac meeting detail (`apps/macOS/App/Library/`), shared logic
+in EarshotCore where it is not UI, tests, `apps/DESIGN.md` (the sections
+on the iPhone library, the Mac library and retention), and
+`apps/LIVE-CHECKLIST.md`.
+
+**Acceptance.**
+- When a transcript is written (and when a status changes in a way that
+  changes what a row can do), the iPhone list reloads, so a Done row opens
+  its transcript on the first tap with no relaunch. A test proves the
+  reload happens on the transcript being written.
+- Tap on a row that has a transcript opens the meeting screen (its
+  transcript), as today. A row without one stays as it is.
+- Long press on an iPhone row shows a menu, in this order: Open transcript
+  (when there is one), Play recording (when the audio is still on the
+  phone), Rename, Share, Delete recording, Delete meeting. Only actions the
+  row allows today (`canEdit`) appear while a recording is in progress or
+  saving. Swipe actions stay as they are (Delete, Rename, Share).
+- Operator decision (2026-12-03): two deletes only.
+  - **Delete recording** removes the meeting's audio files and keeps the
+    transcript, summary and `meeting.json`, exactly as audio retention
+    removes them (the row then shows "Audio removed"). It is offered only
+    when the meeting has a transcript and audio and no transcription job is
+    in flight, so a transcript is never lost.
+  - **Delete meeting** is today's Delete (folder and earmark's copy).
+  - Each asks for confirmation with a message that says what is removed
+    and what is kept.
+  - On the Mac, the library's row context menu gains Delete recording with
+    the same rule and confirmation; Mac Delete is otherwise unchanged.
+- Playback, both apps, on the meeting screen: play and pause, a scrub bar,
+  elapsed and total time, skip back and forward 15 seconds. Only local
+  files are played; nothing is fetched from earmark or any other host. A
+  meeting whose audio is gone shows "Audio removed" in place of the
+  player. A call recording with more than one audio file plays its
+  channels together, in sync. Playback cannot start while a recording is
+  in progress, and starting a recording stops playback. Leaving the
+  meeting screen stops playback. On the iPhone, playback uses an audio
+  session that does not disturb a recording's session rules, and stops
+  when the app goes to the background (no lock-screen playback).
+- Tapping a transcript line's `[HH:MM:SS]` time jumps playback to that time
+  (and starts it if it was stopped). Long-press selection and Copy of the
+  transcript text still work (iPhone checklist item 20).
+- No new entitlement, background mode, network call or dependency.
+- Tests cover the menu's actions per row state, the Delete recording rule
+  (refused while a job is in flight or with no transcript; keeps the
+  transcript, summary and `meeting.json`), and the time-to-seek mapping.
+  App test code follows DESIGN.md's rule and does not import EarshotCore.
+- LIVE-CHECKLIST: a "Step 24e" section for the iPhone and the Mac
+  (Done row opens at once; long-press menu; each delete; playback,
+  scrubbing, skip, timestamp jump; call recording channels together;
+  record while playing), and existing items that describe rows or Delete
+  still match.
+- `make check`, `make check-apple` and CI pass.
+
+## Step 24f: Context selector
+
+Added by the main session on 2026-12-03 from the operator's decision
+("go for 24e and 24f", 2026-12-03).
+
+**Finding.** Contexts (business, personal) exist only as a setting. The
+Mac records into the default context's folder and the context can only be
+changed in Settings; the iPhone stores the setting and ignores it, keeping
+every meeting in one folder with no context.
+
+**Goal.** Both apps choose the context of the next recording on the main
+screen.
+
+**Build.** The iPhone record panel (`apps/iOS/App/Recording/`), the Mac
+recorder window (`apps/macOS/App/Recorder/`), EarshotCore where the
+meeting record and the bundle import read or write the context, tests,
+`apps/DESIGN.md` (the sections on contexts, the iPhone meeting folder, the
+meeting record and import), and `apps/LIVE-CHECKLIST.md`.
+
+**Acceptance.**
+- A Business / Personal selector on the iPhone record panel (next to the
+  title) and in the Mac recorder window. It sets the context of the next
+  recording. It starts on the settings' default context at launch, keeps
+  the last choice after Stop (unlike the title), and cannot be changed
+  while a recording is in progress. The meetings folder itself is not a
+  choice here (import keeps offering it).
+- Mac: the recording goes to the chosen context's folder, exactly as the
+  default context routes it today.
+- iPhone: the meeting stays in the one meetings folder; its context is
+  written to its `meeting.json` as an optional field, shown on its row,
+  and carried in a shared bundle. Readers (EarshotCore and the CLI's
+  `python/meetings.py`) tolerate the field's presence and absence; a
+  meeting without it behaves as today.
+- Mac import of a bundle that names a context presets the save location to
+  that context instead of the settings' default; a bundle without one
+  keeps today's preset.
+- Settings' Default context keeps its meaning (the selector's start).
+- Tests cover the selector's start, persistence across recordings and lock
+  while recording, the field round trip, old meetings without it, and the
+  import preset. App test code does not import EarshotCore.
+- LIVE-CHECKLIST: a "Step 24f" section for both apps, and existing items
+  that describe the panel or import still match.
 - `make check`, `make check-apple` and CI pass.
 
 ## Step 25: Retire the command-line tool

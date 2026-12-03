@@ -6,10 +6,23 @@ import UserNotifications
 /// What the transcript screen loads. Foundation types only, so the screen and
 /// the simulator tests need no EarshotCore type.
 enum TranscriptPageResult: Sendable, Equatable {
-    case page(title: String, text: String)
+    case page(title: String, text: String, seekMap: TranscriptSeekMap)
     case unreadable
 
     static let unreadableText = "The transcript could not be read."
+
+    /// The page has at least one timestamp to tap.
+    var hasTimestamps: Bool {
+        guard case .page(_, _, let seekMap) = self else { return false }
+        return !seekMap.targets.isEmpty
+    }
+
+    /// The playback time of the timestamp at a UTF-16 offset of the text; nil
+    /// when the offset is not inside a timestamp, and for an unreadable page.
+    func seekSeconds(atUTF16Offset offset: Int) -> Double? {
+        guard case .page(_, _, let seekMap) = self else { return nil }
+        return seekMap.seconds(atUTF16Offset: offset)
+    }
 }
 
 /// Holds the model and the app model weakly, for closures that must be Sendable.
@@ -33,6 +46,11 @@ private final class ModelRelay: @unchecked Sendable {
             let model = self.current()
             model?.show(status, forFolder: folderName)
         }
+    }
+
+    func filesChanged(_ folderName: String) async {
+        let recorder = await MainActor.run { self.current()?.recorder }
+        await recorder?.meetingFilesChanged(folderName: folderName)
     }
 }
 
@@ -83,6 +101,7 @@ final class TranscriptionModel {
         let text: String
         let canRetry: Bool
         let isDone: Bool
+        let isInFlight: Bool
     }
 
     /// Built on first use. Touching it creates the background session, so the
@@ -98,6 +117,7 @@ final class TranscriptionModel {
     /// Earmark jobs of deleted meetings and superseded uploads that still need their DELETE.
     let deletions: EarmarkDeletionQueue
     @ObservationIgnored private weak var app: AppModel?
+    @ObservationIgnored fileprivate weak var recorder: RecorderModel?
 
     private init(transcriber: PhoneTranscriber, root: URL, uploads: UploadsProxy,
                  deletions: EarmarkDeletionQueue) {
@@ -137,7 +157,8 @@ final class TranscriptionModel {
             notify: { notice in await Self.post(notice) },
             tokenRejected: { await relay.tokenRejected() },
             statusChanged: { folderName, status in await relay.statusChanged(folderName, status) },
-            deletions: deletions)
+            deletions: deletions,
+            filesChanged: { folderName in await relay.filesChanged(folderName) })
         let transcriber = PhoneTranscriber(environment: environment)
 
         let (progress, continuation) = AsyncStream.makeStream(of: UploadProgressEvent.self)
@@ -188,6 +209,7 @@ final class TranscriptionModel {
     /// Sets the weak app model and the recorder's hooks.
     func connect(app: AppModel, recorder: RecorderModel) {
         self.app = app
+        self.recorder = recorder
         recorder.onRecordingSaved = { [weak self] in self?.recordingSaved() }
         recorder.onRecordingsChanged = { [weak self] in self?.runPass() }
     }
@@ -243,12 +265,15 @@ final class TranscriptionModel {
 
     /// The transcript of a meeting, read off the main actor.
     func transcriptPage(folderName: String) async -> TranscriptPageResult {
-        let root = self.root
-        return await Task.detached { () -> TranscriptPageResult in
+        await Self.loadTranscriptPage(folderName: folderName, root: root)
+    }
+
+    nonisolated static func loadTranscriptPage(folderName: String, root: URL) async -> TranscriptPageResult {
+        await Task.detached { () -> TranscriptPageResult in
             guard let folder = PhoneMeetingsLocation.folder(named: folderName, in: root),
                   let document = try? folder.readTranscript() else { return .unreadable }
             let page = TranscriptPage(document: document, folderName: folderName)
-            return .page(title: page.title, text: page.plainText)
+            return .page(title: page.title, text: page.plainText, seekMap: page.seekMap)
         }.value
     }
 
@@ -262,7 +287,8 @@ final class TranscriptionModel {
         if status == .notNeeded {
             statuses[folderName] = nil
         } else {
-            statuses[folderName] = StatusRow(text: status.text, canRetry: status.canRetry, isDone: status.isDone)
+            statuses[folderName] = StatusRow(text: status.text, canRetry: status.canRetry, isDone: status.isDone,
+                                        isInFlight: status.isInFlight)
         }
     }
 }

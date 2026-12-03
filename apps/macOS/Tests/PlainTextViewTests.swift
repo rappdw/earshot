@@ -51,4 +51,34 @@ import Testing
         PlainTextView.set("three", in: scroll)
         #expect(view.string == "three")
     }
+
+    @Test func clickableViewKeepsEveryFlag() throws {
+        let scroll = PlainTextView.makeScrollView()
+        let view = try #require(PlainTextView.textView(in: scroll) as? SeekableTextView)
+        view.onClickIndex = { _ in }
+        #expect(!view.isEditable)
+        #expect(view.isSelectable)
+        #expect(!view.isRichText)
+        #expect(!view.importsGraphics)
+        #expect(!view.allowsImageEditing)
+        #expect(!view.isAutomaticLinkDetectionEnabled)
+        #expect(!view.isAutomaticDataDetectionEnabled)
+        #expect(!view.isAutomaticTextReplacementEnabled)
+        #expect(!view.isAutomaticQuoteSubstitutionEnabled)
+        #expect(!view.isAutomaticDashSubstitutionEnabled)
+        #expect(!view.isAutomaticSpellingCorrectionEnabled)
+        #expect(!view.isContinuousSpellCheckingEnabled)
+        #expect(!view.isGrammarCheckingEnabled)
+        #expect(view.enabledTextCheckingTypes == 0)
+        #expect(view.usesFindBar)
+        #expect(view.textContainerInset == NSSize(width: 12, height: 12))
+        #expect(view.textContainer?.widthTracksTextView == true)
+        PlainTextView.set("[00:00:01] see https://e.invalid/x", in: scroll)
+        let storage = try #require(view.textStorage)
+        var links = 0
+        storage.enumerateAttribute(.link, in: NSRange(location: 0, length: storage.length), options: []) { value, _, _ in
+            if value != nil { links += 1 }
+        }
+        #expect(links == 0)
+    }
 }

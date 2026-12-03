@@ -64,6 +64,8 @@ final class MacLibraryModel {
         let isFailure: Bool
         let hasTranscript: Bool
         let hasNotes: Bool
+        /// Delete Recording is offered (DESIGN 4.14).
+        let canDeleteRecording: Bool
     }
 
     struct SearchRow: Identifiable, Equatable {
@@ -88,6 +90,10 @@ final class MacLibraryModel {
         let hasTranscript: Bool
         let hasNotes: Bool
         let notices: [String]
+        /// The local audio files the player opens, far channel first.
+        let playbackFiles: [URL]
+        /// Where each transcript line's timestamp is in `transcriptText`.
+        let seekMap: TranscriptSeekMap
     }
 
     /// The transcription line of the open meeting, when there is one to show.
@@ -279,7 +285,11 @@ final class MacLibraryModel {
                        dateText: Self.dateText(row.startedAt), durationText: row.durationText,
                        statusText: row.statusText(transcription: transcriptionStatus, summary: summary),
                        isFailure: row.statusIsFailure(transcription: transcriptionStatus, summary: summary),
-                       hasTranscript: row.hasTranscript, hasNotes: row.hasNotes)
+                       hasTranscript: row.hasTranscript, hasNotes: row.hasNotes,
+                       canDeleteRecording: MeetingAudioRemoval.isOffered(
+                           hasTranscript: row.hasTranscript, hasAudio: row.hasAudio,
+                           hasTranscriptionJob: row.hasTranscriptionJob,
+                           transcriptionInFlight: transcriptionStatus?.isInFlight ?? false))
         }
     }
 
@@ -478,7 +488,13 @@ final class MacLibraryModel {
             dateText: Self.dateText(loaded.startedAt), durationText: loaded.durationText,
             transcriptText: loaded.transcript.displayText, notesText: loaded.notes.displayText,
             hasTranscript: loaded.transcript.hasTranscript, hasNotes: loaded.notes.hasNotes,
-            notices: loaded.notices)
+            notices: loaded.notices, playbackFiles: loaded.playbackFiles, seekMap: loaded.transcript.seekMap)
+    }
+
+    /// The playback time of the timestamp at a UTF-16 index of the open
+    /// meeting's transcript text; nil when the index is not inside a timestamp.
+    func seekSeconds(atTranscriptIndex index: Int) -> Double? {
+        detail?.seekMap.seconds(atUTF16Offset: index)
     }
 
     // MARK: Search
@@ -628,6 +644,33 @@ final class MacLibraryModel {
         refresh()
         if isSearching { await search() }
         return true
+    }
+
+    /// Delete Recording: removes the meeting's audio and keeps everything else.
+    /// True when the audio was removed; a refusal is shown in `message`.
+    func deleteRecording(key: String) async -> Bool {
+        guard let editor = makeEditor() else {
+            message = AudioRemovalError.notFound.message(for: .mac)
+            return false
+        }
+        let failure = await Task.detached { () -> AudioRemovalError? in
+            do {
+                _ = try await editor.deleteRecording(key: key)
+                return nil
+            } catch let error as AudioRemovalError {
+                return error
+            } catch {
+                return .couldNotRemove
+            }
+        }.value
+        if let failure { message = failure.message(for: .mac) }
+        // Some files may be gone even after couldNotRemove.
+        if failure == nil || failure == .couldNotRemove {
+            refresh()
+            if selection == key { reloadDetail() }
+            if isSearching { await search() }
+        }
+        return failure == nil
     }
 
     // MARK: Finder and pasteboard

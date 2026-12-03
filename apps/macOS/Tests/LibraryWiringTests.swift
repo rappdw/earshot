@@ -239,4 +239,113 @@ enum LibraryEarmark {
         #expect(methods.first == "POST /v1/summaries")
         #expect(methods.last == "DELETE /v1/jobs/\(LibraryEarmark.jobID)")
     }
+
+    // MARK: Step 24e
+
+    @Test func deleteRecordingRemovesAudioAndHidesTheItem() async throws {
+        let folders = try Folders()
+        defer { folders.cleanUp() }
+        let host = "audio.earmark.example.invalid"
+        _ = StubURLProtocol.register(host: host, handler: LibraryEarmark.summaries())
+        defer { StubURLProtocol.unregister(host: host) }
+        let url = try cliMeeting(folders)
+        try Data(count: 8).write(to: url.appendingPathComponent("monitor_stereo.wav"))
+        let record = try Data(contentsOf: url.appendingPathComponent("meeting.json"))
+        let key = "business/" + Self.folderName
+
+        let library = model(folders, host: host)
+        defer { library.releasePasteboardForTesting() }
+        await library.refreshAndWaitForTesting()
+        #expect(library.canDeleteRecordingForTesting(key: key) == true)
+        await library.selectAndWaitForTesting(key)
+        #expect(library.detailPlaybackFileNamesForTesting == ["far_remote.wav"])
+
+        let removed = await library.deleteRecording(key: key)
+        #expect(removed)
+        #expect(library.message == nil)
+        await library.refreshAndWaitForTesting()
+        await library.openDetailTask?.value
+        let left = try FileManager.default.contentsOfDirectory(atPath: url.path).sorted()
+        #expect(left == ["meeting.json", "notes.md", "transcript.json", "transcript.md"])
+        #expect(try Data(contentsOf: url.appendingPathComponent("meeting.json")) == record)
+        #expect(library.canDeleteRecordingForTesting(key: key) == false)
+        #expect(library.detailPlaybackFileNamesForTesting.isEmpty)
+        #expect(library.detailNotesForTesting == Self.notesText)
+        #expect(library.selection == key)
+        #expect(StubURLProtocol.requests(host: host).isEmpty)
+
+        let again = await library.deleteRecording(key: key)
+        #expect(!again)
+        #expect(library.message == "This meeting's audio was already removed.")
+    }
+
+    @Test func deleteRecordingOfferedOnlyWithTranscriptAndAudio() async throws {
+        let folders = try Folders()
+        defer { folders.cleanUp() }
+        let host = "offer.earmark.example.invalid"
+        _ = StubURLProtocol.register(host: host, handler: LibraryEarmark.summaries())
+        defer { StubURLProtocol.unregister(host: host) }
+        let plain = try cliMeeting(folders, name: "2026-11-20_140000_plain")
+        let untranscribed = try cliMeeting(folders, name: "2026-11-20_130000_raw", transcribed: false)
+        let withJob = try cliMeeting(folders, name: "2026-11-20_120000_job")
+        try Data("{}".utf8).write(to: withJob.appendingPathComponent(".earmark.json"))
+        let noAudio = try cliMeeting(folders, name: "2026-11-20_110000_gone")
+        try FileManager.default.removeItem(at: noAudio.appendingPathComponent("far_remote.wav"))
+
+        let library = model(folders, host: host)
+        defer { library.releasePasteboardForTesting() }
+        await library.refreshAndWaitForTesting()
+        #expect(library.canDeleteRecordingForTesting(key: "business/" + plain.lastPathComponent) == true)
+        #expect(library.canDeleteRecordingForTesting(key: "business/" + untranscribed.lastPathComponent) == false)
+        #expect(library.canDeleteRecordingForTesting(key: "business/" + withJob.lastPathComponent) == false)
+        #expect(library.canDeleteRecordingForTesting(key: "business/" + noAudio.lastPathComponent) == false)
+        #expect(library.canDeleteRecordingForTesting(key: "business/missing") == nil)
+
+        let refused = await library.deleteRecording(key: "business/" + untranscribed.lastPathComponent)
+        #expect(!refused)
+        #expect(library.message == "The recording is kept until the meeting has a transcript.")
+        #expect(FileManager.default.fileExists(atPath: untranscribed.appendingPathComponent("far_remote.wav").path))
+        let jobRefused = await library.deleteRecording(key: "business/" + withJob.lastPathComponent)
+        #expect(!jobRefused)
+        #expect(library.message == "This meeting is being transcribed. Try again when it is finished.")
+        #expect(FileManager.default.fileExists(atPath: withJob.appendingPathComponent("far_remote.wav").path))
+    }
+
+    @Test func detailListsPlaybackFiles() async throws {
+        let folders = try Folders()
+        defer { folders.cleanUp() }
+        let host = "files.earmark.example.invalid"
+        _ = StubURLProtocol.register(host: host, handler: LibraryEarmark.summaries())
+        defer { StubURLProtocol.unregister(host: host) }
+        let url = try cliMeeting(folders)
+        try wav(seconds: 5).write(to: url.appendingPathComponent("near_me.wav"))
+        try Data(count: 8).write(to: url.appendingPathComponent("monitor_stereo.wav"))
+        let library = model(folders, host: host)
+        defer { library.releasePasteboardForTesting() }
+        await library.refreshAndWaitForTesting()
+        await library.selectAndWaitForTesting("business/" + Self.folderName)
+        #expect(library.detailPlaybackFileNamesForTesting == ["far_remote.wav", "near_me.wav"])
+    }
+
+    @Test func seekSecondsFromDetail() async throws {
+        let folders = try Folders()
+        defer { folders.cleanUp() }
+        let host = "seek.earmark.example.invalid"
+        _ = StubURLProtocol.register(host: host, handler: LibraryEarmark.summaries())
+        defer { StubURLProtocol.unregister(host: host) }
+        try cliMeeting(folders)
+        let library = model(folders, host: host)
+        defer { library.releasePasteboardForTesting() }
+        await library.refreshAndWaitForTesting()
+        #expect(library.seekSeconds(atTranscriptIndex: 0) == nil)
+        await library.selectAndWaitForTesting("business/" + Self.folderName)
+        let text = try #require(library.detailTranscriptForTesting)
+        #expect(library.seekSeconds(atTranscriptIndex: 0) == 1.0)
+        #expect(library.seekSeconds(atTranscriptIndex: 10) == 1.0)
+        let second = (text as NSString).range(of: "[00:00:04]").location
+        #expect(second != NSNotFound)
+        #expect(library.seekSeconds(atTranscriptIndex: second + 3) == 4.0)
+        #expect(library.seekSeconds(atTranscriptIndex: 14) == nil)
+        #expect(library.seekSeconds(atTranscriptIndex: -1) == nil)
+    }
 }

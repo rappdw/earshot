@@ -43,6 +43,10 @@ public struct PhoneTranscriberEnvironment: Sendable {
     /// Where the jobs of deleted meetings and superseded uploads wait for their
     /// DELETE. nil: one DELETE right away.
     public var deletions: EarmarkDeletionQueue?
+    /// Called with the folder name after the transcriber has changed a meeting's
+    /// files: once a transcript is stored and the job's state is finished or
+    /// cleared.
+    public var filesChanged: @Sendable (String) async -> Void
 
     public init(root: URL, stagingDirectory: URL, clock: any Clock, timeZone: TimeZone,
                 policy: JobRunnerPolicy = JobRunnerPolicy(), logger: AppLogger,
@@ -52,7 +56,8 @@ public struct PhoneTranscriberEnvironment: Sendable {
                 notify: @escaping @Sendable (TranscriptReadyNotice) async -> Void,
                 tokenRejected: @escaping @Sendable () async -> Void,
                 statusChanged: @escaping @Sendable (String, TranscriptionStatus) async -> Void,
-                deletions: EarmarkDeletionQueue? = nil) {
+                deletions: EarmarkDeletionQueue? = nil,
+                filesChanged: @escaping @Sendable (String) async -> Void = { _ in }) {
         self.root = root
         self.stagingDirectory = stagingDirectory
         self.clock = clock
@@ -66,6 +71,7 @@ public struct PhoneTranscriberEnvironment: Sendable {
         self.tokenRejected = tokenRejected
         self.statusChanged = statusChanged
         self.deletions = deletions
+        self.filesChanged = filesChanged
     }
 }
 
@@ -300,6 +306,7 @@ public actor PhoneTranscriber {
                 await setStatus(name, .done)
                 spawn(name) { [self] in
                     await self.finishRemote(runner: runner, state: state)
+                    await self.env.filesChanged(name)
                     return false
                 }
                 return
@@ -432,6 +439,7 @@ public actor PhoneTranscriber {
                 return false
             }
             try? MeetingJobStateFile(folder: folder.url, slot: .transcription(channel: Self.slot)).clear()
+            await env.filesChanged(name)
             await setStatus(name, .done)
             await env.notify(TranscriptReadyNotice(requestKey: (try? runner.spec.requestKey()) ?? "skipped"))
             return false
@@ -441,6 +449,7 @@ public actor PhoneTranscriber {
                 return false
             }
             await finishRemote(runner: runner, state: state)
+            await env.filesChanged(name)
             held[name] = nil
             await setStatus(name, .done)
             await env.notify(TranscriptReadyNotice(requestKey: state.key))

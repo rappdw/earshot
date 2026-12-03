@@ -7,8 +7,10 @@ struct MacLibraryView: View {
     @Environment(MacLibraryModel.self) private var model
     @Environment(MacPendingModel.self) private var pending
     @Environment(MacBundleImportModel.self) private var importer
+    @Environment(PlaybackModel.self) private var playback
     @State private var renameTarget: EditTarget?
     @State private var deleteTarget: EditTarget?
+    @State private var audioDeleteTarget: EditTarget?
 
     /// A meeting a rename or a delete is asked for.
     private struct EditTarget: Identifiable {
@@ -48,11 +50,25 @@ struct MacLibraryView: View {
             titleVisibility: .visible, presenting: deleteTarget) { target in
             Button("Delete", role: .destructive) {
                 let key = target.id
+                playback.close(key: key)
                 Task { _ = await model.delete(key: key) }
             }
             Button("Cancel", role: .cancel) {}
         } message: { _ in
             Text("The meeting folder, with its audio, transcript and notes, is removed. This cannot be undone.")
+        }
+        .confirmationDialog(audioDeleteTitle, isPresented: Binding(
+            get: { audioDeleteTarget != nil },
+            set: { if !$0 { audioDeleteTarget = nil } }),
+            titleVisibility: .visible, presenting: audioDeleteTarget) { target in
+            Button(MeetingAudioRemoval.confirmButtonTitle, role: .destructive) {
+                let key = target.id
+                playback.close(key: key)
+                Task { _ = await model.deleteRecording(key: key) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text(MeetingAudioRemoval.confirmationMessage(for: .mac))
         }
         .task(id: model.searchText) { await model.search() }
         .alert("earshot", isPresented: Binding(
@@ -68,6 +84,11 @@ struct MacLibraryView: View {
     /// A String, so the title is shown as typed and not as a localized key.
     private var deleteTitle: String {
         "Delete \u{201C}" + (deleteTarget?.title ?? "") + "\u{201D}?"
+    }
+
+    /// A String, so the title is shown as typed and not as a localized key.
+    private var audioDeleteTitle: String {
+        "Delete the recording of \u{201C}" + (audioDeleteTarget?.title ?? "") + "\u{201D}?"
     }
 
     // MARK: Sidebar
@@ -133,6 +154,11 @@ struct MacLibraryView: View {
                             Button("Copy Recording Pointer") { model.copyRecordingPointer(key: row.id) }
                             Button("Reveal in Finder") { model.revealInFinder(key: row.id) }
                             Divider()
+                            if row.canDeleteRecording {
+                                Button("Delete Recording\u{2026}") {
+                                    audioDeleteTarget = EditTarget(id: row.id, title: row.title)
+                                }
+                            }
                             Button("Delete\u{2026}") { deleteTarget = EditTarget(id: row.id, title: row.title) }
                         }
                 }

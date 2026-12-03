@@ -246,4 +246,28 @@ import Testing
         try expectFLAC(folder.appendingPathComponent("far_remote.flac"), seconds: 2)
         #expect(folders.stagedFolders().isEmpty)
     }
+
+    @Test func startCallsWillStartHook() async throws {
+        let folders = try Folders()
+        defer { folders.cleanUp() }
+        let model = MacRecorderModel.forTesting(staging: folders.staging, meetingsRoot: folders.root,
+                                                defaultContext: "business")
+        await model.launch()
+        var calls = 0
+        var activityAtCall = ""
+        model.onWillStartRecording = {
+            calls += 1
+            activityAtCall = model.activityName
+        }
+        model.setFormForTesting(mode: "in-person", title: "Hook", context: "business")
+        await model.startTapped()
+        #expect(calls == 1)
+        #expect(activityAtCall == "idle")
+        #expect(model.activityName == "recording")
+        // A tap that cannot start does not call it.
+        await model.startTapped()
+        #expect(calls == 1)
+        model.pushForTesting(seconds: 1)
+        await model.stopTapped()
+    }
 }

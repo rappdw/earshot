@@ -90,6 +90,22 @@ public actor PhoneAudioRetention {
         return report
     }
 
+    /// Delete Recording (DESIGN 4.14). Refuses .beingShared while the folder is
+    /// held, then .beingTranscribed when `transcriptionInFlight`, then .notFound
+    /// when there is no such folder; then removes the audio. Runs on this actor,
+    /// so it never overlaps a sweep. Returns the number of files removed.
+    public func removeAudio(folderName: String, transcriptionInFlight: Bool) throws -> Int {
+        if held[folderName, default: 0] > 0 { throw AudioRemovalError.beingShared }
+        if transcriptionInFlight { throw AudioRemovalError.beingTranscribed }
+        guard let folder = PhoneMeetingsLocation.folder(named: folderName, in: root) else {
+            throw AudioRemovalError.notFound
+        }
+        let count = try MeetingAudioRemoval.removeAudio(folder, context: nil, timeZone: timeZone,
+                                                        removeFile: removeFile)
+        logger.info("audio removed by the user, \(count) files")
+        return count
+    }
+
     /// Holds `folderName` (a sweep skips it) while `work` runs; released on return and on throw.
     public func whileHolding<T: Sendable>(_ folderName: String,
                                           _ work: @Sendable () async throws -> T) async rethrows -> T {

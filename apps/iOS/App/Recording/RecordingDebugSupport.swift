@@ -47,6 +47,19 @@ extension RecorderModel {
     }
 
     var meetingsRootForTesting: URL { root }
+
+    /// The long-press menu titles of a meeting's row, with " (disabled)" after a
+    /// disabled one; [] when there is no such row.
+    func rowMenuForTesting(folderName: String, transcriptionInFlight: Bool) -> [String] {
+        guard let row = rowForTesting(folderName: folderName) else { return [] }
+        return menuItems(for: row, transcriptionInFlight: transcriptionInFlight).map {
+            $0.isEnabled ? $0.title : $0.title + " (disabled)"
+        }
+    }
+
+    func rowForTesting(folderName: String) -> RecordingRow? {
+        rows.first { $0.folderName == folderName }
+    }
 }
 
 /// The record panel as Foundation values, so test code need not name EarshotCore types.

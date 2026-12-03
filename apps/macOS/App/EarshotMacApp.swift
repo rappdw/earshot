@@ -11,6 +11,7 @@ struct EarshotMacApp: App {
                 .environment(delegate.library)
                 .environment(delegate.pending)
                 .environment(delegate.importer)
+                .environment(delegate.playback)
                 .frame(minWidth: 820, minHeight: 520)
                 // A .earshotmeeting opened from Finder, the Dock or AirDrop: the window opens and takes it.
                 .handlesExternalEvents(preferring: ["*"], allowing: ["*"])

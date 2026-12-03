@@ -7,6 +7,7 @@ struct PhoneRootView: View {
     let retention: RetentionModel
     @Environment(TranscriptionModel.self) private var transcriptions
     @Environment(LibraryModel.self) private var library
+    @Environment(PlaybackModel.self) private var playback
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -17,6 +18,7 @@ struct PhoneRootView: View {
                     transcriptions.runPass()
                     library.runPass()
                 case .background:
+                    playback.enteredBackground()
                     transcriptions.enteredBackground()
                     library.enteredBackground()
                 default: break

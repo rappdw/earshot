@@ -120,6 +120,14 @@ public enum TranscriptionStatus: Sendable, Equatable {
     }
 
     public var isDone: Bool { self == .done }
+
+    /// True for .uploading, .waiting and .transcribing.
+    public var isInFlight: Bool {
+        switch self {
+        case .uploading, .waiting, .transcribing: return true
+        case .notNeeded, .done, .waitingForEarmark, .failed: return false
+        }
+    }
 }
 
 public enum UploadPercent {

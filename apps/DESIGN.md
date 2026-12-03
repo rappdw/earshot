@@ -747,6 +747,10 @@ Pinned by step 14. EarshotCore's `PhoneTranscriber` decides; the app wires it.
   was refused; retried on the next pass), or Failed with the reason and
   Retry. A failure earmark gave (`failed`, refused, lost) is stored in the
   job state and survives a relaunch; Retry starts the job over.
+- **Files changed** (step 24e). `PhoneTranscriberEnvironment.filesChanged`
+  (default: nothing) is called with the folder name after a transcript is
+  stored (once the job's state is finished or cleared) and after a resumed
+  finish clears `.earmark.json`, so the list can be scanned again.
 - **Notification.** When a transcript is written and the user allowed
   notifications: title "Transcript ready", body "A recording has been
   transcribed. Open earshot to read it." No meeting title or transcript text.
@@ -765,7 +769,18 @@ Pinned by step 15. EarshotCore decides; the app wires it.
   duration (`H:MM:SS` or `M:SS`, blank when unknown), the recorder's state
   (Recording, Saving), the transcription status (4.8) and the summary status.
   A row with `transcript.json` opens the meeting screen (transcript and
-  summary).
+  summary). The list is scanned again whenever the transcriber changes a
+  meeting's files (step 24e: `PhoneTranscriberEnvironment.filesChanged`,
+  called after a transcript is stored and after a finished job's
+  `.earmark.json` is cleared), so a row that turns Done opens on the first
+  tap.
+- **Row menu** (step 24e). A long press on a row shows EarshotCore's
+  `MeetingRowMenu`, in this order: Open Transcript (with `transcript.json`),
+  Play Recording (with channel audio; disabled while a recording is in
+  progress), Rename, Share, Delete Recording (4.14's rule), Delete Meeting.
+  A row that is recording or saving shows no menu. Swipe actions stay
+  Delete (the meeting), Rename and Share. Play Recording opens a player
+  sheet that starts playing and stops when it closes.
 - **Search** is `LibrarySearch` over the phone's meetings (4.6), as the user
   types, with no context lines and the default limit of 500 hits. A result
   shows the meeting and its first hit, verbatim.
@@ -784,7 +799,7 @@ Pinned by step 15. EarshotCore decides; the app wires it.
   stripped, not empty), every other field in place. The folder name and an
   existing transcript keep the old title. Refused while the recording is
   unfinished or when `meeting.json` is missing or unreadable.
-- **Delete**, after a confirmation, refused while the recording is
+- **Delete** (Delete Meeting in the row menu), after a confirmation, refused while the recording is
   unfinished: the app stops the transcriber's and summarizer's work on the
   meeting; every job id in `.earmark.json` and `.earmark-summary.json` is
   added to the deletion queue (written before anything is removed); the
@@ -838,7 +853,9 @@ the app wires them.
   process's last sweep (the first activation always sweeps; a clock moved
   back counts as due), and an hourly check while the app stays active runs
   the same test. A row shows "Audio removed" when the meeting has
-  `transcript.json` and no `far_remote` or `near_me` audio.
+  `transcript.json` and no `far_remote` or `near_me` audio. Delete Recording
+  (4.14) removes the same files, through the same `PhoneAudioRetention`
+  actor, so it never runs during a sweep or while a share holds the meeting.
 
 ### 4.11 Mac transcription
 
@@ -985,6 +1002,16 @@ Pinned by step 21. EarshotCore decides (`MacMeetingsLocation`,
   Trash). A transcriber pass then drains the queue. `.deleting-*` leftovers in
   the meetings folder, `business/` and `personal/` are removed at each library
   refresh.
+- **Delete Recording…** (step 24e) in a row's context menu, shown only when
+  4.14's rule offers it and no transcription status is in flight, after a
+  confirmation: refused as Delete is (gone, unfinished, the CLI recording,
+  being delivered, being transcribed, with the transcriber's reservation held
+  while the files are removed), then 4.14's removal. Delete is otherwise
+  unchanged. The Pending view's "Delete Recording…" (4.13) still deletes the
+  whole folder: those meetings have no transcript.
+- **Player** (step 24e). The detail shows 4.14's player above the
+  Transcript / Notes picker, or "Audio removed" when the meeting has no
+  channel audio. A click on a transcript line's `[HH:MM:SS]` jumps there.
 - **Reveal in Finder** selects the meeting folder in Finder.
 - **Copy recording pointer** puts exactly `earshot rec`'s line on the
   pasteboard: `**Recording**: ` then the meeting folder's absolute path as the
@@ -1036,6 +1063,55 @@ Pinned by step 22. EarshotCore decides (`MacPendingRow`, `MacPendingActions`,
 - **Delete Recording** is the library's delete (4.12), with the same
   confirmation and refusals: the whole meeting folder goes, as `earshot
   pending`'s delete does.
+
+### 4.14 Delete Recording and playback
+
+Pinned by step 24e. EarshotCore decides (`MeetingAudioRemoval`,
+`MeetingRowMenu`, `MeetingPlayback`, `MeetingPlaybackFiles`,
+`TranscriptSeekMap`); the apps wire them.
+
+- **Delete Recording** removes a meeting's audio files (every `far_remote`,
+  `near_me` and `monitor_stereo`, `.wav` or `.flac`, as retention does, 4.5)
+  and keeps `meeting.json` (unchanged), `transcript.json`, `transcript.md`,
+  `notes.md` and `.earmark-summary.json`. It is offered only when the
+  meeting has `transcript.json`, has channel audio, has no `.earmark.json`
+  and its transcription status is not uploading, waiting or transcribing.
+  At the time of the delete the same facts are read again from disk and a
+  failed one refuses, in this order: gone, unfinished recording,
+  (Mac: the CLI recording, being delivered,) no transcript, being
+  transcribed (`.earmark.json`, an in-flight status, or the Mac
+  transcriber's task), no audio; on the iPhone also while a share holds the
+  meeting. A file that cannot be removed does not stop the others; the
+  delete then reports that some audio may be left. The confirmation says
+  what is removed and what is kept.
+- **Which files play.** `far_remote` then `near_me`, each `find_audio`'s
+  file (4.2), only local files. Nothing is fetched from earmark or any
+  other host. With none, the player is replaced by "Audio removed".
+- **Player.** Play and pause, a scrub bar, elapsed and total time
+  (`RecordingTimeText.elapsed`), back and forward 15 seconds. Total is the
+  longest channel. A call's channels are `AVAudioPlayer`s started together
+  with `play(atTime:)` on one device time; a seek pauses them and starts
+  them again together; a channel shorter than the position is not started.
+  Play at the end starts from 0. A player the system stopped (a phone call)
+  shows paused.
+- **Recording wins.** Play is refused while a recording is in progress
+  (iPhone: the recorder is not idle; Mac: the recorder's activity is not
+  idle), and Record stops playback before it starts the capture.
+  Leaving the meeting screen (or the Mac detail, or the iPhone's player
+  sheet) stops playback.
+- **iPhone session.** Playback sets the audio session to `.playback`, mode
+  `.spokenAudio`, when it starts, and deactivates it (notifying others)
+  when playback is closed, before a recording starts, and when the app goes
+  to the background, where playback stops. No Now Playing information and
+  no remote commands, so nothing shows on the lock screen. No new
+  background mode: the existing `audio` mode is the recorder's.
+- **Timestamps.** A tap (iPhone) or a single click without a selection
+  (Mac) on a transcript line's `[HH:MM:SS]`, brackets included, seeks to
+  that segment's `start` (0 when missing, not finite or negative, clamped
+  to the total) and starts playing when stopped. The transcript stays
+  plain text set as a string, with no link attribute; selection and Copy
+  work as before. A `transcript.md` shown because `transcript.json` is
+  missing has no timestamps to tap.
 
 ## 5. Privacy and security rules
 

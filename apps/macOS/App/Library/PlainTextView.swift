@@ -7,15 +7,19 @@ import SwiftUI
 /// nothing is parsed as Markdown, HTML or a link.
 struct PlainTextView: NSViewRepresentable {
     let text: String
+    /// Called with the UTF-16 index of a single click that selects nothing.
+    var onClickIndex: ((Int) -> Void)?
 
     func makeNSView(context: Context) -> NSScrollView {
         let scrollView = Self.makeScrollView()
         Self.set(text, in: scrollView)
+        (Self.textView(in: scrollView) as? SeekableTextView)?.onClickIndex = onClickIndex
         return scrollView
     }
 
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
         Self.set(text, in: scrollView)
+        (Self.textView(in: scrollView) as? SeekableTextView)?.onClickIndex = onClickIndex
     }
 
     @MainActor
@@ -27,7 +31,7 @@ struct PlainTextView: NSViewRepresentable {
         scrollView.borderType = .noBorder
 
         let size = scrollView.contentSize
-        let textView = NSTextView(frame: NSRect(x: 0, y: 0, width: size.width, height: size.height))
+        let textView = SeekableTextView(frame: NSRect(x: 0, y: 0, width: size.width, height: size.height))
         textView.minSize = NSSize(width: 0, height: size.height)
         textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         textView.isVerticallyResizable = true
@@ -71,5 +75,20 @@ struct PlainTextView: NSViewRepresentable {
     static func set(_ text: String, in scrollView: NSScrollView) {
         guard let textView = textView(in: scrollView), textView.string != text else { return }
         textView.string = text
+    }
+}
+
+/// A plain NSTextView that reports a plain click. Dragging to select, double
+/// and triple clicks and Copy are the text view's own.
+final class SeekableTextView: NSTextView {
+    var onClickIndex: ((Int) -> Void)?
+
+    override func mouseDown(with event: NSEvent) {
+        let index = characterIndexForInsertion(at: convert(event.locationInWindow, from: nil))
+        // NSTextView tracks the mouse inside this call, so the selection is known afterwards.
+        super.mouseDown(with: event)
+        if event.clickCount == 1, selectedRange().length == 0 {
+            onClickIndex?(index)
+        }
     }
 }

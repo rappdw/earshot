@@ -1234,3 +1234,24 @@ there, on a TestFlight build made after step 24a was merged.
 - [ ] iPhone items 19 and 21 to 24. → The title field is empty after each
       Stop, and a title typed during a recording ("Call test") is the row's
       title.
+
+## Step 24b: `make check-apple` on Xcode 27 and with the wrong toolchain
+
+Run on your Mac after step 24b is merged, before the G5 sitting.
+
+- [ ] With Xcode 27 selected (`xcode-select -p` prints a path inside
+      `Xcode.app`), run `make check-apple`. → It ends with `check-apple: OK`;
+      the log shows "building EarshotMac (Release, ad-hoc signed, without the
+      Keychain group)" and no "requires a provisioning profile"; afterwards
+      `git status --porcelain` prints nothing.
+- [ ] `sudo xcode-select -s /Library/Developer/CommandLineTools`, then
+      `make check-apple`. → It stops at once, before any `swift --version`
+      output, with a message naming the Command Line Tools and both fixes.
+- [ ] With the Command Line Tools still selected, run
+      `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer make check-apple`.
+      → It runs past the toolchain check (you can stop it with Ctrl-C).
+- [ ] `sudo xcode-select -s /Applications/Xcode.app/Contents/Developer`. →
+      `xcode-select -p` prints the Xcode path again.
+
+If a later stage fails on Xcode 27 (privacy manifest, icons, Debug menu),
+report it; those stages had never run on Xcode 27 before.

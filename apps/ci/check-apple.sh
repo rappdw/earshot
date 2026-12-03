@@ -3,7 +3,9 @@
 # with Xcode (CI's macOS runner, or the operator's machine); the sandbox
 # cannot run it. --generate-only installs XcodeGen if needed, generates
 # apps/Earshot.xcodeproj and stops. Skips cleanly until apps/project.yml
-# exists. See apps/README.md and step 10 of apps/PLAN.md.
+# exists. See apps/README.md and step 10 of apps/PLAN.md. Stops first, with the
+# fix, when the active developer directory is the Command Line Tools
+# (apps/ci/check-xcode.sh).
 set -euo pipefail
 
 XCODEGEN_VERSION="2.46.0"
@@ -22,6 +24,11 @@ esac
 if [ "$#" -gt 1 ]; then
   echo "usage: check-apple.sh [--generate-only]" >&2
   exit 2
+fi
+
+# Stop before any build when the active developer directory is not Xcode.
+if [ "${GENERATE_ONLY}" -eq 0 ] && [ "$(uname -s)" = "Darwin" ]; then
+  bash "${APPS}/ci/check-xcode.sh"
 fi
 
 # Compile and test the shared package with Xcode's toolchain.
@@ -156,18 +163,29 @@ echo "check-apple: building EarshotiOS for a device (Release, unsigned)"
 xcodebuild build -scheme EarshotiOS -configuration Release -destination 'generic/platform=iOS' \
   "${COMMON[@]}" CODE_SIGNING_ALLOWED=NO
 
-echo "check-apple: building EarshotMac (Release, ad-hoc signed)"
+# Xcode 27 will not sign keychain-access-groups (a restricted entitlement)
+# without a provisioning profile, and this build has no team. Sign it from a
+# copy without the group; every other entitlement is still compared below.
+# The group is checked in the file by `make check`, and signed in Mac item 7
+# of apps/LIVE-CHECKLIST.md.
+CHECK_ENTITLEMENTS="${TMP}/EarshotMac.check.entitlements"
+python3 -I "${APPS}/ci/apple_config.py" \
+  --strip-keychain-group "${APPS}/macOS/Support/EarshotMac.entitlements" \
+  --out "${CHECK_ENTITLEMENTS}"
+
+echo "check-apple: building EarshotMac (Release, ad-hoc signed, without the Keychain group)"
 xcodebuild build -scheme EarshotMac -configuration Release -destination 'generic/platform=macOS' \
   "${COMMON[@]}" CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= \
-  PROVISIONING_PROFILE_SPECIFIER= CODE_SIGNING_REQUIRED=YES CODE_SIGNING_ALLOWED=YES
+  PROVISIONING_PROFILE_SPECIFIER= CODE_SIGNING_REQUIRED=YES CODE_SIGNING_ALLOWED=YES \
+  CODE_SIGN_ENTITLEMENTS="${CHECK_ENTITLEMENTS}"
 
 MAC_APP="${DERIVED}/Build/Products/Release/EarshotMac.app"
 MAC_BUNDLE_ID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "${MAC_APP}/Contents/Info.plist")"
-echo "check-apple: checking the signed Mac entitlements"
+echo "check-apple: checking the signed Mac entitlements (against the check copy)"
 codesign --verify --strict "${MAC_APP}"
 codesign -d --entitlements - --xml "${MAC_APP}" | plutil -convert xml1 -o "${TMP}/signed.plist" -
 python3 -I "${APPS}/ci/apple_config.py" --signed-entitlements "${TMP}/signed.plist" \
-  --source "${APPS}/macOS/Support/EarshotMac.entitlements" --bundle-id "${MAC_BUNDLE_ID}"
+  --source "${CHECK_ENTITLEMENTS}" --bundle-id "${MAC_BUNDLE_ID}"
 
 echo "check-apple: checking the bundled privacy manifests"
 python3 -I "${APPS}/ci/apple_config.py" \

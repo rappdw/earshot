@@ -117,6 +117,12 @@ not in it, which is why part A of the checklist uses the Xcode build.
 
 ## 6. Troubleshooting
 
+- `make check-apple` stops with "needs Xcode", or `swift test` fails with
+  many `plugin for module 'TestingMacros' not found` errors: the Command
+  Line Tools are selected instead of Xcode. Run
+  `sudo xcode-select -s /Applications/Xcode.app/Contents/Developer`, or
+  start the command with
+  `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`.
 - Archive is greyed out: pick Any iOS Device, not a simulator.
 - No team, or "no accounts": Xcode > Settings > Apple Accounts.
 - Build number refused: see section 2.
@@ -135,6 +141,8 @@ not in it, which is why part A of the checklist uses the Xcode build.
   (`grep -c keychain-access-groups apps/macOS/Support/EarshotMac.entitlements`
   prints 1) and that the target's Signing & Capabilities shows a profile,
   not "None Required". If both hold, report the message and stop.
+  `make check-apple` does not catch this: its Mac build is signed without a
+  team and without the Keychain group.
 - The Mac app run from Xcode says it "could not save the token in the
   Keychain (error -34018)": the build has no profile. Check that Signing &
   Capabilities shows your team and a profile, then report.

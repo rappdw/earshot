@@ -9,7 +9,7 @@ Both link the local Swift package `EarshotCore` and compile the shared code in
 
 ## Requirements
 
-macOS 26 and Xcode 26, opened once so it finishes its first-run setup. To run
+macOS 26 and Xcode 26 or later, opened once so it finishes its first-run setup. To run
 on a device, follow `APPLE-SETUP.md`; to ship through TestFlight, `RELEASE.md`;
 to add a family member or replace their token, `FAMILY-SETUP.md`.
 
@@ -45,9 +45,25 @@ your iPhone, and press Cmd-R. Cmd-U runs that app's tests.
 make check-apple
 ```
 
-It runs the EarshotCore tests, both apps' tests, a Release build of each app,
-and checks the signed Mac entitlements, the privacy manifests, the icons in
-the built bundles, and that the Release Mac app has no Debug menu.
+It needs Xcode, not only the Command Line Tools. `xcode-select -p` must
+print a folder inside Xcode, such as
+`/Applications/Xcode.app/Contents/Developer`. If it prints
+`/Library/Developer/CommandLineTools`, the check stops before building and
+says so. Fix it with
+`sudo xcode-select -s /Applications/Xcode.app/Contents/Developer`, or for
+one run with
+`DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer make check-apple`.
+
+It runs the EarshotCore tests, both apps' tests, a Release build of each
+app, and checks the signed Mac entitlements, the privacy manifests, the
+icons in the built bundles, and that the Release Mac app has no Debug menu.
+
+The Release Mac app is signed ad hoc, with no team, from a temporary copy
+of its entitlements without `keychain-access-groups`, because Xcode 27 will
+not sign that entitlement without a provisioning profile. Every other
+entitlement, the sandbox among them, is checked in the signed app. The
+Keychain group is checked in the entitlements file by `make check`, and in
+a signed build by item 7 of the Mac section of `LIVE-CHECKLIST.md`.
 
 ## Rules
 

@@ -5,6 +5,7 @@ Run as `python3 -I apps/ci/apple_config.py` with one of:
   --check-manifest FILE --platform P       check a privacy manifest (iOS, macOS)
   --signed-entitlements FILE --source FILE [--bundle-id ID]
                                            compare signed entitlements to the file
+  --strip-keychain-group FILE --out FILE   write FILE without keychain-access-groups
   --pick-simulator                         simctl JSON on stdin, prints a UDID
   --debug-marker DIR --expect present|absent
                                            scan a built Mac app's binaries for the
@@ -24,6 +25,10 @@ Shared/Sources outside `#if DEBUG`, so Release builds hold no developer-only UI.
 --check also requires the Mac entitlements to hold keychain-access-groups with
 exactly the app's own group, $(AppIdentifierPrefix) followed by EarshotMac's
 bundle id from project.yml, and refuses it in the iPhone file.
+--strip-keychain-group refuses a source without the sandbox and an --out inside
+the repository; check-apple.sh signs its ad-hoc Release Mac build from that
+copy, because Xcode 27 will not sign keychain-access-groups without a
+provisioning profile.
 """
 import argparse
 import json
@@ -192,6 +197,17 @@ def mac_keychain_group(project_yml: str) -> str | None:
     """APP_ID_PREFIX + target_bundle_id(project_yml, MAC_TARGET), or None."""
     bundle_id = target_bundle_id(project_yml, MAC_TARGET)
     return None if bundle_id is None else APP_ID_PREFIX + bundle_id
+
+
+def without_keychain_group(source: dict) -> tuple[dict, list[str]]:
+    """A new dict holding every key of `source` except KEYCHAIN_GROUPS, with the
+    same values, and the problems that forbid using it: one problem when
+    source[SANDBOX] is not True. `source` is not modified."""
+    problems = []
+    if source.get(SANDBOX) is not True:
+        problems.append(f"entitlements do not set {SANDBOX} to true; "
+                        "refusing to write a check copy")
+    return {k: v for k, v in source.items() if k != KEYCHAIN_GROUPS}, problems
 
 
 def compare_signed(signed: dict, source: dict, bundle_id: str | None = None) -> list[str]:
@@ -452,6 +468,8 @@ def main(argv=None) -> int:
     ap.add_argument("--check-manifest", metavar="FILE", type=Path)
     ap.add_argument("--platform", choices=["iOS", "macOS"])
     ap.add_argument("--signed-entitlements", metavar="FILE", type=Path)
+    ap.add_argument("--strip-keychain-group", metavar="FILE", type=Path)
+    ap.add_argument("--out", metavar="FILE", type=Path)
     ap.add_argument("--source", type=Path)
     ap.add_argument("--bundle-id", metavar="ID")
     ap.add_argument("--pick-simulator", action="store_true")
@@ -462,11 +480,12 @@ def main(argv=None) -> int:
     except SystemExit as e:
         return 2 if e.code else 0
     modes = [args.check, args.check_manifest is not None,
-             args.signed_entitlements is not None, args.pick_simulator,
+             args.signed_entitlements is not None,
+             args.strip_keychain_group is not None, args.pick_simulator,
              args.debug_marker is not None]
     if sum(modes) != 1:
         print("usage: give exactly one of --check, --check-manifest, --signed-entitlements, "
-              "--pick-simulator, --debug-marker",
+              "--strip-keychain-group, --pick-simulator, --debug-marker",
               file=sys.stderr)
         return 2
     if args.bundle_id is not None and not args.bundle_id.strip():
@@ -474,6 +493,9 @@ def main(argv=None) -> int:
         return 2
     if args.bundle_id is not None and args.signed_entitlements is None:
         print("--bundle-id is used only with --signed-entitlements", file=sys.stderr)
+        return 2
+    if args.out is not None and args.strip_keychain_group is None:
+        print("--out is used only with --strip-keychain-group", file=sys.stderr)
         return 2
     if args.check:
         return _report(check_tree(args.root))
@@ -491,6 +513,23 @@ def main(argv=None) -> int:
             print("--debug-marker needs --expect", file=sys.stderr)
             return 2
         return _report(debug_marker_problems(args.debug_marker, args.expect))
+    if args.strip_keychain_group is not None:
+        if args.out is None:
+            print("--strip-keychain-group needs --out", file=sys.stderr)
+            return 2
+        out = args.out.resolve()
+        if out == ROOT or ROOT in out.parents:
+            print("--out must be outside the repository", file=sys.stderr)
+            return 2
+        problems = []
+        source = _load_plist(args.strip_keychain_group, Path("."), problems)
+        if source is not None:
+            copy, more = without_keychain_group(source)
+            problems += more
+            if not problems:
+                with out.open("wb") as f:
+                    plistlib.dump(copy, f)
+        return _report(problems)
     if args.signed_entitlements is not None:
         if args.source is None:
             print("--signed-entitlements needs --source", file=sys.stderr)

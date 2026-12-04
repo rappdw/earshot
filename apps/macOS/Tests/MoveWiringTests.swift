@@ -53,7 +53,8 @@ import Testing
         return data
     }
 
-    /// A finished call the CLI recorded, with a transcript and notes.
+    /// A finished call the CLI recorded, with a transcript and notes. The transcript has two
+    /// speakers, because a one-speaker page is shown without speaker labels.
     @discardableResult
     private func meeting(_ folders: Folders, context: String?, name: String, title: String) throws -> URL {
         let url = folders.folder(context, name)
@@ -61,7 +62,7 @@ import Testing
         let record = #"{"title": "\#(title)", "mode": "call", "started_at": "2026-11-20T14:00:00Z", "ended_at": "2026-11-20T15:30:00Z", "duration_sec": null}"#
         try Data(record.utf8).write(to: url.appendingPathComponent("meeting.json"))
         try wav(seconds: 90).write(to: url.appendingPathComponent("far_remote.wav"))
-        let transcript = #"{"language": "en", "segments": [{"start": 1.0, "end": 3.0, "text": "hello there", "speaker": "REMOTE-1", "words": []}], "diarization": []}"#
+        let transcript = #"{"language": "en", "segments": [{"start": 1.0, "end": 3.0, "text": "hello there", "speaker": "REMOTE-1", "words": []}, {"start": 4.0, "end": 6.0, "text": "hi", "speaker": "YOU", "words": []}], "diarization": []}"#
         try Data(transcript.utf8).write(to: url.appendingPathComponent("transcript.json"))
         try Data("# Transcript\n\n**[00:00:01] REMOTE-1:** hello there\n".utf8)
             .write(to: url.appendingPathComponent("transcript.md"))

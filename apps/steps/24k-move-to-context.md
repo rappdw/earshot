@@ -662,3 +662,15 @@ Approved after verifier round 2 (2026-12-03):
   a Transcribe requested with no earmark configured, a move through
   `MacMeetingMover`, then a pass uploads and writes the transcript at the new
   key. It goes red when the mover's `transcriber.moved` call is removed.
+
+CI failure after commit a1fc69b (2026-12-03):
+
+- `MoveWiringTests.moveOneMeetingToBusiness` asserted that the detail
+  transcript contains "REMOTE-1: hello there". Cause: the test fixture, not
+  the app. The fixture's `transcript.json` had one speaker, and a
+  one-speaker transcript page is rendered without speaker labels
+  ("[00:00:01] hello there"; checked with `MacMeetingDetail.load` on Linux).
+  `LibraryWiringTests` passes with the same assertion because its fixture has
+  two speakers. The detail did reload at the new key (the earlier
+  `detail?.key` assertion passed). Fix: the fixture gets a second speaker
+  ("YOU"); the assertion is unchanged.

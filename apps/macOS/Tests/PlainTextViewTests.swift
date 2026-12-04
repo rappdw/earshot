@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import SwiftUI
 import Testing
 @testable import EarshotMac
 
@@ -25,6 +26,22 @@ import Testing
         #expect(view.usesFindBar)
         #expect(view.textContainerInset == NSSize(width: 12, height: 12))
         #expect(view.textContainer?.widthTracksTextView == true)
+    }
+
+    @Test func scrollViewDoesNotAdjustInsetsForTheToolbar() {
+        let scroll = PlainTextView.makeScrollView()
+        #expect(!scroll.automaticallyAdjustsContentInsets)
+        #expect(scroll.contentInsets.top == 0)
+        #expect(scroll.contentInsets.left == 0)
+        #expect(scroll.contentInsets.bottom == 0)
+        #expect(scroll.contentInsets.right == 0)
+    }
+
+    @Test func fittingSizeFollowsTheProposal() {
+        #expect(PlainTextView.fittingSize(for: .zero) == .zero)
+        #expect(PlainTextView.fittingSize(for: ProposedViewSize(width: 300, height: 200)) == CGSize(width: 300, height: 200))
+        #expect(PlainTextView.fittingSize(for: .unspecified) == PlainTextView.idealSize)
+        #expect(PlainTextView.fittingSize(for: ProposedViewSize(width: 300, height: nil)) == CGSize(width: 300, height: 240))
     }
 
     @Test func urlTextHasNoLinkAttribute() throws {

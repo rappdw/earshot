@@ -58,6 +58,8 @@ extension MacLibraryModel {
         await openDetailTask?.value
     }
 
+    /// The ids (meeting keys) of the list's rows, in order.
+    var rowIDsForTesting: [String] { rows.map(\.id) }
     var rowTitlesForTesting: [String] { rows.map(\.title) }
 
     /// Whether Delete Recording is offered for the row with this key; nil when there is no such row.

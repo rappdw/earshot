@@ -43,6 +43,7 @@ struct MeetingDetailView: View {
                 PlainTextView(text: detail.notesText)
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .task(id: detail.key + "\u{0}" + detail.playbackFiles.map(\.path).joined(separator: "\u{0}")) {
             playback.load(key: detail.key, files: detail.playbackFiles)
         }
@@ -51,28 +52,41 @@ struct MeetingDetailView: View {
             ToolbarItemGroup {
                 Button(panel.summarizeTitle) { model.summarize(key: detail.key) }
                     .disabled(!model.canSummarize(detail))
-                Button("Rename\u{2026}", action: requestRename)
-                Button("Delete\u{2026}", action: requestDelete)
-                Button("Reveal in Finder") { model.revealInFinder(key: detail.key) }
-                Button("Copy Recording Pointer") { model.copyRecordingPointer(key: detail.key) }
+                MeetingMoreMenu(perform: perform)
             }
+        }
+    }
+
+    private func perform(_ action: MeetingMoreAction) {
+        switch action {
+        case .rename: requestRename()
+        case .copyRecordingPointer: model.copyRecordingPointer(key: detail.key)
+        case .revealInFinder: model.revealInFinder(key: detail.key)
+        case .delete: requestDelete()
         }
     }
 
     @ViewBuilder
     private func header(_ panel: SummaryPanel) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(verbatim: detail.title.isEmpty ? "Untitled" : detail.title)
+            let shownTitle = detail.title.isEmpty ? "Untitled" : detail.title
+            Text(verbatim: shownTitle)
                 .font(.title2)
-                .fixedSize(horizontal: false, vertical: true)
+                .lineLimit(Self.titleLineLimit)
+                .truncationMode(.tail)
+                .help(Text(verbatim: shownTitle))
             Text(verbatim: summaryLine)
                 .font(.callout)
                 .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .help(Text(verbatim: summaryLine))
             if let line = model.transcriptionLine(key: detail.key) {
                 HStack {
                     Text(verbatim: line.text)
                         .foregroundStyle(line.isFailure ? Color.red : Color.primary)
-                        .fixedSize(horizontal: false, vertical: true)
+                        .lineLimit(Self.statusLineLimit)
+                        .truncationMode(.tail)
+                        .help(Text(verbatim: line.text))
                     if line.canRetry {
                         Button("Retry") { model.retryTranscription(key: detail.key) }
                     }
@@ -82,16 +96,22 @@ struct MeetingDetailView: View {
                 Text(verbatim: notice)
                     .font(.callout)
                     .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .lineLimit(Self.statusLineLimit)
+                    .truncationMode(.tail)
+                    .help(Text(verbatim: notice))
             }
             if let status = panel.statusText {
                 Text(verbatim: status)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .lineLimit(Self.statusLineLimit)
+                    .truncationMode(.tail)
+                    .help(Text(verbatim: status))
             }
             ForEach(Array(panel.failureLines.enumerated()), id: \.offset) { index, line in
                 Text(verbatim: line)
                     .foregroundStyle(index == 0 ? Color.red : Color.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .lineLimit(Self.statusLineLimit)
+                    .truncationMode(.tail)
+                    .help(Text(verbatim: line))
             }
         }
         .padding([.horizontal, .top])
@@ -103,4 +123,11 @@ struct MeetingDetailView: View {
             .filter { !$0.isEmpty }
             .joined(separator: "  \u{00B7}  ")
     }
+}
+
+extension MeetingDetailView {
+    /// Lines of the title before it is truncated.
+    static let titleLineLimit = 2
+    /// Lines of each status, notice and failure line before it is truncated.
+    static let statusLineLimit = 2
 }

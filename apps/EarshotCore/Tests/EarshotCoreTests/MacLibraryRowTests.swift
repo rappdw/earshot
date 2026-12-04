@@ -145,4 +145,34 @@ struct MacLibraryRowTests {
             #expect(byTitle["Bare"]?.hasTranscriptionJob == false)
         }
     }
+
+    @Test func rowOrderIsTheSameOnEveryScan() throws {
+        try F.withDirectory { dir in
+            let business = dir.appendingPathComponent("business", isDirectory: true)
+            let personal = dir.appendingPathComponent("personal", isDirectory: true)
+            for url in [business, personal] {
+                try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+            }
+            func record(_ title: String, _ started: String?) -> Data {
+                F.record(title: title, startedAt: started, endedAt: nil, durationSec: nil)
+            }
+            let same = "2026-11-05T09:00:00Z"
+            let files = ["transcript.json": F.transcriptJSON(segments: [])]
+            try F.meeting("2026-11-05_090000_b", in: business, record: record("B", same), files: files)
+            try F.meeting("2026-11-05_090000_p", in: personal, record: record("P", same), files: files)
+            try F.meeting("2026-11-05_090000_same", in: business, record: record("S1", same), files: files)
+            try F.meeting("2026-11-05_090000_same", in: personal, record: record("S2", same), files: files)
+            try F.meeting("2026-11-04_090000_r", in: dir, record: record("R", "2026-11-04T09:00:00Z"), files: files)
+            try F.meeting("notes-only", in: dir, record: record("N", nil), files: files)
+            let lib = library(dir)
+            let first = MacLibraryRow.rows(from: try lib.scan(), section: .all).map(\.id)
+            let second = MacLibraryRow.rows(from: try lib.scan(), section: .all).map(\.id)
+            #expect(first == second)
+            #expect(first == [
+                "business/2026-11-05_090000_same", "personal/2026-11-05_090000_same",
+                "personal/2026-11-05_090000_p", "business/2026-11-05_090000_b",
+                "2026-11-04_090000_r", "notes-only",
+            ])
+        }
+    }
 }

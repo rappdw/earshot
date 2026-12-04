@@ -66,7 +66,8 @@ never as part of a step.
 | G1 | earmark ships `POST /v1/calls` and `GET /v1/whoami` (contract 1.2, earmark step 39); `apps/contract/api-v1.md` is replaced with the 1.2 text | earmark, then main session | done |
 | G2 | earmark ships per-person tokens (contract 1.3, earmark step 40); `apps/contract/api-v1.md` is replaced with the 1.3 text | earmark, then main session | done |
 | G3 | The step 18 spike records system audio and the mic from the sandboxed Mac app on a real Mac | operator | done |
-| G4 | The iPhone section of `apps/LIVE-CHECKLIST.md` passes on a TestFlight build | operator | waiting |
+| G4 | The iPhone section of `apps/LIVE-CHECKLIST.md` passes on a TestFlight build; narrowed by the operator on 2026-12-04 to the items passed in that sitting (see "G4 sitting record" in `apps/LIVE-CHECKLIST.md`) | operator | done |
+| G4a | The iPhone checks deferred or failed in the 2026-12-04 G4 sitting (listed in "G4 sitting record") pass on a TestFlight build, after issues #48 to #53 are dealt with | operator | waiting |
 | G5 | The Mac section of `apps/LIVE-CHECKLIST.md` passes on a TestFlight build | operator | waiting |
 
 Status is `waiting` or `done`.

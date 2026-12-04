@@ -460,6 +460,42 @@ done; the operator (or the main session) flips it in `apps/PLAN.md`.
 
 Gate G4 is yours.
 
+### G4 sitting record (2026-12-04)
+
+TestFlight build 0.1.0 (3), built from `apps` at step 24k; Xcode Debug build
+for part A. The operator narrowed G4 to the items that passed and moved the
+rest to gate G4a.
+
+Passed (G4):
+- Items 1 to 18. Item 5: first install. Item 9: the operator's certificate
+  is publicly issued, so the TLS message was produced by checking against the
+  Spark's IP address instead (issue #53). Item 13: the debug quit fired, iOS
+  kept and retried the upload across a VPN outage, one POST, Done; the two
+  log lines could not be read because they are info level (issue #52) and
+  Console did not stream from the phone.
+- Items 20, 21 and 24. Item 22 with AirPods only (no wired headphones).
+- Step 24h H2 and H3 (Check and Save worked; nothing new in Passwords).
+
+Failed (G4a, after the fix):
+- Item 25: "Uploading 100%" instead of "Waiting for earmark"; it finished
+  with one POST when earmark returned (issue #48).
+- Step 24h H1: Bitwarden is not offered on the token field (issue #49).
+
+Deferred (G4a):
+- Items 19, 23, 26 to 47.
+- Step 24d (largest text sizes, VoiceOver), step 24e E1 to E9, step 24f F1
+  to F5, step 24 F1 to F4, F6, F8 and F9 (iPhone).
+
+Other findings: issues #50 (title field keyboard), #51 (test plists left in
+the container), #53 (checklist wording for items 9, 13 and 25).
+
+### Gate G4a
+
+Run the "Failed" and "Deferred" items above on a TestFlight build made after
+issues #48, #49 and #53 are closed, with items 9, 13 and 25 as reworded.
+Every one passes; then the operator (or the main session on the operator's
+word) sets G4a to done in `apps/PLAN.md`.
+
 ## Mac (gate G5)
 
 One sitting of about 9.5 hours, including a 2-hour recording (part I) during

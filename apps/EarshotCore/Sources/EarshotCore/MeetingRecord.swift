@@ -162,6 +162,12 @@ public struct MeetingRecord: Sendable, Equatable {
         json["stop_reason"] = .string(stopReason)
     }
 
+    /// "context" = context.rawValue, in place when present, else appended last;
+    /// nil removes the key. Every other field stays where it was.
+    public mutating func setContext(_ context: MeetingContext?) {
+        json[Self.contextKey] = context.map { .string($0.rawValue) }
+    }
+
     /// files = {"far_remote", "near_me", "monitor_stereo"} in that order (nil as null);
     /// the "files" key keeps its position.
     public mutating func setFiles(_ files: Files) {

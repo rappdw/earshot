@@ -202,6 +202,20 @@ public actor MacTranscriber {
         reserved.remove(id)
     }
 
+    /// The meeting `old` now lives at `new`. Moves the in-process request
+    /// (requested), the pending retry and the held status to `new`, drops
+    /// info[old], and shows `old`'s row as gone (itemChanged with .notNeeded)
+    /// when there was one. The next pass makes `new`'s row. The caller holds
+    /// reservations on both keys.
+    public func moved(from old: String, to new: String) async {
+        if requested.remove(old) != nil { requested.insert(new) }
+        if pendingRetries.remove(old) != nil { pendingRetries.insert(new) }
+        if let status = held.removeValue(forKey: old) { held[new] = status }
+        if let jobID = lastJobID.removeValue(forKey: old) { lastJobID[new] = jobID }
+        info[old] = nil
+        await setStatus(old, .notNeeded)
+    }
+
     /// The current rows, newest first.
     public func items() -> [MacTranscriptionItem] {
         rows.values.sorted(by: MacTranscriptionItem.newestFirst)
@@ -263,12 +277,14 @@ public actor MacTranscriber {
             await process(entry, id: id, isInPerson: isInPerson, converts: converts, settings: settings,
                           client: client, retryRequested: retrying.contains(id))
         }
-        requested.formIntersection(seen)
+        // A reserved meeting may be mid-move: its request and held status wait
+        // for moved(from:to:) to carry them to the new key.
+        requested.formIntersection(seen.union(reserved))
         for id in Array(rows.keys) where !seen.contains(id) {
-            held[id] = nil
+            if !reserved.contains(id) { held[id] = nil }
             await setStatus(id, .notNeeded)
         }
-        for id in Array(held.keys) where !seen.contains(id) { held[id] = nil }
+        for id in Array(held.keys) where !seen.contains(id) && !reserved.contains(id) { held[id] = nil }
     }
 
     /// A non-Mac meeting is taken when the user asked for it in this process,

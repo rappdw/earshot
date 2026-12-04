@@ -260,8 +260,9 @@ which a Python test and a Swift test both check):
   and `files` (`far_remote`, `near_me`, `monitor_stereo`). A field that does
   not apply is `null`. Reading and rewriting keeps every field, known or not,
   in its place. One field of the apps' own (step 24f): `context`,
-  `"business"` or `"personal"`, after `files`, written only by the iPhone
-  (4.3). It is optional: a reader treats a missing field, `null`, or any
+  `"business"` or `"personal"`, after `files`, written by the iPhone (4.3)
+  and by the Mac's Move to (4.15, step 24k), which sets it to the new
+  context or removes it for the meetings folder itself. It is optional: a reader treats a missing field, `null`, or any
   other value as no context, so a meeting without it behaves as before. The
   CLI never writes it and reads `meeting.json` only through `dict.get`, so
   it tolerates it. On the Mac the folder decides a meeting's context (4.6);
@@ -1074,8 +1075,9 @@ Pinned by step 21. EarshotCore decides (`MacMeetingsLocation`,
   the rest. Selecting a meeting never rescans and never changes the list's
   order.
 - **Toolbar** (step 24i). The open meeting's toolbar holds Summarize and a
-  More ("…") menu: Rename…, Copy Recording Pointer, Reveal in Finder, a
-  divider, Delete…. The row's context menu is separate and unchanged.
+  More ("…") menu: Rename…, Move to (a submenu, 4.15), Copy Recording
+  Pointer, Reveal in Finder, a divider, Delete…. The row's context menu is
+  separate; since step 24k it also has Move to (4.15).
 - **Reveal in Finder** selects the meeting folder in Finder.
 - **Copy recording pointer** puts exactly `earshot rec`'s line on the
   pasteboard: `**Recording**: ` then the meeting folder's absolute path as the
@@ -1176,6 +1178,68 @@ Pinned by step 24e. EarshotCore decides (`MeetingAudioRemoval`,
   plain text set as a string, with no link attribute; selection and Copy
   work as before. A `transcript.md` shown because `transcript.json` is
   missing has no timestamps to tap.
+
+### 4.15 Moving a meeting to another context (Mac)
+
+Pinned by step 24k. EarshotCore decides (`MacMeetingMover`,
+`MeetingMoveMenu`, `MacTranscriber.moved(from:to:)`,
+`PhoneSummarizer.reserve(folderName:)` and `moved(from:to:)`); the app wires
+it. The iPhone has one folder and no move.
+
+- **Where.** A "Move to" submenu with Business, Personal and Other (the
+  meetings folder itself), in the More menu (4.12) and in the list's context
+  menu. The list allows several selected rows (Shift and Command click); the
+  context menu acts on the selected rows when the clicked row is one of them,
+  else on the clicked row. With one row it holds the usual items with Move to
+  after Rename…; with several, only Move to, and the detail says "N meetings
+  selected.". A destination is disabled when every meeting acted on is
+  already in it. Search and Pending keep single selection.
+- **What a move is.** The meeting folder is renamed with one `rename(2)`
+  from its parent (the meetings folder, `business/` or `personal/`) to the
+  destination, which is created first when missing. Nothing is copied, so a
+  crash leaves the folder in exactly one of the two places. `FileManager`'s
+  move is not used: it copies across volumes. A destination on another
+  volume (`EXDEV`) is refused. Then `meeting.json`, when it exists and can be
+  read, is rewritten atomically with `context` set to the new context, or
+  removed for the meetings folder itself, every other field in place; it is
+  not written when already right, and never created. If that write fails the
+  folder is renamed back and the move fails with nothing changed. A crash
+  between the rename and the write leaves the old `context`; the folder
+  decides on the Mac (4.6), and the next move writes it.
+- **Refusals**, each with its message and nothing changed. The app first
+  refuses the whole move while an import is writing (4.4), and a meeting that
+  another move, a delete, a Delete Recording or a rename of this window is
+  still changing (those refuse while a move holds it). Then, per meeting, in
+  this order: the folder is gone; it is already in the destination; the recording is
+  unfinished or the CLI is still recording into it (4.6); it is being
+  delivered (4.12); a folder named `business` or `personal` would go to the
+  meetings folder itself; the destination already has an entry of that name
+  (reported, both left alone); a transcription job runs for it (the
+  transcriber's reservation, 4.12, taken for the old and the new key); a
+  summary job runs for it (the summarizer's reservation, taken the same
+  way); the destination is on another volume (found by the rename). The Mac
+  has no Share, so nothing else holds a meeting.
+- **Several meetings** move one at a time, in the list's order. When some are
+  refused the alert says "Moved M of N meetings to <destination>." and one
+  line per refused meeting (its title, verbatim, and the reason). Those
+  already in the destination are left as they are and counted as moved.
+- **What follows the move.** The job state files move with the folder, and
+  request keys read only file names, sizes and mtimes, which a rename does
+  not change, so a saved transcription or summary job resumes (the CLI's
+  too). The transcriber moves its in-process request (4.13's Transcribe) and
+  held status to the new key and drops the old row; the summarizer moves its
+  held and shown status. Passes keep the requests and held statuses of
+  reserved keys. Playback of a moved meeting is closed before the move; the
+  detail reopens under the new key with a new player. The selection follows:
+  each moved key is replaced by its new key, unless the user changed the
+  selection meanwhile. The list, the sidebar counts, a running search, a
+  transcription pass and a summary pass are run again.
+- **The CLI.** It lists the meetings folder, `business/` and `personal/` (the
+  default roots), so it lists a moved meeting in its new place and resumes
+  its `.earmark.json`. A CLI command that is running on the folder while it
+  moves loses its path: its next write fails and it stops; the job stays on
+  earmark and is collected by running the command again on the new path.
+  The app cannot see such a run, so it cannot refuse it.
 
 ## 5. Privacy and security rules
 

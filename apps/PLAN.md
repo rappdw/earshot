@@ -44,6 +44,7 @@ the planner's job, written to `apps/steps/NN-<slug>.md`.
 | 24e | Meeting rows and playback | 24d | done |
 | 24f | Context selector | 24e | done |
 | 24g | Fake mktemp on macOS 27 | 24c | done |
+| 24j | Transcript cleanup race | 24g | done |
 | 25 | Retire the command-line tool | 23, 24c, G5 | todo |
 
 Status is `todo` or `done`. A step is ready when it is `todo` and everything it
@@ -1145,6 +1146,50 @@ check-core / check-apple tests, if they do).
 - No change to the scripts under `apps/ci/` that the tests exercise.
 - `make check` and CI pass. LIVE-CHECKLIST: the operator re-runs `make check`
   on macOS 27.
+
+## Step 24j: Transcript cleanup race
+
+Added by the main session on 2026-12-03 from the operator's decision ("run
+in the order you feel is appropriate", 2026-12-03), after CI on step 24h's
+pull request (#44, run 47230358441) failed twice in code 24h did not touch.
+
+**Finding.** `EarshotCore` test
+`MacTranscriberRaceTests.aCLIWriterRacingTheCleanupNeverLosesItsJSON`
+(`MacTranscriberRaceTests.swift:355` and `:357`) fails on the CI macOS job,
+on both attempts:
+
+    transcript.json is missing: iteration 321, writer atomicConcurrent,
+    delay 122us, md blocked true, folder [".earmark.json",
+    ".transcript.json.discard-<UUID>", "far_remote.flac", "meeting.json",
+    "transcript.md"]
+    a discard file was left: (same iteration)
+
+The Mac transcriber's cleanup, racing a command-line writer that writes
+`transcript.json` atomically, can move the writer's fresh `transcript.json`
+aside into a `.transcript.json.discard-*` file and leave it there. That loses
+the writer's transcript JSON: a real, if rare, data-loss bug, not only a test
+flake. It had passed on every earlier run; the timing on the current runner
+now hits it reliably enough to block every merge.
+
+**Goal.** The cleanup never loses a `transcript.json` that another writer
+placed, and never leaves a discard file, under any interleaving the test
+explores (and the specific one above).
+
+**Build.** The Mac transcriber's cleanup path in `EarshotCore` (find it from
+the test), the race test only if it must be made deterministic for the
+failing interleaving (never weakened), and `apps/DESIGN.md` if the cleanup's
+documented rule changes.
+
+**Acceptance.**
+- The root cause is identified and stated in the plan, with the exact
+  interleaving that loses the file.
+- A deterministic test reproduces that interleaving (fails before the fix,
+  passes after), in addition to the existing randomized race test, which
+  stays with its iteration count and assertions unchanged.
+- The fix keeps the existing guarantees the race suite and cleanup tests
+  check (no stale JSON of ours left behind, the user's Markdown left alone).
+- The randomized test passes many times in a row locally (state how many),
+  and `make check` and CI pass.
 
 ## Step 25: Retire the command-line tool
 

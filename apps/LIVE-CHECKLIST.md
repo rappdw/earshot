@@ -1558,3 +1558,26 @@ working in Terminal for M6.
       Import) and, while it is still writing, choose Move to on another meeting.
       → "earshot is importing a meeting. Try again when the import is finished."; nothing moved.
       After the import finishes, the same move works.
+
+## Step 24l: iPhone title keyboard
+
+Run on the iPhone with a TestFlight build made after step 24l was merged,
+at the G4a sitting. Delete the meetings these make afterwards.
+
+- [ ] **S1.** Tap the title field, type "Keyboard test". → The keyboard's
+      Return key reads "Done". Tap Done. → The keyboard goes down; the field
+      still says "Keyboard test".
+- [ ] **S2.** Tap the title field so the keyboard is up, then tap Record. →
+      The keyboard goes down at once and the recording starts; the
+      recordings list is visible below the panel.
+- [ ] **S3.** While it records, tap the title field and change the title to
+      "Keyboard test two", then tap Pause. → The keyboard goes down. Tap the
+      field again, then Resume. → It goes down again.
+- [ ] **S4.** Tap the title field (keyboard up), then tap Stop. → The keyboard
+      goes down, the title field is empty, and the row is titled "Keyboard
+      test two".
+- [ ] **S5.** Tap the title field, then drag the recordings list down (or
+      up). → The keyboard goes down as soon as the list moves; the field
+      keeps its text.
+- [ ] **S6.** iPhone item 23's first part (type "Call test" while
+      recording, then a call). → It passes as written; the row is "Call test".

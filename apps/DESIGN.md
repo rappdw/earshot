@@ -331,6 +331,12 @@ Pinned by step 13 (iPhone recording):
   wraps: the buttons sit side by side, stack when the words do not fit, and
   show only their icons when even one word does not fit, with the word kept
   for VoiceOver.
+- **Title keyboard** (step 24l, iPhone). The title field's Return key reads
+  Done and lowers the keyboard, keeping the text. Tapping Record, Pause,
+  Resume or Stop lowers it first, and so does starting to drag the list.
+  Lowering the keyboard never changes the title: what was typed, before or
+  during the recording, is the meeting's title, and Stop empties the field
+  as before.
 - **Context selector** (step 24f; both apps, EarshotCore's `RecordingChoice`).
   It sets where the next recording goes. On the iPhone it is a Business /
   Personal segmented control in its own row right under the title field. On

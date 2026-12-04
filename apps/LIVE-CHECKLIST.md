@@ -1422,3 +1422,30 @@ Run on your Mac (macOS 27) after step 24g is merged.
 
 - [ ] In the repo, run `make check`. → It exits 0; the unittest summary ends
       with `OK`, with no `test_fake_ignores_tmpdir_without_a_template` failure.
+
+## Step 24h: Token AutoFill
+
+Run with TestFlight builds made after step 24h was merged. Have the earmark
+token saved as an entry in Bitwarden (or your AutoFill provider), with
+Bitwarden enabled under AutoFill & Passwords on each device.
+
+iPhone
+- [ ] **H1.** Settings > change server (or a fresh install) to reach the token
+      field, tap it. → The keyboard's bar offers Passwords / a key. Tap it,
+      choose Bitwarden, search for the earmark entry and pick it. → The field
+      fills (dots).
+- [ ] **H2.** Check, then Save. → "earmark accepted the address and the
+      token.", and the app goes on as before. If iOS offers to save the
+      password, note the wording and choose Not Now.
+- [ ] **H3.** Swipe earshot away and reopen. → It opens ready (the token is in
+      the Keychain); no new entry appeared in the Passwords app.
+
+Mac
+- [ ] **H4.** Reach the token field (Settings > change server, or first run)
+      and click it. → A passwords pop-up or key icon is offered. Choose the
+      earmark entry from Bitwarden (or note which providers are offered; if
+      Bitwarden is not, paste the token as before).
+- [ ] **H5.** Check, then Save. → Accepted, and the app goes on as before. If
+      macOS offers to save the password, note it and decline.
+- [ ] **H6.** Quit and reopen earshot. → It opens ready; no new entry appeared
+      in the Passwords app.

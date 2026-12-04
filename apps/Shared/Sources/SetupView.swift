@@ -75,11 +75,13 @@ struct SetupView: View {
     @ViewBuilder private var tokenField: some View {
         #if os(iOS)
         SecureField(tokenPlaceholder, text: $model.tokenText)
+            .textContentType(.password)
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
             .privacySensitive()
         #else
         SecureField(tokenPlaceholder, text: $model.tokenText)
+            .textContentType(.password)
             .autocorrectionDisabled()
             .privacySensitive()
         #endif

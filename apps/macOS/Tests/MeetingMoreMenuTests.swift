@@ -5,7 +5,7 @@ import Testing
 struct MeetingMoreMenuTests {
     @Test func itemsAndOrder() {
         #expect(MeetingMoreAction.sections.flatMap { $0 }.map(\.title)
-            == ["Rename\u{2026}", "Copy Recording Pointer", "Reveal in Finder", "Delete\u{2026}"])
+            == ["Rename\u{2026}", "Move to", "Copy Recording Pointer", "Reveal in Finder", "Delete\u{2026}"])
     }
 
     @Test func everyActionAppearsOnce() {

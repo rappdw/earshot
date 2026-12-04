@@ -58,6 +58,8 @@ public actor PhoneSummarizer {
     private var taskTokens: [String: UUID] = [:]
     private var passRunning = false
     private var rerun = false
+    /// Keys a move holds: no task starts for them and a pass leaves them alone.
+    private var reserved: Set<String> = []
 
     public init(environment: PhoneSummarizerEnvironment) {
         env = environment
@@ -68,6 +70,10 @@ public actor PhoneSummarizer {
     /// The Summarize tap. Returns once the job's task is spawned or a status is shown.
     /// `folderName` is the meeting's key.
     public func summarize(folderName: String) async {
+        if reserved.contains(folderName) {
+            env.logger.info("summarize: the meeting is being moved")
+            return
+        }
         guard let root = await env.locator.root(), let folder = env.locator.folder(folderName, root) else {
             env.logger.info("summarize: no such meeting")
             return
@@ -109,6 +115,30 @@ public actor PhoneSummarizer {
         await setStatus(folderName, .none)
     }
 
+    /// False when a task runs for the key; else marks it reserved (true).
+    /// Idempotent while reserved. While reserved, summarize(folderName:) logs
+    /// and returns, and a pass skips the key.
+    public func reserve(folderName: String) -> Bool {
+        if tasks[folderName] != nil { return false }
+        reserved.insert(folderName)
+        return true
+    }
+
+    /// No-op without a reservation.
+    public func endReservation(folderName: String) {
+        reserved.remove(folderName)
+    }
+
+    /// Moves held[old] to held[new] and the shown status: statusChanged(old, .none)
+    /// then statusChanged(new, status) when old showed one.
+    public func moved(from old: String, to new: String) async {
+        if let status = held.removeValue(forKey: old) { held[new] = status }
+        guard let shown = statusMap.removeValue(forKey: old) else { return }
+        await env.statusChanged(old, SummaryStatus.none)
+        statusMap[new] = shown
+        await env.statusChanged(new, shown)
+    }
+
     /// The status of each folder that shows one.
     public func statuses() -> [String: SummaryStatus] { statusMap }
 
@@ -138,6 +168,10 @@ public actor PhoneSummarizer {
         var handled = Set<String>()
         for entry in scan.entries {
             let name = env.locator.key(entry)
+            if reserved.contains(name) {
+                handled.insert(name)
+                continue
+            }
             guard entry.hasSummaryJob || held[name] != nil else { continue }
             let folder = entry.folder
             let saved = Self.savedState(folder)
@@ -155,7 +189,7 @@ public actor PhoneSummarizer {
                 currentKey: key, held: held[name], tapped: false)
             await act(SummaryPlan.decide(facts), key: name, folder: folder, client: client, input: input)
         }
-        for name in Array(statusMap.keys) where !handled.contains(name) && tasks[name] == nil {
+        for name in Array(statusMap.keys) where !handled.contains(name) && tasks[name] == nil && !reserved.contains(name) {
             held[name] = nil
             await setStatus(name, .none)
         }

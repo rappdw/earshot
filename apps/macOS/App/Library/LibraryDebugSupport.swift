@@ -67,6 +67,23 @@ extension MacLibraryModel {
         rows.first { $0.id == key }?.canDeleteRecording
     }
 
+    /// "<id>:<title>:<enabled|disabled>" for each Move to choice of these meetings.
+    func moveChoicesForTesting(_ keys: [String]) -> [String] {
+        moveChoices(for: Set(keys)).map { "\($0.id):\($0.title):\($0.isEnabled ? "enabled" : "disabled")" }
+    }
+
+    /// Moves the meetings, then waits for the rescan and the detail reload it causes.
+    func moveAndWaitForTesting(_ keys: [String], to destinationID: String) async -> Bool {
+        let ok = await move(keys: Set(keys), to: destinationID)
+        await openRefreshTask?.value
+        await openDetailTask?.value
+        return ok
+    }
+
+    func selectManyForTesting(_ keys: [String]) { selectMany(Set(keys)) }
+    var selectedKeysForTesting: [String] { selectedKeys.sorted() }
+    func setImportingForTesting(_ importing: Bool) { isImporting = { importing } }
+
     /// The file names the open meeting's player would open, in order.
     var detailPlaybackFileNamesForTesting: [String] {
         detail?.playbackFiles.map(\.lastPathComponent) ?? []

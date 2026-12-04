@@ -143,25 +143,18 @@ struct MacLibraryView: View {
             MacPendingView { key, title in deleteTarget = EditTarget(id: key, title: title) }
                 .navigationSplitViewColumnWidth(min: 300, ideal: 380)
         } else {
-            List(selection: selectionBinding) {
+            List(selection: Binding<Set<String>>(
+                get: { model.selectedKeys },
+                set: { model.selectMany($0) })
+            ) {
                 ForEach(model.rows) { row in
                     MeetingRowView(row: row)
                         .tag(row.id)
-                        .contextMenu {
-                            Button(row.hasNotes ? "Summarize again" : "Summarize") { model.summarize(key: row.id) }
-                                .disabled(!row.hasTranscript)
-                            Button("Rename\u{2026}") { renameTarget = EditTarget(id: row.id, title: row.title) }
-                            Button("Copy Recording Pointer") { model.copyRecordingPointer(key: row.id) }
-                            Button("Reveal in Finder") { model.revealInFinder(key: row.id) }
-                            Divider()
-                            if row.canDeleteRecording {
-                                Button("Delete Recording\u{2026}") {
-                                    audioDeleteTarget = EditTarget(id: row.id, title: row.title)
-                                }
-                            }
-                            Button("Delete\u{2026}") { deleteTarget = EditTarget(id: row.id, title: row.title) }
-                        }
                 }
+            }
+            // The selected rows when the menu starts on one of them, else the clicked row.
+            .contextMenu(forSelectionType: String.self) { keys in
+                rowMenu(keys)
             }
             .navigationSplitViewColumnWidth(min: 260, ideal: 320)
             .overlay {
@@ -177,11 +170,63 @@ struct MacLibraryView: View {
         Binding(get: { model.selection }, set: { model.select($0) })
     }
 
+    // MARK: Row menu
+
+    /// One row: the usual items, with Move to after Rename. Several rows: only Move to.
+    @ViewBuilder
+    private func rowMenu(_ keys: Set<String>) -> some View {
+        if keys.count == 1, let key = keys.first {
+            if let row = model.rows.first(where: { $0.id == key }) {
+                Button(row.hasNotes ? "Summarize again" : "Summarize") { model.summarize(key: row.id) }
+                    .disabled(!row.hasTranscript)
+                Button("Rename\u{2026}") { renameTarget = EditTarget(id: row.id, title: row.title) }
+                moveMenu(keys)
+                Button("Copy Recording Pointer") { model.copyRecordingPointer(key: row.id) }
+                Button("Reveal in Finder") { model.revealInFinder(key: row.id) }
+                Divider()
+                if row.canDeleteRecording {
+                    Button("Delete Recording\u{2026}") {
+                        audioDeleteTarget = EditTarget(id: row.id, title: row.title)
+                    }
+                }
+                Button("Delete\u{2026}") { deleteTarget = EditTarget(id: row.id, title: row.title) }
+            } else {
+                moveMenu(keys)
+            }
+        } else if keys.count > 1 {
+            moveMenu(keys)
+        }
+    }
+
+    private func moveMenu(_ keys: Set<String>) -> some View {
+        Menu {
+            ForEach(model.moveChoices(for: keys)) { choice in
+                Button {
+                    move(keys, to: choice.id)
+                } label: {
+                    Text(verbatim: choice.title)
+                }
+                .disabled(!choice.isEnabled)
+            }
+        } label: {
+            Text(verbatim: MacLibraryModel.moveMenuTitle)
+        }
+    }
+
+    /// Playback of each meeting stops first, as for a delete.
+    private func move(_ keys: Set<String>, to destinationID: String) {
+        for key in keys { playback.close(key: key) }
+        Task { _ = await model.move(keys: keys, to: destinationID) }
+    }
+
     // MARK: Detail
 
     @ViewBuilder
     private var detailPane: some View {
-        if let detail = model.detail {
+        if let text = model.selectionCountText {
+            Text(verbatim: text)
+                .foregroundStyle(.secondary)
+        } else if let detail = model.detail {
             MeetingDetailView(
                 model: model, detail: detail,
                 requestRename: { renameTarget = EditTarget(id: detail.key, title: detail.title) },

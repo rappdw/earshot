@@ -24,6 +24,8 @@ final class MacBundleImportModel {
     }
 
     private(set) var stage: Stage?
+    /// True while a meeting is being written into the meetings folder; a move waits for it.
+    var isWorking: Bool { stage == .working }
     /// "business", "personal" or "root" (RecordingDestination.stagingFolderName), preset per file.
     var destination = "root"
 

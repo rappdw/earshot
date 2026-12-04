@@ -52,7 +52,10 @@ struct MeetingDetailView: View {
             ToolbarItemGroup {
                 Button(panel.summarizeTitle) { model.summarize(key: detail.key) }
                     .disabled(!model.canSummarize(detail))
-                MeetingMoreMenu(perform: perform)
+                MeetingMoreMenu(moveChoices: model.moveChoices(for: [detail.key]), move: { destinationID in
+                    playback.close(key: detail.key)
+                    Task { _ = await model.move(keys: [detail.key], to: destinationID) }
+                }, perform: perform)
             }
         }
     }
@@ -60,6 +63,7 @@ struct MeetingDetailView: View {
     private func perform(_ action: MeetingMoreAction) {
         switch action {
         case .rename: requestRename()
+        case .move: break
         case .copyRecordingPointer: model.copyRecordingPointer(key: detail.key)
         case .revealInFinder: model.revealInFinder(key: detail.key)
         case .delete: requestDelete()

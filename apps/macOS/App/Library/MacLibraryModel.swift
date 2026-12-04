@@ -96,6 +96,14 @@ final class MacLibraryModel {
         let seekMap: TranscriptSeekMap
     }
 
+    /// One entry of the Move to submenu. Foundation types only.
+    struct MoveChoice: Identifiable, Equatable {
+        /// "business", "personal" or "root".
+        let id: String
+        let title: String
+        let isEnabled: Bool
+    }
+
     /// The transcription line of the open meeting, when there is one to show.
     struct TranscriptionLine: Equatable {
         let text: String
@@ -104,6 +112,8 @@ final class MacLibraryModel {
     }
 
     static let goneText = "This meeting is no longer in the meetings folder."
+    /// "Move to"
+    static let moveMenuTitle = MeetingMoveMenu.title
     /// The sidebar's Pending item. Not a MacLibrarySection: the pending view has its own list.
     static let pendingSectionID = "pending"
 
@@ -114,6 +124,8 @@ final class MacLibraryModel {
     private(set) var searchRows: [SearchRow] = []
     private(set) var searchSummary = ""
     private(set) var selection: String?
+    /// Every selected row of the list. One key matches `selection`; several leave `selection` nil.
+    private(set) var selectedKeys: Set<String> = []
     private(set) var detail: Detail?
     /// Shown instead of the detail after the open meeting left the folder.
     private(set) var goneNotice: String?
@@ -124,6 +136,12 @@ final class MacLibraryModel {
     @ObservationIgnored private var scan: LibraryScan?
     /// Called with each successful scan, after the rows are rebuilt.
     @ObservationIgnored var onScan: (@MainActor (LibraryScan) -> Void)?
+    /// True while an import is writing (the window's importer); a move waits for it.
+    @ObservationIgnored var isImporting: @MainActor () -> Bool = { false }
+    /// Counts the selections the user made, so a move can tell if the user chose again meanwhile.
+    @ObservationIgnored private var userSelectionChanges = 0
+    /// Meetings a move, delete, Delete Recording or rename of this window is changing now.
+    @ObservationIgnored private var busyKeys: Set<String> = []
     private var statuses: [String: SummaryStatus] = [:]
 
     @ObservationIgnored private let transcription: MacTranscriptionModel
@@ -375,6 +393,10 @@ final class MacLibraryModel {
             } else {
                 dropSelection(gone: true)
             }
+        } else if selectedKeys.count > 1 {
+            let present = Set(result.entries.map { MacMeetingsLocation.key(for: $0) })
+            let kept = selectedKeys.intersection(present)
+            if kept != selectedKeys { setSelection(many: kept) }
         }
         startWatcherIfNeeded(root: root)
     }
@@ -388,6 +410,8 @@ final class MacLibraryModel {
     }
 
     private func dropSelection(gone: Bool) {
+        if let key = selection { selectedKeys.remove(key) }
+        if !gone { selectedKeys = [] }
         selection = nil
         detail = nil
         detailTask?.cancel()
@@ -450,13 +474,47 @@ final class MacLibraryModel {
     // MARK: Selection and detail
 
     func select(_ key: String?) {
+        userSelectionChanges += 1
+        setSelection(key)
+    }
+
+    /// The list's multi-selection. One key: select(key). None: select(nil).
+    /// Several: no open meeting, and the keys are held in `selectedKeys`.
+    func selectMany(_ keys: Set<String>) {
+        userSelectionChanges += 1
+        setSelection(many: keys)
+    }
+
+    private func setSelection(_ key: String?) {
         goneNotice = nil
         guard let key else {
             dropSelection(gone: false)
             return
         }
         selection = key
+        selectedKeys = [key]
         reloadDetail()
+    }
+
+    private func setSelection(many keys: Set<String>) {
+        switch keys.count {
+        case 0:
+            setSelection(nil)
+        case 1:
+            setSelection(keys.first)
+        default:
+            selection = nil
+            detail = nil
+            detailTask?.cancel()
+            detailGeneration += 1
+            goneNotice = nil
+            selectedKeys = keys
+        }
+    }
+
+    /// "2 meetings selected." when several rows are selected, else nil.
+    var selectionCountText: String? {
+        selectedKeys.count >= 2 ? MeetingMoveMenu.selectionText(count: selectedKeys.count) : nil
     }
 
     private func reloadDetail() {
@@ -596,6 +654,12 @@ final class MacLibraryModel {
 
     /// True when the title was saved; a refusal is shown in `message`.
     func rename(key: String, to title: String) async -> Bool {
+        if busyKeys.contains(key) {
+            message = MacMeetingMoveError.beingChanged.message
+            return false
+        }
+        busyKeys.insert(key)
+        defer { busyKeys.remove(key) }
         guard let editor = makeEditor() else {
             message = MacMeetingEditError.notFound.message
             return false
@@ -621,6 +685,12 @@ final class MacLibraryModel {
 
     /// True when the meeting was deleted; a refusal is shown in `message`.
     func delete(key: String) async -> Bool {
+        if busyKeys.contains(key) {
+            message = MacMeetingMoveError.beingChanged.message
+            return false
+        }
+        busyKeys.insert(key)
+        defer { busyKeys.remove(key) }
         guard let editor = makeEditor() else {
             message = MacMeetingEditError.notFound.message
             return false
@@ -649,6 +719,12 @@ final class MacLibraryModel {
     /// Delete Recording: removes the meeting's audio and keeps everything else.
     /// True when the audio was removed; a refusal is shown in `message`.
     func deleteRecording(key: String) async -> Bool {
+        if busyKeys.contains(key) {
+            message = MacMeetingMoveError.beingChanged.message
+            return false
+        }
+        busyKeys.insert(key)
+        defer { busyKeys.remove(key) }
         guard let editor = makeEditor() else {
             message = AudioRemovalError.notFound.message(for: .mac)
             return false
@@ -671,6 +747,63 @@ final class MacLibraryModel {
             if isSearching { await search() }
         }
         return failure == nil
+    }
+
+    // MARK: Move to another context
+
+    /// The Move to submenu's entries for these meetings.
+    func moveChoices(for keys: Set<String>) -> [MoveChoice] {
+        MeetingMoveMenu.choices(forKeys: Array(keys)).map {
+            MoveChoice(id: $0.id, title: $0.title, isEnabled: $0.isEnabled)
+        }
+    }
+
+    /// The keys in the order the list shows them; keys not in the list follow, sorted.
+    private func inListOrder(_ keys: Set<String>) -> [String] {
+        let listed = libraryRows.map(\.id).filter { keys.contains($0) }
+        let rest = keys.subtracting(listed).sorted {
+            $0.unicodeScalars.lexicographicallyPrecedes($1.unicodeScalars) { $0.value < $1.value }
+        }
+        return listed + rest
+    }
+
+    /// Moves each meeting to "business", "personal" or "root" (the meetings folder itself).
+    /// True when every meeting moved (or was already there) and every meeting.json
+    /// was updated; a refusal or warning is shown in `message`.
+    func move(keys: Set<String>, to destinationID: String) async -> Bool {
+        guard let destination = RecordingDestination(stagingFolderName: destinationID), !keys.isEmpty else {
+            return false
+        }
+        if isImporting() {
+            message = MacMeetingMoveError.beingImported.message
+            return false
+        }
+        if !busyKeys.isDisjoint(with: keys) {
+            message = MacMeetingMoveError.beingChanged.message
+            return false
+        }
+        guard let root = rootProvider() else {
+            message = MacMeetingMoveError.notFound.message
+            return false
+        }
+        busyKeys.formUnion(keys)
+        let ordered = inListOrder(keys)
+        let before = selectedKeys
+        let mark = userSelectionChanges
+        let mover = MacMeetingMover(
+            root: root, staging: MacRecordingStaging(applicationSupport: support), timeZone: timeZone,
+            clock: SystemClock(), transcriber: transcription.transcriber, summarizer: summarizer)
+        let report = await Task.detached { await mover.move(keys: ordered, to: destination) }.value
+        for _ in report.moved { logger.info("meeting moved") }
+        for _ in report.refused { logger.info("meeting move refused") }
+        message = report.message
+        if userSelectionChanges == mark { setSelection(many: report.followingSelection(before)) }
+        refresh()
+        transcription.runPass()
+        runSummaryPass()
+        if isSearching { await search() }
+        busyKeys.subtract(keys)
+        return report.refused.isEmpty && report.moved.allSatisfy { $0.recordUpdated }
     }
 
     // MARK: Finder and pasteboard

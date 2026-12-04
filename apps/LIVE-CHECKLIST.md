@@ -183,8 +183,9 @@ are used by later items.
       Covers: RELEASE.
 - [ ] **16.** Open earshot. → the setup screen. Enter the URL and the item 3
       token, tap Check. → "earmark accepted the address and the token." No
-      "Save Password" prompt and no password AutoFill on the token field at
-      any point. Save. → the main screen with Settings. Swipe earshot away
+      iOS may offer Passwords / AutoFill on the token field (using it, as in
+      Step 24h H1, is fine). If iOS offers to save a password, choose Not Now
+      (no iCloud). Save. → the main screen with Settings. Swipe earshot away
       and reopen. → the main screen, not setup.
       Covers: D4, D3.
 - [ ] **17.** Settings. → "A token is stored on this device." and no token
@@ -611,7 +612,8 @@ in the Keychain (replaced in item 15), earmark up.
       frontmost the menu bar has no Debug menu, and Option-Command-R opens
       nothing. Choose… → the panel opens in `~/Notes/meetings` with New
       Folder; choose `~/Notes/meetings`. Enter the URL and the item 3 token
-      (no password AutoFill offered on the token field), Check → "earmark
+      (macOS may offer password AutoFill on the token field; using it, as in
+      Step 24h H4, is fine; if it offers to save a password, decline), Check → "earmark
       accepted the address and the token.", Save → the library window. Quit
       earshot and open it again → straight to the library. Cmd-, → Meetings
       folder `~/Notes/meetings`, "A token is stored on this device.",
@@ -1474,7 +1476,49 @@ you have one.
 - [ ] **L6.** The toolbar of an open meeting. → Summarize (or Summarize again)
       and a "…" button, nothing hidden behind ">>" at the smallest width.
 - [ ] **L7.** Click "…". → Rename…, Copy Recording Pointer, Reveal in Finder,
-      a divider, Delete…. Rename… renames; Copy Recording Pointer then paste in
-      TextEdit gives the `**Recording**: …/` line; Reveal in Finder selects the
-      folder; Delete… asks before deleting (Cancel). Right-click a row. → the
-      same menu as before this build.
+      a divider, Delete…. (Since step 24k there is also Move to after Rename…;
+      see the Step 24k section.) Rename… renames; Copy Recording Pointer then
+      paste in TextEdit gives the `**Recording**: …/` line; Reveal in Finder
+      selects the folder; Delete… asks before deleting (Cancel). Right-click a
+      row. → the same items as before this build, plus Move to after Rename…
+      (see the Step 24k section).
+
+## Step 24k: Move a meeting to another context
+
+Run with a TestFlight Mac build made after step 24k was merged. Have at least
+four meetings under Other (the meetings folder itself). Keep `earshot list`
+working in Terminal for M6.
+
+- [ ] **M1.** Select a meeting under Other. Click "…", then Move to. → Business,
+      Personal and Other are listed; Other is greyed. Choose Business. → The row
+      leaves Other, the detail stays on the meeting with "Business" in its date
+      line, Business's count is one higher and Other's one lower (Other is gone
+      at 0). In Finder the folder is in `business/`, and `meeting.json` has
+      `"context": "business"` after `files`.
+- [ ] **M2.** Command-click three meetings, then right-click one of them and
+      choose Move to, Personal. → All three move; before the move the detail said
+      "3 meetings selected." and the three stay selected afterwards. Right-click
+      a row that is not selected. → The menu is that row's own (Summarize,
+      Rename…, Move to, Copy Recording Pointer, Reveal in Finder, Delete…).
+- [ ] **M3.** Move those three back to Other. → They return to the meetings
+      folder itself, and `meeting.json` has no `context` field.
+- [ ] **M4.** Start a transcription (Pending, Transcribe). While it shows
+      Uploading or Transcribing, choose Move to, Business. → "This meeting is
+      being transcribed. Try again when it is finished."; nothing moved. Do the
+      same while a Summarize runs. → "This meeting is being summarized. …".
+- [ ] **M5.** In Finder, make an empty folder `business/<the meeting's folder
+      name>`, then move the meeting to Business. → "A folder with the same name
+      is already there. Neither folder was changed."; both folders are as they
+      were. Remove the empty folder.
+- [ ] **M6.** Open a moved meeting. → It plays (both channels of a call), the
+      transcript and notes show, and a click on a timestamp seeks. In Terminal,
+      `earshot list` shows the meeting under its new folder.
+- [ ] **M7.** Play a meeting, then move it. → Playback stops; the detail shows
+      the meeting again, ready to play from 0.
+- [ ] **M8.** Select three meetings and move them to Personal while one of them
+      is being transcribed. → "Moved 2 of 3 meetings to Personal." and a line
+      for the one that stayed, with its title and the reason.
+- [ ] **M9.** Start importing a `.earshotmeeting` bundle (double-click one, then
+      Import) and, while it is still writing, choose Move to on another meeting.
+      → "earshot is importing a meeting. Try again when the import is finished."; nothing moved.
+      After the import finishes, the same move works.

@@ -47,6 +47,7 @@ the planner's job, written to `apps/steps/NN-<slug>.md`.
 | 24h | Token AutoFill | 24g | done |
 | 24j | Transcript cleanup race | 24g | done |
 | 24i | Mac library layout | 24j | done |
+| 24k | Move a meeting to another context | 24i | done |
 | 25 | Retire the command-line tool | 23, 24c, G5 | todo |
 
 Status is `todo` or `done`. A step is ready when it is `todo` and everything it
@@ -1287,6 +1288,62 @@ cause, tests, `apps/DESIGN.md` (the Mac window section), and
 - LIVE-CHECKLIST: a "Step 24i" section: window at minimum size and larger,
   sidebar fully visible, header and player visible, click several meetings
   (list stays put, header matches the row), the More menu actions work.
+- `make check`, `make check-apple` and CI pass.
+
+## Step 24k: Move a meeting to another context
+
+Added by the main session on 2026-12-03 from the operator's request ("I also
+need to be able to change a meeting classification (right now they are all
+'other')") and decision ("run in the order you feel is appropriate",
+2026-12-03), with the proposal put to the operator that day.
+
+**Finding.** A meeting's context on the Mac is the folder it is in: the
+meetings folder itself ("Other"), `business/` or `personal/`. The operator's
+existing meetings were recorded by the CLI into the meetings folder itself,
+so all show under Other. The Mac app chooses the folder only for new
+recordings (Save to) and imports; nothing moves an existing meeting.
+
+**Goal.** On the Mac, the operator can move one or several meetings to
+Business, Personal or Other from the library.
+
+**Build.** EarshotCore (a mover beside `MacMeetingEditor`, and whatever the
+library, pending jobs and playback need to follow a move), the Mac library
+(`apps/macOS/App/Library/`: the row context menu and step 24i's More menu,
+which is built from `MeetingMoreAction` for this purpose; multi-selection in
+the list if not already supported), tests, `apps/DESIGN.md` (the context /
+library / editing sections) and `apps/LIVE-CHECKLIST.md`.
+
+**Acceptance.**
+- A "Move to" submenu with Business, Personal and Other (the meetings folder
+  itself), in the row context menu and in the More menu; the meeting's
+  current context is shown and disabled. It applies to every selected
+  meeting when several are selected (the list allows multi-selection for
+  this).
+- A move renames the meeting's folder between the meetings folder,
+  `business/` and `personal/`, keeping everything in it (audio, transcript,
+  notes, `meeting.json`, `.earmark.json` and other job state). The optional
+  `context` field in `meeting.json` (step 24f) is set to the new context, or
+  removed for Other, so the field and the folder never disagree.
+- Refused, with a reason shown and nothing changed, while the meeting is
+  recording or staged, transcribing, summarizing, uploading, being shared,
+  or being imported. A folder of the same name at the destination is
+  reported and both are left alone (the import's collision rule). A partial
+  multi-move reports which meetings moved and which did not.
+- Anything keyed by the meeting's location (pending transcription or
+  summary jobs, playback, the open detail, the selection) follows the move
+  or is safely reset; a pending earmark job resumes rather than restarting.
+  The selection follows the moved meeting.
+- The sidebar counts and lists update after a move.
+- The move is crash-safe: an interruption leaves the meeting in exactly one
+  of the two places, never both and never neither (state how, e.g. a single
+  `rename(2)` on the same volume, `meeting.json` written atomically after).
+- iPhone: out of scope (it has one folder; its context is chosen at
+  recording, step 24f).
+- App test code does not import EarshotCore.
+- LIVE-CHECKLIST: a "Step 24k" section: move one meeting Other to Business,
+  several at once to Personal, back to Other; a refused move while
+  transcribing; a name collision; the moved meeting still plays, shows its
+  transcript and notes, and the old CLI still lists it.
 - `make check`, `make check-apple` and CI pass.
 
 ## Step 25: Retire the command-line tool

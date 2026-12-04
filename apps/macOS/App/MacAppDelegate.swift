@@ -32,7 +32,9 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate {
                                       timeZone: .current)
         pending.connect()
         self.pending = pending
-        self.importer = MacBundleImportModel(library: library, transcription: transcription, app: app)
+        let importer = MacBundleImportModel(library: library, transcription: transcription, app: app)
+        self.importer = importer
+        library.isImporting = { [weak importer] in importer?.isWorking ?? false }
         let playback = PlaybackModel(recordingInProgress: { [weak recorder] in
             recorder.map { $0.activity != .idle } ?? false
         })

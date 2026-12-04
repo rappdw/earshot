@@ -22,6 +22,17 @@ struct PlainTextView: NSViewRepresentable {
         (Self.textView(in: scrollView) as? SeekableTextView)?.onClickIndex = onClickIndex
     }
 
+    /// The size reported for a proposal: the proposal itself, with unspecified
+    /// dimensions taken from `idealSize`. Fully flexible, from zero up.
+    static let idealSize = CGSize(width: 320, height: 240)
+    static func fittingSize(for proposal: ProposedViewSize) -> CGSize {
+        proposal.replacingUnspecifiedDimensions(by: idealSize)
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSScrollView, context: Context) -> CGSize? {
+        Self.fittingSize(for: proposal)
+    }
+
     @MainActor
     static func makeScrollView() -> NSScrollView {
         let scrollView = NSScrollView()
@@ -29,6 +40,8 @@ struct PlainTextView: NSViewRepresentable {
         scrollView.hasHorizontalScroller = false
         scrollView.autohidesScrollers = true
         scrollView.borderType = .noBorder
+        scrollView.automaticallyAdjustsContentInsets = false
+        scrollView.contentInsets = NSEdgeInsets(top: 0, left: 0, bottom: 0, right: 0)
 
         let size = scrollView.contentSize
         let textView = SeekableTextView(frame: NSRect(x: 0, y: 0, width: size.width, height: size.height))

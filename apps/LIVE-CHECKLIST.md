@@ -1449,3 +1449,32 @@ Mac
       macOS offers to save the password, note it and decline.
 - [ ] **H6.** Quit and reopen earshot. → It opens ready; no new entry appeared
       in the Passwords app.
+
+## Step 24i: Mac library layout
+
+Run with a TestFlight Mac build made after step 24i was merged. Have at least
+ten meetings, including a two-channel call with a skipped-channel notice if
+you have one.
+
+- [ ] **L1.** Drag the library window to its smallest size. → The sidebar shows
+      All meetings, Business, Personal (Other if you have any) and Pending, all
+      below the window buttons; the list's first row is below the toolbar.
+- [ ] **L2.** At that size, select a meeting. → Its title, date line and the
+      player (bar, times, back 15, play, forward 15) are all visible below the
+      toolbar, then Transcript / Notes and the text. A long title ends with "…";
+      hover it to read it all.
+- [ ] **L3.** Make the window large (full screen too), then small again. → At
+      every size the same holds; nothing is under the toolbar.
+- [ ] **L4.** Scroll the list partway down and click five meetings in turn,
+      including the call with a notice and one with no audio. → The list does
+      not move or re-sort, the clicked row stays highlighted where it was, and
+      the title at the top of the right pane is the clicked row's title.
+- [ ] **L5.** Switch to another app, then click a meeting in earshot's list. →
+      Same as L4: nothing moves.
+- [ ] **L6.** The toolbar of an open meeting. → Summarize (or Summarize again)
+      and a "…" button, nothing hidden behind ">>" at the smallest width.
+- [ ] **L7.** Click "…". → Rename…, Copy Recording Pointer, Reveal in Finder,
+      a divider, Delete…. Rename… renames; Copy Recording Pointer then paste in
+      TextEdit gives the `**Recording**: …/` line; Reveal in Finder selects the
+      folder; Delete… asks before deleting (Cancel). Right-click a row. → the
+      same menu as before this build.

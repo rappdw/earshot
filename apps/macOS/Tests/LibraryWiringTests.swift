@@ -87,10 +87,12 @@ enum LibraryEarmark {
     /// A call the CLI recorded: `.wav` audio, an old transcript with `REMOTE-1`, notes.
     @discardableResult
     private func cliMeeting(_ folders: Folders, context: String? = "business", name: String = folderName,
-                            transcribed: Bool = true) throws -> URL {
+                            transcribed: Bool = true, startedAt: String? = "2026-11-20T14:00:00Z",
+                            title: String = "Vendor call") throws -> URL {
         let url = folders.folder(context, name)
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-        let record = #"{"title": "Vendor call", "mode": "call", "started_at": "2026-11-20T14:00:00Z", "ended_at": "2026-11-20T15:30:00Z", "duration_sec": null}"#
+        let started = startedAt.map { "\"\($0)\"" } ?? "null"
+        let record = #"{"title": "\#(title)", "mode": "call", "started_at": \#(started), "ended_at": "2026-11-20T15:30:00Z", "duration_sec": null}"#
         try Data(record.utf8).write(to: url.appendingPathComponent("meeting.json"))
         try wav(seconds: 90).write(to: url.appendingPathComponent("far_remote.wav"))
         if transcribed {
@@ -130,6 +132,40 @@ enum LibraryEarmark {
         #expect(transcript.contains("YOU: hi"))
         #expect(library.detailNotesForTesting == Self.notesText)
         #expect(library.detail?.durationText == "1:30")
+        #expect(StubURLProtocol.requests(host: host).isEmpty)
+    }
+
+    @Test func selectingMeetingsKeepsTheListAndStartsNoRescan() async throws {
+        let folders = try Folders()
+        defer { folders.cleanUp() }
+        let host = "select.earmark.example.invalid"
+        _ = StubURLProtocol.register(host: host, handler: LibraryEarmark.summaries())
+        defer { StubURLProtocol.unregister(host: host) }
+        let same = "2026-11-05T09:00:00Z"
+        try cliMeeting(folders, context: "business", name: "2026-11-05_090000_b", startedAt: same, title: "Business one")
+        try cliMeeting(folders, context: "personal", name: "2026-11-05_090000_p", startedAt: same, title: "Personal one")
+        try cliMeeting(folders, context: nil, name: "2026-11-04_090000_r", startedAt: "2026-11-04T09:00:00Z", title: "Root one")
+        try cliMeeting(folders, context: "business", name: "2026-11-03_090000_n", startedAt: nil, title: "No start")
+
+        let library = model(folders, host: host)
+        defer { library.releasePasteboardForTesting() }
+        await library.refreshAndWaitForTesting()
+        let order = library.rowIDsForTesting
+        #expect(order.count == 4)
+        for id in order.reversed() {
+            library.select(id)
+            #expect(library.openRefreshTask == nil)
+            await library.openDetailTask?.value
+            #expect(library.rowIDsForTesting == order)
+            #expect(library.selection == id)
+            #expect(library.detail?.key == id)
+            #expect(library.detail?.title == library.rows.first { $0.id == id }?.title)
+        }
+        let last = try #require(order.first)
+        await library.refreshAndWaitForTesting()
+        #expect(library.rowIDsForTesting == order)
+        #expect(library.selection == last)
+        #expect(library.detail?.key == last)
         #expect(StubURLProtocol.requests(host: host).isEmpty)
     }
 

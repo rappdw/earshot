@@ -46,6 +46,7 @@ the planner's job, written to `apps/steps/NN-<slug>.md`.
 | 24g | Fake mktemp on macOS 27 | 24c | done |
 | 24h | Token AutoFill | 24g | done |
 | 24j | Transcript cleanup race | 24g | done |
+| 24i | Mac library layout | 24j | done |
 | 25 | Retire the command-line tool | 23, 24c, G5 | todo |
 
 Status is `todo` or `done`. A step is ready when it is `todo` and everything it
@@ -1227,6 +1228,66 @@ documented rule changes.
   check (no stale JSON of ours left behind, the user's Markdown left alone).
 - The randomized test passes many times in a row locally (state how many),
   and `make check` and CI pass.
+
+## Step 24i: Mac library layout
+
+Added by the main session on 2026-12-03 from the operator's reports on the
+TestFlight Mac build 0.1.0 (3) (macOS 27.2.1) and decision ("run in the
+order you feel is appropriate", 2026-12-03). Lettered before 24j but run
+after it, because 24j had to unblock CI first.
+
+**Findings** (operator screenshot and words, 2026-12-03):
+1. The meeting pane's top is drawn under the window toolbar: the player's
+   scrub bar and times (and the skip-15 button) show through behind the
+   toolbar buttons, and the meeting header above the player is not visible
+   at all. The pane begins at the Transcript / Notes picker.
+2. The sidebar (All meetings, Business, Personal, Other, Pending) is also
+   pushed up: "Other" and "Pending" sit under the traffic-light buttons and
+   the rest are out of view. The operator: "I think the whole ui is
+   scrolling up out of the viewport", and "the classifications (left
+   section) mostly scroll out of viewport to who knows where".
+3. Clicking a meeting makes the middle list appear to re-sort or jump, so
+   "it gets super confusing what meeting (center section) the transcript
+   (right section) is for". The library's order is `MeetingLibrary.newestFirst`
+   (start time), which does not depend on selection, so the cause is to be
+   found (a rebuilt list that loses its scroll position, a selection that
+   changes identity, a rescan triggered by opening a meeting, or the layout
+   bug above).
+4. The meeting toolbar holds five actions (Summarize, Rename, Delete, Reveal
+   in Finder, Copy Recording Pointer) plus search; at a normal window width
+   the last one overflows into `>>` and the buttons crowd the content.
+
+**Goal.** The Mac library window lays out within its viewport at any window
+size from its minimum (820 x 520) up, and clicking a meeting never moves the
+list or loses track of which meeting is open.
+
+**Build.** `apps/macOS/App/Library/` (MacLibraryView, MeetingDetailView,
+PlainTextView as needed), `apps/Shared/Sources/Playback/PlaybackControls.swift`
+only if its layout causes it, EarshotCore only if the list model is the
+cause, tests, `apps/DESIGN.md` (the Mac window section), and
+`apps/LIVE-CHECKLIST.md`.
+
+**Acceptance.**
+- The cause of findings 1 and 2 is identified in the plan (for example
+  content placed under the toolbar or title bar, or a pane whose ideal
+  height exceeds the window and overflows upward), and fixed so that the
+  sidebar, list and meeting pane all start below the toolbar, with the
+  meeting header and player fully visible, at the minimum window size and
+  larger.
+- The cause of finding 3 is identified. Selecting a meeting keeps the list
+  order and its scroll position; the selected row stays visible and
+  highlighted; the right pane's header shows that meeting's title. A test
+  pins whatever can be pinned (for example the list model's order and
+  identity are unchanged by selection, opening a meeting does not trigger a
+  rescan that reorders).
+- The meeting toolbar shows Summarize and one "..." (More) menu holding
+  Rename..., Delete..., Reveal in Finder and Copy Recording Pointer, with the
+  same enablement as today; the row context menu is unchanged.
+- App test code does not import EarshotCore.
+- LIVE-CHECKLIST: a "Step 24i" section: window at minimum size and larger,
+  sidebar fully visible, header and player visible, click several meetings
+  (list stays put, header matches the row), the More menu actions work.
+- `make check`, `make check-apple` and CI pass.
 
 ## Step 25: Retire the command-line tool
 

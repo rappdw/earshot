@@ -197,23 +197,36 @@ struct MacLibraryView: View {
 }
 
 /// One meeting in the list.
-private struct MeetingRowView: View {
+struct MeetingRowView: View {
     let row: MacLibraryModel.Row
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(verbatim: row.title.isEmpty ? "Untitled" : row.title)
+            let title = row.title.isEmpty ? "Untitled" : row.title
+            Text(verbatim: title)
                 .font(.headline)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .help(Text(verbatim: title))
             Text(verbatim: [row.dateText, row.durationText, row.contextName ?? ""]
                 .filter { !$0.isEmpty }
                 .joined(separator: "  \u{00B7}  "))
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            if !row.statusText.isEmpty {
+                .lineLimit(1)
+            // Always one line, so a row's height never depends on its status.
+            // A single space, because an empty Text can measure as zero height.
+            if row.statusText.isEmpty {
+                Text(verbatim: " ")
+                    .font(.caption)
+                    .lineLimit(1)
+            } else {
                 Text(verbatim: row.statusText)
                     .font(.caption)
                     .foregroundStyle(row.isFailure ? Color.red : Color.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .help(Text(verbatim: row.statusText))
             }
         }
         .padding(.vertical, 2)

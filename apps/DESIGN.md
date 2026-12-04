@@ -1018,7 +1018,9 @@ Pinned by step 21. EarshotCore decides (`MacMeetingsLocation`,
   context, and one status line: the transcription status (4.11, Mac wording)
   while one is shown and not Done; else the summary status (Mac wording);
   else "Not transcribed" without `transcript.json`; else "Summarized" with
-  `notes.md`; else nothing.
+  `notes.md`; else nothing. The status line is always one line (blank
+  when empty), truncated with the full text as a tooltip, so a row's height
+  never changes with its status (step 24i).
 - **Detail.** The transcript is `transcript.json` as `TranscriptPage` lines
   (speaker labels verbatim, `REMOTE-1` and the like included, shown when
   there is more than one speaker); when `transcript.json` is missing or
@@ -1064,6 +1066,16 @@ Pinned by step 21. EarshotCore decides (`MacMeetingsLocation`,
 - **Player** (step 24e). The detail shows 4.14's player above the
   Transcript / Notes picker, or "Audio removed" when the meeting has no
   channel audio. A click on a transcript line's `[HH:MM:SS]` jumps there.
+- **Layout** (step 24i). The window's minimum is 820 x 520 and everything
+  lays out within it: no column has a minimum height that depends on its
+  text. The detail's title is at most 2 lines and each status, notice or
+  failure line at most 2 lines, each truncated with the full text as a
+  tooltip; the detail is top-aligned and the transcript or notes view takes
+  the rest. Selecting a meeting never rescans and never changes the list's
+  order.
+- **Toolbar** (step 24i). The open meeting's toolbar holds Summarize and a
+  More ("…") menu: Rename…, Copy Recording Pointer, Reveal in Finder, a
+  divider, Delete…. The row's context menu is separate and unchanged.
 - **Reveal in Finder** selects the meeting folder in Finder.
 - **Copy recording pointer** puts exactly `earshot rec`'s line on the
   pasteboard: `**Recording**: ` then the meeting folder's absolute path as the

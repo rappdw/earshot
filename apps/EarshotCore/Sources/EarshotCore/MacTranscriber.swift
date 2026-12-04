@@ -604,20 +604,25 @@ public actor MacTranscriber {
 
     /// transcript.json, then transcript.md, each published without replacing a
     /// file. Only a transcript.json this call published, and that is still the
-    /// same file, is removed when transcript.md then fails.
+    /// same file, is removed when transcript.md then fails. The temporary that
+    /// published transcript.json keeps its link until the write ends, so the
+    /// file has two names while it may still be renamed or removed.
     private func publish(_ document: TranscriptDocument, in folder: MeetingFolder) -> Stored {
         let jsonURL = folder.fileURL(MeetingFolder.transcriptJSONFileName)
         let markdownURL = folder.fileURL(MeetingFolder.transcriptMarkdownFileName)
         if Self.isFile(jsonURL) { return .existing }
         env.writeHook?(.beforeJSON)
         let identity: ExclusiveFile.Identity
+        var held: URL?
+        defer { ExclusiveFile.release(held) }
         let jsonData = Data(document.jsonText().utf8)
         let linker: (String, String) -> Int32 = env.linkFile ?? { link($0, $1) }
         do {
-            switch try ExclusiveFile.publish(jsonData, to: jsonURL, linkFile: linker) {
+            switch try ExclusiveFile.publish(jsonData, to: jsonURL, holding: true, linkFile: linker) {
             case .exists: return .existing
-            case .published(let published, let viaRename):
+            case .published(let published, let viaRename, let link):
                 identity = published
+                held = link
                 if viaRename { env.logger.info("exclusive link unavailable, using rename") }
             }
         } catch {
@@ -628,7 +633,7 @@ public actor MacTranscriber {
             let markdown = Data(document.markdown(folderName: folder.name).utf8)
             switch try ExclusiveFile.publish(markdown, to: markdownURL, linkFile: linker) {
             case .exists: return .existing   // someone else wrote the md: keep it and our json
-            case .published(_, let viaRename):
+            case .published(_, let viaRename, _):
                 if viaRename { env.logger.info("exclusive link unavailable, using rename") }
                 return .ours
             }
@@ -636,9 +641,11 @@ public actor MacTranscriber {
             // A json without its md would read as finished; Retry fetches the result again.
             // Removed only if it is still the file, with the bytes, this call wrote.
             let hook = env.writeHook
-            let result = ExclusiveFile.removeIfUnchanged(jsonURL, identity: identity, expected: jsonData) {
+            let result = ExclusiveFile.removeIfUnchanged(jsonURL, identity: identity, expected: jsonData,
+                                                         held: held) {
                 hook?(.discarding)
             }
+            held = nil   // removeIfUnchanged released it
             if result == .keptHidden { env.logger.error("kept a transcript file the app did not write") }
             return .failed
         }

@@ -222,6 +222,154 @@ struct MacTranscriberRaceTests {
         #expect(names.contains(".notes.md.tmp-OLD"))
     }
 
+    @Test func heldLinkIsReleasedWhenOurJSONIsGoneBeforeTheCleanup() async throws {
+        let h = try MacTranscriberHarness(); defer { h.cleanup() }
+        let folder = try h.inPersonMeeting()
+        let json = folder.fileURL("transcript.json")
+        try FileManager.default.createDirectory(at: folder.fileURL("transcript.md"), withIntermediateDirectories: true)
+        h.writeHook = { step in
+            if step == .betweenFiles { try? FileManager.default.removeItem(at: json) }
+        }
+        h.scriptSingleDone()
+        await h.settle(h.transcriber())
+        #expect(h.statuses(of: folder).last == .failed(.couldNotSave))
+        let names = TestEnv.contents(folder.url)
+        #expect(names.allSatisfy { !$0.contains(".transcript.json.tmp-") }, "\(names)")
+        #expect(!names.contains("transcript.json"))
+    }
+
+    @Test func heldLinkIsReleasedWhenTheSwappedFileIsLinkedBack() async throws {
+        let h = try MacTranscriberHarness(); defer { h.cleanup() }
+        let folder = try h.inPersonMeeting()
+        try FileManager.default.createDirectory(at: folder.fileURL("transcript.md"), withIntermediateDirectories: true)
+        let dir = folder.url
+        h.writeHook = { step in
+            guard step == .discarding else { return }
+            let hidden = ((try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? [])
+                .filter { $0.hasPrefix(".transcript.json.discard-") }
+            for name in hidden { try? Data("cli json".utf8).write(to: dir.appendingPathComponent(name)) }
+        }
+        h.scriptSingleDone()
+        await h.settle(h.transcriber())
+        #expect(try text(folder.fileURL("transcript.json")) == "cli json")
+        let names = TestEnv.contents(folder.url)
+        #expect(names.allSatisfy { !$0.contains(".transcript.json.tmp-") }, "\(names)")
+    }
+
+    @Test func heldLinkIsReleasedWhenTheSwappedFileStaysHidden() async throws {
+        let h = try MacTranscriberHarness(); defer { h.cleanup() }
+        let folder = try h.inPersonMeeting()
+        let json = folder.fileURL("transcript.json")
+        try FileManager.default.createDirectory(at: folder.fileURL("transcript.md"), withIntermediateDirectories: true)
+        let dir = folder.url
+        h.writeHook = { step in
+            guard step == .discarding else { return }
+            let hidden = ((try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? [])
+                .filter { $0.hasPrefix(".transcript.json.discard-") }
+            for name in hidden { try? Data("cli json".utf8).write(to: dir.appendingPathComponent(name)) }
+            try? Data("newer cli json".utf8).write(to: json)
+        }
+        h.scriptSingleDone()
+        await h.settle(h.transcriber())
+        let names = TestEnv.contents(folder.url)
+        #expect(names.filter { $0.hasPrefix(".transcript.json.discard-") }.count == 1)
+        #expect(names.allSatisfy { !$0.contains(".transcript.json.tmp-") }, "\(names)")
+    }
+
+    // MARK: A writer that follows our file to its current path
+
+    private func following(_ h: MacTranscriberHarness, _ folder: MeetingFolder,
+                           lookUp: Set<MacTranscriptWriteStep>, resolve: Set<MacTranscriptWriteStep>,
+                           finishAt: Set<MacTranscriptWriteStep> = [])
+        throws -> PathFollowingAtomicWriter {
+        let writer = PathFollowingAtomicWriter(target: folder.fileURL("transcript.json"))
+        try FileManager.default.createDirectory(at: folder.fileURL("transcript.md"), withIntermediateDirectories: true)
+        h.writeHook = { step in
+            if lookUp.contains(step) { writer.lookUp() }
+            if resolve.contains(step) { writer.resolvePath() }
+            if finishAt.contains(step) { writer.finish(Data("cli json".utf8)) }
+        }
+        return writer
+    }
+
+    private func expectKept(_ h: MacTranscriberHarness, _ folder: MeetingFolder) throws {
+        #expect(try text(folder.fileURL("transcript.json")) == "cli json")
+        let names = TestEnv.contents(folder.url)
+        #expect(names.allSatisfy { !$0.contains(".discard-") }, "\(names)")
+        #expect(names.allSatisfy { !$0.contains(".transcript.json.tmp-") }, "\(names)")
+        #expect(h.statuses(of: folder).last == .failed(.couldNotSave))
+        #expect(h.notices.isEmpty)
+    }
+
+    @Test func aWriterFollowingOurFileToItsHiddenNameKeepsItsJSON() async throws {
+        let h = try MacTranscriberHarness(); defer { h.cleanup() }
+        let folder = try h.inPersonMeeting()
+        let writer = try following(h, folder, lookUp: [.betweenFiles], resolve: [.discarding])
+        h.scriptSingleDone()
+        await h.settle(h.transcriber())
+        writer.finish(Data("cli json".utf8))
+        #expect(writer.resolvedPath == folder.fileURL("transcript.json").path)
+        try expectKept(h, folder)
+    }
+
+    @Test func aFollowingWriterFinishingBeforeOurCheckIsKept() async throws {
+        let h = try MacTranscriberHarness(); defer { h.cleanup() }
+        let folder = try h.inPersonMeeting()
+        let writer = PathFollowingAtomicWriter(target: folder.fileURL("transcript.json"))
+        try FileManager.default.createDirectory(at: folder.fileURL("transcript.md"), withIntermediateDirectories: true)
+        h.writeHook = { step in
+            if step == .betweenFiles { writer.lookUp() }
+            if step == .discarding {
+                writer.resolvePath()
+                writer.finish(Data("cli json".utf8))
+            }
+        }
+        h.scriptSingleDone()
+        await h.settle(h.transcriber())
+        try expectKept(h, folder)
+    }
+
+    @Test func aFollowingWriterLookingUpAfterOurRenameWritesThePublicName() async throws {
+        let h = try MacTranscriberHarness(); defer { h.cleanup() }
+        let folder = try h.inPersonMeeting()
+        let writer = try following(h, folder, lookUp: [.discarding], resolve: [.discarding])
+        h.scriptSingleDone()
+        await h.settle(h.transcriber())
+        writer.finish(Data("cli json".utf8))
+        #expect(writer.resolvedPath == folder.fileURL("transcript.json").path)
+        try expectKept(h, folder)
+    }
+
+    private func linkCount(_ url: URL) -> UInt64? {
+        var info = stat()
+        guard lstat(url.path, &info) == 0 else { return nil }
+        return UInt64(info.st_nlink)
+    }
+
+    @Test func ourPublishedTranscriptHasOneLinkAndNoTemporary() async throws {
+        let h = try MacTranscriberHarness(); defer { h.cleanup() }
+        let folder = try h.inPersonMeeting()
+        h.scriptSingleDone()
+        await h.settle(h.transcriber())
+        #expect(h.statuses(of: folder).last == .done)
+        #expect(linkCount(folder.fileURL("transcript.json")) == 1)
+        #expect(TestEnv.contents(folder.url).allSatisfy { !$0.contains(".tmp-") })
+    }
+
+    @Test func ourTranscriptKeptWhenMarkdownExistsHasOneLink() async throws {
+        let h = try MacTranscriberHarness(); defer { h.cleanup() }
+        let folder = try h.inPersonMeeting()
+        let md = folder.fileURL("transcript.md")
+        h.writeHook = { step in
+            if step == .betweenFiles { try? Data("cli md".utf8).write(to: md) }
+        }
+        h.scriptSingleDone(texts: ["ours"])
+        await h.settle(h.transcriber())
+        #expect(try text(folder.fileURL("transcript.json")).contains("ours"))
+        #expect(linkCount(folder.fileURL("transcript.json")) == 1)
+        #expect(TestEnv.contents(folder.url).allSatisfy { !$0.contains(".tmp-") })
+    }
+
     // MARK: A second thread
 
     /// A small deterministic generator, so a failure repeats.

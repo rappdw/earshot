@@ -964,7 +964,14 @@ Pinned by step 20. EarshotCore's `MacTranscriber` decides; the app wires it.
   there. If it is ours it is unlinked; if not (a writer replaced or rewrote
   it), it is linked back to `transcript.json`, and if something new has
   appeared there it stays hidden under that name, visible to the user and
-  never deleted. Before each write the app removes only its own
+  never deleted. The temporary file that published the app's
+  `transcript.json` keeps its link to it until the write ends (step 24j), so
+  while the app may still rename or remove that file it has a second name: an
+  atomic writer that follows a singly-linked file to its current path
+  (Foundation's `Data.write(.atomic)` on macOS 26 does) then writes
+  `transcript.json` itself, never the hidden name. When the app removes its
+  json, that kept link goes just before the hidden name; in every other
+  outcome it goes when the write ends. Before each write the app removes only its own
   `.transcript.json.tmp-*` and `.transcript.md.tmp-*` files that a crash left
   and that are older than a minute. Where the volume cannot make hard links (link fails with
   ENOTSUP, EOPNOTSUPP, EPERM, EXDEV, EMLINK or ENOSYS), the app checks that the

@@ -48,6 +48,7 @@ the planner's job, written to `apps/steps/NN-<slug>.md`.
 | 24j | Transcript cleanup race | 24g | done |
 | 24i | Mac library layout | 24j | done |
 | 24k | Move a meeting to another context | 24i | done |
+| 24l | iPhone title keyboard | 24k | done |
 | 25 | Retire the command-line tool | 23, 24c, G5 | todo |
 
 Status is `todo` or `done`. A step is ready when it is `todo` and everything it
@@ -1346,6 +1347,36 @@ library / editing sections) and `apps/LIVE-CHECKLIST.md`.
   transcribing; a name collision; the moved meeting still plays, shows its
   transcript and notes, and the old CLI still lists it.
 - `make check`, `make check-apple` and CI pass.
+
+## Step 24l: iPhone title keyboard
+
+Added by the main session on 2026-12-04 from issue #50 (G4 sitting finding)
+and the operator's request ("I think automatically dismissing keyboard on
+record press is the one issue that impacts usability (I want to get this into
+the hands of my family). run step on that issue").
+
+**Finding.** On the iPhone main screen (`apps/iOS/App/Recording/PhoneHomeView.swift`),
+the title field's keyboard is dismissed only by Return, which is not obvious.
+After typing a title and tapping Record, the keyboard stays up over the
+recordings list while recording.
+
+**Goal.** The keyboard gets out of the way on the iPhone main screen.
+
+**Build.** The iPhone app (`apps/iOS/App/Recording/`), tests, `apps/DESIGN.md`
+(the iPhone recording screen section) and `apps/LIVE-CHECKLIST.md`.
+
+**Acceptance.**
+- Tapping Record (and Pause, Resume, Stop) lowers the keyboard. This is the
+  operator's priority.
+- The title field's Return key reads "Done" and lowers the keyboard, as now;
+  the typed title is kept.
+- Dragging the list down lowers the keyboard (`scrollDismissesKeyboard`).
+- A title typed while recording (step 24a, "Call test") still becomes the
+  row's title; nothing else about the title rules changes.
+- The Mac is unchanged.
+- App test code does not import EarshotCore (DEBUG seams only).
+- `make check` passes; LIVE-CHECKLIST gains a "Step 24l" section with the
+  device checks.
 
 ## Step 25: Retire the command-line tool
 

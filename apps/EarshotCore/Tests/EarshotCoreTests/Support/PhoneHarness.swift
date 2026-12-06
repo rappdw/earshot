@@ -109,9 +109,12 @@ final class PhoneHarness: @unchecked Sendable {
         return folder
     }
 
-    func transcriber(policy: JobRunnerPolicy = JobRunnerPolicy()) -> PhoneTranscriber {
+    /// root/.earshot-upload-sent.json
+    var sentLogURL: URL { PhoneMeetingsLocation.uploadSentLog(root: root) }
+
+    func transcriber(policy: JobRunnerPolicy = JobRunnerPolicy(), clock override: (any Clock)? = nil) -> PhoneTranscriber {
         PhoneTranscriber(environment: PhoneTranscriberEnvironment(
-            root: root, stagingDirectory: staging, clock: clock, timeZone: Self.utc, policy: policy,
+            root: root, stagingDirectory: staging, clock: override ?? clock, timeZone: Self.utc, policy: policy,
             logger: AppLogger(category: "test", sink: sink), uploads: uploads,
             makeClient: { [self] in configured ? EarmarkClient(endpoint: TestEnv.endpoint, token: token, transport: transport) : nil },
             settings: { [self] in settings },

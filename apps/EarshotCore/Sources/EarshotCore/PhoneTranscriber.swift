@@ -96,9 +96,22 @@ public actor PhoneTranscriber {
     private var passRunning = false
     private var rerun = false
     private var pendingRetries: Set<String> = []
+    private let sentLog: UploadSentLog
+    /// Ticket id -> first time every byte was sent. nil until first loaded from sentLog.
+    private var sentAt: [UUID: Date]?
+    /// Tickets whose answer this process has handled.
+    private var answered: Set<UUID> = []
+    private struct AnswerTimer {
+        let key: String
+        let token: UUID
+        let task: Task<Void, Never>
+    }
+    /// Never part of `tasks`: a pending timer is not work (step 24m).
+    private var answerTimers: [UUID: AnswerTimer] = [:]
 
     public init(environment: PhoneTranscriberEnvironment) {
         env = environment
+        sentLog = UploadSentLog(fileURL: PhoneMeetingsLocation.uploadSentLog(root: environment.root))
     }
 
     // MARK: Public
@@ -136,6 +149,9 @@ public actor PhoneTranscriber {
         task?.cancel()
         await task?.value
         held[folderName] = nil
+        for (id, timer) in answerTimers {
+            if keyToFolder[timer.key]?.name == folderName { cancelTimer(id) }
+        }
         for (key, folder) in keyToFolder where folder.name == folderName {
             keyToFolder[key] = nil
             lastPercent[key] = nil
@@ -161,10 +177,27 @@ public actor PhoneTranscriber {
         }
     }
 
+    /// Awaits every answer timer started so far (and those they start) until
+    /// none is left. For tests; the app never calls it. Not part of hasWork or waitForIdle().
+    public func waitForAnswerTimers() async {
+        while true {
+            let pending = answerTimers.values.map(\.task)
+            if pending.isEmpty { return }
+            for task in pending { await task.value }
+        }
+    }
+
     /// Byte progress of a background upload.
     public func uploadProgress(_ ticket: UploadTicket, sent: Int64, expected: Int64) async {
+        if answered.contains(ticket.id) { return }
         guard let folder = keyToFolder[ticket.meeting],
               case .uploading = statusMap[folder.name] else { return }
+        if expected > 0 && sent >= expected && sentTimes()[ticket.id] == nil {
+            let whole = env.clock.now().timeIntervalSince1970.rounded(.down)
+            sentAt?[ticket.id] = Date(timeIntervalSince1970: whole)
+            saveSentTimes()
+            armTimer(ticket.id, key: ticket.meeting)
+        }
         let percent = UploadPercent.of(sent: sent, expected: expected)
         if percent == lastPercent[ticket.meeting] { return }
         lastPercent[ticket.meeting] = percent
@@ -175,6 +208,12 @@ public actor PhoneTranscriber {
     public func uploadFinished(_ ticket: UploadTicket, result: UploadResult) async {
         let key = ticket.meeting
         startedBodies[ticket.id] = nil
+        answered.insert(ticket.id)
+        cancelTimer(ticket.id)
+        if sentTimes()[ticket.id] != nil {
+            sentAt?[ticket.id] = nil
+            saveSentTimes()
+        }
         guard let client = await env.makeClient() else {
             if awaited[key] == ticket.id { awaited[key] = nil }
             env.logger.info("upload answer dropped: not set up")
@@ -246,6 +285,7 @@ public actor PhoneTranscriber {
         guard let client = await env.makeClient() else { return }
         let settings = await env.settings()
         let inFlight = await env.uploads.inFlightTickets()
+        pruneSentTimes(running: Set(inFlight.map(\.id)).union(startedBodies.keys))
         sweepStaging(keeping: Set(inFlight.map(\.bodyFileName)).union(startedBodies.values))
 
         let scan: LibraryScan
@@ -283,7 +323,17 @@ public actor PhoneTranscriber {
             case .awaitUpload:
                 if let key = Self.savedState(folder)?.key {
                     keyToFolder[key] = folder
-                    await setStatus(name, .uploading(percent: lastPercent[key]))
+                    var candidates = Set(inFlight.filter { $0.meeting == key }.map(\.id))
+                    if let id = awaited[key] { candidates.insert(id) }
+                    let times = sentTimes()
+                    let earliest = candidates.compactMap { id in times[id].map { (id: id, time: $0) } }
+                        .min { $0.time < $1.time }
+                    let status = UploadAnswerWait.status(percent: lastPercent[key], sentAt: earliest?.time,
+                                                         now: env.clock.now())
+                    await setStatus(name, status)
+                    if let earliest, case .uploading = status {
+                        armTimer(earliest.id, key: key)
+                    }
                 }
                 return
             case .upload(let startOver):
@@ -384,6 +434,70 @@ public actor PhoneTranscriber {
             let url = env.stagingDirectory.appendingPathComponent(name)
             if Self.isFile(url) { try? fm.removeItem(at: url) }
         }
+    }
+
+    // MARK: Answer wait
+
+    private func sentTimes() -> [UUID: Date] {
+        if let sentAt { return sentAt }
+        let loaded = sentLog.load()
+        sentAt = loaded
+        return loaded
+    }
+
+    private func saveSentTimes() {
+        do {
+            try sentLog.save(sentAt ?? [:])
+        } catch {
+            env.logger.error("could not save the upload sent times")
+        }
+    }
+
+    /// Drops the times of uploads that are no longer running.
+    private func pruneSentTimes(running: Set<UUID>) {
+        let stale = sentTimes().keys.filter { !running.contains($0) }
+        guard !stale.isEmpty else { return }
+        for id in stale {
+            sentAt?[id] = nil
+            cancelTimer(id)
+        }
+        saveSentTimes()
+    }
+
+    private func cancelTimer(_ id: UUID) {
+        answerTimers[id]?.task.cancel()
+        answerTimers[id] = nil
+    }
+
+    private func armTimer(_ id: UUID, key: String) {
+        guard answerTimers[id] == nil,
+              let first = UploadAnswerWait.remaining(sentAt: sentTimes()[id], now: env.clock.now()) else { return }
+        let token = UUID()
+        let clock = env.clock
+        let task = Task { [self] in
+            var wait: TimeInterval? = first
+            while let seconds = wait {
+                do { try await clock.sleep(seconds: seconds) } catch { break }
+                wait = await self.answerTimerFired(id, key: key)
+            }
+            await self.answerTimerEnded(id, token)
+        }
+        answerTimers[id] = AnswerTimer(key: key, token: token, task: task)
+    }
+
+    /// Seconds to sleep again, or nil when the timer is done.
+    private func answerTimerFired(_ id: UUID, key: String) async -> TimeInterval? {
+        guard !answered.contains(id), let sent = sentTimes()[id],
+              let folder = keyToFolder[key], case .uploading = statusMap[folder.name],
+              awaited[key] == nil || awaited[key] == id else { return nil }
+        if let left = UploadAnswerWait.remaining(sentAt: sent, now: env.clock.now()) { return left }
+        await setStatus(folder.name, .awaitingAnswer)
+        env.logger.info("upload sent; no answer from earmark yet")
+        return nil
+    }
+
+    private func answerTimerEnded(_ id: UUID, _ token: UUID) {
+        if answerTimers[id]?.token == token { answerTimers[id] = nil }
     }
 
     // MARK: Tasks

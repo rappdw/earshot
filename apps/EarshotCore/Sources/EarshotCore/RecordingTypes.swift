@@ -156,6 +156,13 @@ public enum PhoneMeetingsLocation {
         root.appendingPathComponent(deletionQueueFileName)
     }
 
+    public static let uploadSentLogFileName = ".earshot-upload-sent.json"
+
+    /// root/.earshot-upload-sent.json. Hidden, so the library never sees it.
+    public static func uploadSentLog(root: URL) -> URL {
+        root.appendingPathComponent(uploadSentLogFileName)
+    }
+
     /// root/name as a MeetingFolder, or nil when `name` is empty, holds "/" or
     /// NUL, starts with "." (so ".", ".." and hidden names), or is not an
     /// existing directory. Folder names that come from the screen go through here.

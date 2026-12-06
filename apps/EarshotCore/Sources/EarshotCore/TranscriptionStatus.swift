@@ -83,6 +83,9 @@ public enum TranscriptionStatus: Sendable, Equatable {
     case done
     case waitingForEarmark(WaitReason)
     case failed(TranscriptionProblem)
+    /// iPhone (step 24m): every byte of the upload was sent and no answer
+    /// came for UploadAnswerWait.threshold. The system keeps retrying it.
+    case awaitingAnswer
 
     /// "" for .notNeeded.
     public var text: String {
@@ -97,6 +100,8 @@ public enum TranscriptionStatus: Sendable, Equatable {
         case .waitingForEarmark(.tokenRejected):
             return "Waiting for earmark. It did not accept the token."
         case .failed(let problem): return "Failed: " + problem.message
+        case .awaitingAnswer:
+            return "Uploading, waiting for earmark's answer. Nothing is lost; earshot keeps trying."
         }
     }
 
@@ -121,10 +126,10 @@ public enum TranscriptionStatus: Sendable, Equatable {
 
     public var isDone: Bool { self == .done }
 
-    /// True for .uploading, .waiting and .transcribing.
+    /// True for .uploading, .awaitingAnswer, .waiting and .transcribing.
     public var isInFlight: Bool {
         switch self {
-        case .uploading, .waiting, .transcribing: return true
+        case .uploading, .awaitingAnswer, .waiting, .transcribing: return true
         case .notNeeded, .done, .waitingForEarmark, .failed: return false
         }
     }
@@ -137,5 +142,31 @@ public enum UploadPercent {
         let clamped = min(max(sent, 0), expected)
         let value = (100.0 * Double(clamped) / Double(expected)).rounded(.down)
         return min(100, max(0, Int(value)))
+    }
+}
+
+/// When an iPhone upload whose bytes are all sent stops showing a percentage (step 24m).
+public enum UploadAnswerWait {
+    /// 2 minutes: earmark answers within seconds of the last byte, and iOS's
+    /// quick silent retries are spent by then (DESIGN 4.8).
+    public static let threshold: TimeInterval = 120
+
+    /// sentAt nil: .uploading(percent: percent).
+    /// now - sentAt >= threshold: .awaitingAnswer.
+    /// Otherwise: .uploading(percent: percent ?? 100).
+    /// A now before sentAt counts as no time passed.
+    public static func status(percent: Int?, sentAt: Date?, now: Date) -> TranscriptionStatus {
+        guard sentAt != nil else { return .uploading(percent: percent) }
+        guard remaining(sentAt: sentAt, now: now) != nil else { return .awaitingAnswer }
+        return .uploading(percent: percent ?? 100)
+    }
+
+    /// Seconds until status(...) becomes .awaitingAnswer: nil when sentAt is
+    /// nil or the threshold has passed; else threshold - max(0, now - sentAt),
+    /// so never more than threshold.
+    public static func remaining(sentAt: Date?, now: Date) -> TimeInterval? {
+        guard let sentAt else { return nil }
+        let left = threshold - max(0, now.timeIntervalSince(sentAt))
+        return left > 0 ? left : nil
     }
 }

@@ -253,13 +253,21 @@ are used by later items.
       saved." and the meeting listed with about 1:00 (its files are checked in
       item 39); the title field is empty.
       Covers: R4, 24a.
-- [ ] **25.** Stop earmark on the Spark, with the phone's network up (a
-      background upload waits for a network that is down, so Airplane Mode
-      would leave the row at Uploading). First wait until every earlier row is
-      Done. Record 30 s, Stop. → "Waiting for
-      earmark. earshot tries again when you open it." Start earmark again,
-      leave earshot, open it. → it uploads and reaches Done, and the row's
-      duration matches what was recorded (about 0:30).
+- [ ] **25.** Stop earmark's API on the Spark and leave its reverse proxy
+      running, with the phone's network up (a background upload waits for a
+      network that is down, so Airplane Mode would leave the row at
+      Uploading). First wait until every earlier row is Done. Record 30 s,
+      Stop, and keep earshot on screen (touch it now and then so the phone
+      does not lock). → the row shows Uploading with a percentage, and about
+      2 minutes after it reaches 100% it says "Uploading, waiting for
+      earmark's answer. Nothing is lost; earshot keeps trying." with no Retry
+      button. (If the proxy answers with an error instead of dropping the
+      connection, the row says "Waiting for earmark. earshot tries again when
+      you open it." That also passes; note which.) Start earmark again, leave
+      earshot, and open it again after a few minutes (iOS chooses when to
+      retry; it can take longer). → it reaches Done, the row's duration
+      matches what was recorded (about 0:30), and earmark's log has one
+      POST /v1/transcriptions answered 202 for it.
       Covers: U3.
 - [ ] **26.** Record 20 minutes, Stop; while the row says Uploading, swipe
       earshot away and reopen. → Uploading again from 0%. When it says
@@ -1581,3 +1589,37 @@ at the G4a sitting. Delete the meetings these make afterwards.
       keeps its text.
 - [ ] **S6.** iPhone item 23's first part (type "Call test" while
       recording, then a call). → It passes as written; the row is "Call test".
+
+## Step 24m: iPhone upload waiting status
+
+M1 to M3 on the iPhone with a TestFlight build made after step 24m was
+merged, at the G4a sitting; M4 with an Xcode Debug build. Delete the
+meetings these make afterwards.
+
+- [ ] **M1.** With earmark running, record 30 s and Stop. → Uploading with a
+      percentage, then Waiting, Transcribing and Done, as before; the row
+      never says "waiting for earmark's answer".
+- [ ] **M2.** Item 25 as rewritten above. → it passes.
+- [ ] **M3.** With earmark's API stopped as in item 25, record 30 s, Stop,
+      and wait until the row says "Uploading, waiting for earmark's answer.
+      Nothing is lost; earshot keeps trying." Lock the phone for 1 minute,
+      unlock it and open earshot. → the row still says that, not "Uploading"
+      or "Uploading 100%". Start earmark again; after a few minutes it
+      reaches Done with one POST /v1/transcriptions.
+- [ ] **M4.** Relaunch. Xcode Debug build, on Wi-Fi, earmark's API stopped
+      as in item 25. In Xcode press Stop (Cmd-.) and open earshot from the
+      Home screen (under the debugger iOS never ends the app). In Settings >
+      Testing turn on "Quit 2 seconds after the next upload starts". Record
+      30 s and Stop. → earshot closes about 2 s after the row shows
+      Uploading. Wait 3 minutes without opening it, then open earshot from
+      the Home screen. → the row says "Uploading, waiting for earmark's
+      answer. Nothing is lost; earshot keeps trying." at once. (If it says
+      only "Uploading", the upload had not reached 100% before earshot
+      quit; report it and repeat once.) Start earmark again; after a few
+      minutes it reaches Done, and earmark's log has one
+      POST /v1/transcriptions for it.
+- [ ] **M5.** After M3 or M4, while an upload is still waiting, download the
+      app container (Xcode > Devices and Simulators > earshot > Download
+      Container) and look at `Meetings/.earshot-upload-sent.json`. → it holds
+      only upload ids and times, and like `.earmark-deletions.json` it is
+      excluded from backup and has the meetings folder's file protection.

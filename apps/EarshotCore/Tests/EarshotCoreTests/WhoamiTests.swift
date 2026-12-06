@@ -6,7 +6,7 @@ struct WhoamiTests {
     @Test func contractExamplesDecode() throws {
         let plain = try JSONDecoder().decode(EarmarkIdentity.self, from: ContractExamples.data("whoami"))
         #expect(plain.label == "operator")
-        #expect(plain.apiVersion == EarmarkAPIVersion(major: 1, minor: 3))
+        #expect(plain.apiVersion == EarmarkAPIVersion(major: 1, minor: 4))
         let person = try JSONDecoder().decode(EarmarkIdentity.self, from: ContractExamples.data("whoami-person"))
         #expect(person.label == "alex")
     }

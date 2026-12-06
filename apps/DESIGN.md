@@ -132,7 +132,7 @@ built binaries (step 22a).
 
 ### 4.1 earmark
 
-`apps/contract/api-v1.md` is earmark's contract (version 1.3). The Python client
+`apps/contract/api-v1.md` is earmark's contract (version 1.4). The Python client
 in `python/earmark.py` and `python/summarize.py` is the working reference for
 behaviour until the CLI is retired.
 

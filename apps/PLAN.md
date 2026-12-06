@@ -70,6 +70,7 @@ never as part of a step.
 | G4 | The iPhone section of `apps/LIVE-CHECKLIST.md` passes on a TestFlight build; narrowed by the operator on 2026-12-04 to the items passed in that sitting (see "G4 sitting record" in `apps/LIVE-CHECKLIST.md`) | operator | done |
 | G4a | The iPhone checks deferred or failed in the 2026-12-04 G4 sitting (listed in "G4 sitting record") pass on a TestFlight build, after issues #48 to #53 are dealt with | operator | waiting |
 | G5 | The Mac section of `apps/LIVE-CHECKLIST.md` passes on a TestFlight build | operator | waiting |
+| G6 | earmark's `POST /v1/summaries/warm` (contract 1.4, earmark step 42, `e0ca8be`) is live on the Spark: `GET /v1/whoami` says `"1.4"` and the route answers 202. The 1.4 text is already in `apps/contract/api-v1.md`. Issue #54 waits on it | operator | waiting |
 
 Status is `waiting` or `done`.
 

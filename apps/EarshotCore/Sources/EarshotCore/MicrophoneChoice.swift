@@ -1,8 +1,11 @@
 import Foundation
 
-/// The microphone a Mac recording uses: the system's default input read at
-/// each Start, or one chosen device.
+/// The microphone a Mac recording uses: Automatic, the system's default input
+/// read at each Start, or one chosen device.
 public enum MicrophoneChoice: Sendable, Equatable {
+    /// Call mode: the input another process is using at Start (step 24n).
+    /// In person: the system default input. The default when nothing is stored.
+    case automatic
     case systemDefault
     case device(uid: String, name: String)
 
@@ -11,34 +14,47 @@ public enum MicrophoneChoice: Sendable, Equatable {
         var uid: String
     }
 
-    /// Absent, unparseable, or a uid that is empty gives .systemDefault.
+    private struct SystemDefaultMarker: Codable {
+        var choice: String
+    }
+
+    /// Absent (neither a Data nor a String value) gives .automatic. A JSON
+    /// object with a non-empty uid gives .device. Any other value gives
+    /// .systemDefault.
     public static func load(from preferences: any PreferenceStore) -> MicrophoneChoice {
-        guard let data = preferences.data(forKey: PreferenceKey.microphone),
-              let stored = try? JSONDecoder().decode(Stored.self, from: data),
+        guard let data = preferences.data(forKey: PreferenceKey.microphone) else {
+            return preferences.string(forKey: PreferenceKey.microphone) == nil ? .automatic : .systemDefault
+        }
+        guard let stored = try? JSONDecoder().decode(Stored.self, from: data),
               !stored.uid.isEmpty else { return .systemDefault }
         return .device(uid: stored.uid, name: stored.name)
     }
 
-    /// .systemDefault removes the key; .device writes the JSON object, keys sorted.
+    /// .automatic removes the key; .systemDefault writes {"choice":"system-default"};
+    /// .device writes the JSON object. Keys are sorted.
     public func save(to preferences: any PreferenceStore) {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         switch self {
-        case .systemDefault:
+        case .automatic:
             preferences.removeObject(forKey: PreferenceKey.microphone)
+        case .systemDefault:
+            if let data = try? encoder.encode(SystemDefaultMarker(choice: "system-default")) {
+                preferences.set(data, forKey: PreferenceKey.microphone)
+            }
         case .device(let uid, let name):
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
             if let data = try? encoder.encode(Stored(name: name, uid: uid)) {
                 preferences.set(data, forKey: PreferenceKey.microphone)
             }
         }
     }
 
-    /// .systemDefault: the default input when it is pickable, else .noMicrophone.
+    /// .automatic and .systemDefault: the default input when it is pickable, else .noMicrophone.
     /// .device: InputDeviceChoice.resolve; notConnected becomes .microphoneNotConnected(name:).
     public func resolve(in devices: [AudioDeviceInfo],
                         defaultUID: String?) throws(MacRecordingStartError) -> AudioDeviceInfo {
         switch self {
-        case .systemDefault:
+        case .automatic, .systemDefault:
             let pickable = InputDeviceChoice.pickable(devices)
             guard let defaultUID, let found = pickable.first(where: { $0.uid == defaultUID }) else {
                 throw .noMicrophone
@@ -53,6 +69,27 @@ public enum MicrophoneChoice: Sendable, Equatable {
                 case .notConnected(let missing): throw .microphoneNotConnected(name: missing)
                 }
             }
+        }
+    }
+
+    /// The Start resolution. `inputUses` is called at most once, and only when
+    /// self is .automatic and mode is .call.
+    public func resolveAtStart(mode: CaptureMode, devices: [AudioDeviceInfo], defaultUID: String?,
+                               ownPID: Int32,
+                               inputUses: () -> [AudioProcessInputUse])
+        throws(MacRecordingStartError) -> MicrophoneResolution {
+        guard case .automatic = self, mode == .call else {
+            return MicrophoneResolution(device: try resolve(in: devices, defaultUID: defaultUID), notice: nil)
+        }
+        let found = CallMicrophone.inUse(inputUses(), devices: devices, defaultUID: defaultUID, ownPID: ownPID)
+        switch found.count {
+        case 0:
+            let fallback = try resolve(in: devices, defaultUID: defaultUID)
+            return MicrophoneResolution(device: fallback, notice: .noCallMicrophone(deviceName: fallback.name))
+        case 1:
+            return MicrophoneResolution(device: found[0], notice: nil)
+        default:
+            return MicrophoneResolution(device: found[0], notice: .severalInUse(deviceName: found[0].name))
         }
     }
 
@@ -79,13 +116,27 @@ public enum MicrophoneChoice: Sendable, Equatable {
         return out
     }
 
+    /// The Settings picker: the Automatic row, then `entries` without any row
+    /// whose id equals MicrophoneEntry.automaticID.
+    public static func settingsEntries(devices: [AudioDeviceInfo], choice: MicrophoneChoice,
+                                       defaultUID: String?) -> [MicrophoneEntry] {
+        let automatic = MicrophoneEntry(id: MicrophoneEntry.automaticID, label: MicrophoneEntry.automaticLabel,
+                                        choice: .automatic, isConnected: true)
+        return [automatic] + entries(devices: devices, choice: choice, defaultUID: defaultUID)
+            .filter { $0.id != MicrophoneEntry.automaticID }
+    }
+
     /// One line for the menu: "System default (USB Camera)", "USB Camera",
-    /// "USB Camera (not connected)", "System default (none)".
+    /// "USB Camera (not connected)", "System default (none)". Automatic in a
+    /// call reads "Automatic (the call's microphone)"; in person it reads as
+    /// the system default.
     public static func summary(devices: [AudioDeviceInfo], choice: MicrophoneChoice,
-                               defaultUID: String?) -> String {
+                               defaultUID: String?, mode: CaptureMode = .call) -> String {
         let pickable = InputDeviceChoice.pickable(devices)
         switch choice {
-        case .systemDefault:
+        case .automatic where mode == .call:
+            return MicrophoneEntry.automaticLabel
+        case .automatic, .systemDefault:
             return "System default (\(defaultInput(pickable, defaultUID)?.name ?? "none"))"
         case .device(let uid, let name):
             if let found = pickable.first(where: { $0.uid == uid }) { return found.name }
@@ -96,6 +147,8 @@ public enum MicrophoneChoice: Sendable, Equatable {
 
 public struct MicrophoneEntry: Sendable, Equatable, Identifiable {
     public static let systemDefaultID = ""
+    public static let automaticID = "earshot-automatic"
+    public static let automaticLabel = "Automatic (the call's microphone)"
 
     /// systemDefaultID, or the device uid.
     public let id: String

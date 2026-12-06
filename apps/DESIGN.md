@@ -369,10 +369,22 @@ Pinned by step 19 (Mac recording):
   (not a link, not the source itself) whose files are real files with
   identical bytes, and ignores `..earshot-delivering.tmp-*` files.
 - **Capture files.** One live-header WAV per track of the mode, as on the
-  iPhone: a call writes `near_me.wav` (the chosen microphone) and
+  iPhone: a call writes `near_me.wav` (the microphone resolved at
+  Start, 4.5) and
   `far_remote.wav` (all system audio, from the process tap); in-person writes
   `far_remote.wav` (the microphone). Both channels are placed on one time 0
   (step 18's Separate clocking) and resampled to 16 kHz mono 16-bit.
+- **Silence warning (Mac, step 24n).** In a call, once the near channel has
+  30 s of audio and every near sample so far has a peak at or below
+  -70.0 dBFS (earmark's silence-skip level, contract section 14, on the
+  same 16 kHz samples: an Int16 magnitude of at most 10), the menu window
+  shows "<device> has sent no sound for 30 seconds, so your side of the
+  call is not being heard. earshot is still recording. Check the
+  microphone (is the Mac's lid closed?), or stop and choose another
+  microphone in earshot's Settings." It clears for the rest of the
+  recording as soon as one louder sample arrives. It never stops or
+  switches the recording, it is not written anywhere, and in-person
+  recordings never show it. EarshotCore's `MacRecorder` decides it.
 - **`meeting.json` on the Mac.** Written when capture has started: `profile`
   `mac`, `mode` `call` or `in-person`, a call's `far_device` is
   `System audio` and `near_device` the microphone's name, in-person's
@@ -635,12 +647,36 @@ Pinned by step 12:
   again, access to the newly resolved folder is started before access to the
   previous one is stopped, so a transcription writing into the folder at that
   moment never finds itself without access (step 20).
-- **Microphone (Mac, step 19).** `earshot.microphone` holds the chosen
-  input as a JSON object `{"name", "uid"}`; absent means the system default
-  input, read at each Start. It is not in `PreferenceKey.all` (that list is
-  the iPhone's migration list). The Settings picker writes it at once, like
-  the meetings-folder row. A chosen device that is not connected at Start
-  refuses the recording with a message naming it.
+- **Microphone (Mac, steps 19 and 24n).** `earshot.microphone` holds the
+  choice. Absent means Automatic; `{"choice":"system-default"}` means the
+  system default input; `{"name", "uid"}` means that device. Any other
+  value reads as the system default. It is not in `PreferenceKey.all`
+  (that list is the iPhone's migration list). The Settings picker
+  (Automatic, System default, then each input) writes it at once, like the
+  meetings-folder row. The choice is resolved at each Start (EarshotCore's
+  `MicrophoneChoice.resolveAtStart`):
+  - **A named device** that is not connected refuses the recording with a
+    message naming it.
+  - **System default** records the default input.
+  - **Automatic, in person,** records the default input.
+  - **Automatic, in a call:** earshot reads Core Audio's process objects
+    once. It reads no bundle IDs or names. Processes other than its own
+    that are running input count. For each, earshot takes the devices it
+    reports in input scope that are inputs in the device list. A device
+    outside the list (a private aggregate) stands for its first active
+    sub-device that is an input without outputs, else its first input.
+    - With none, earshot records the default input and the recording
+      screen says "No call microphone found; recording <name>."
+    - With one, earshot records it.
+    - With more than one, earshot picks, in order: one used by a process
+      that is also playing audio, then one that is not the default input,
+      then by name. The screen says "More than one microphone is in use;
+      recording <name>."
+
+  The device is fixed at Start. A switch of microphone by the call app
+  during the recording is not followed. `near_device` names the device
+  recorded. Nothing about other processes is stored, logged or sent (step
+  24n).
 - **Privacy manifest.** Both apps declare `NSPrivacyAccessedAPICategoryUserDefaults`
   with reason `CA92.1` (the app's own defaults). The iPhone keeps it after
   step 16a: its migration still reads and removes its own old keys.

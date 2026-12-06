@@ -233,6 +233,7 @@ final class AudioCapture: @unchecked Sendable {
         var urls: [MeetingChannel: URL] = [:]
         var rates = Rates()
         var micName = ""
+        var micNotice: CallMicrophoneNotice?
         var outputName = ""
         var aggregateBuffers = "n/a"
         var excludedProcessObjects = 0
@@ -286,6 +287,13 @@ final class AudioCapture: @unchecked Sendable {
     /// The resolved microphone's name, "" before start.
     var microphoneName: String { stateLock.withLock { session?.micName ?? "" } }
 
+    /// The Automatic line for the recording screen, nil before start or when there is none.
+    var microphoneNotice: CallMicrophoneNotice? { stateLock.withLock { session?.micNotice } }
+
+    private enum CallMicrophoneOutcome: String, CaseIterable {
+        case found, noneFound = "none-found", several
+    }
+
     // MARK: Start
 
     /// Blocking: may wait up to about 60 s on a system permission prompt. Never
@@ -316,13 +324,26 @@ final class AudioCapture: @unchecked Sendable {
         // The microphone is looked up again now, before any tap, aggregate or file exists.
         let devices = CoreAudioHAL.allDevices()
         let defaultUID = CoreAudioHAL.defaultInputDevice().flatMap { try? CoreAudioHAL.deviceUID($0) }
-        let input = try configuration.microphone.resolve(in: devices, defaultUID: defaultUID)
+        let resolution = try configuration.microphone.resolveAtStart(
+            mode: configuration.mode, devices: devices, defaultUID: defaultUID,
+            ownPID: Int32(getpid()), inputUses: { CoreAudioHAL.processInputUses() })
+        let input = resolution.device
+        if case .automatic = configuration.microphone, configuration.mode == .call {
+            let outcome: CallMicrophoneOutcome
+            switch resolution.notice {
+            case nil: outcome = .found
+            case .noCallMicrophone?: outcome = .noneFound
+            case .severalInUse?: outcome = .several
+            }
+            Self.logger.info("call microphone \(outcome)")
+        }
         let micDevice = AudioObjectID(input.objectID)
 
         let folder: URL?
         if case .flacFiles(let url) = configuration.output { folder = url } else { folder = nil }
         let session = Session(folder: folder, queue: writerQueue)
         session.micName = input.name
+        session.micNotice = resolution.notice
         session.outputName = CoreAudioHAL.defaultOutputDevice().flatMap { try? CoreAudioHAL.deviceName($0) } ?? "none"
         published.withLock { $0 = PublishedLevels() }
 

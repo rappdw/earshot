@@ -128,3 +128,15 @@ public struct RecorderForm: Sendable, Equatable {
         title = ""
     }
 }
+
+/// A warning shown while a recording runs; it never stops the recording.
+public enum MacRecordingWarning: Sendable, Equatable {
+    case silentMicrophone(deviceName: String)
+
+    public var message: String {
+        switch self {
+        case .silentMicrophone(let name):
+            return "\(name) has sent no sound for 30 seconds, so your side of the call is not being heard. earshot is still recording. Check the microphone (is the Mac's lid closed?), or stop and choose another microphone in earshot's Settings."
+        }
+    }
+}

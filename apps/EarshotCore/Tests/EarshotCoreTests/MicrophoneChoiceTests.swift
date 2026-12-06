@@ -10,8 +10,8 @@ struct MicrophoneChoiceTests {
     private let builtIn = AudioDeviceInfo(objectID: 1, uid: "builtin", name: "Built-in Microphone", inputStreamCount: 1)
     private let usb = AudioDeviceInfo(objectID: 2, uid: "usb-1", name: "USB Camera", inputStreamCount: 1)
 
-    @Test func absentKeyIsSystemDefault() {
-        #expect(MicrophoneChoice.load(from: MemoryPreferences()) == .systemDefault)
+    @Test func absentKeyIsAutomatic() {
+        #expect(MicrophoneChoice.load(from: MemoryPreferences()) == .automatic)
     }
 
     @Test func saveAndLoadRoundTrip() {
@@ -23,11 +23,12 @@ struct MicrophoneChoiceTests {
         #expect(StoredConfiguration.microphone(in: preferences) == choice)
     }
 
-    @Test func savingSystemDefaultRemovesKey() {
+    @Test func savingSystemDefaultWritesMarker() {
         let preferences = MemoryPreferences()
         MicrophoneChoice.device(uid: "usb-1", name: "USB Camera").save(to: preferences)
         MicrophoneChoice.systemDefault.save(to: preferences)
-        #expect(preferences.data(forKey: "earshot.microphone") == nil)
+        #expect(preferences.data(forKey: "earshot.microphone") == Data(#"{"choice":"system-default"}"#.utf8))
+        #expect(MicrophoneChoice.load(from: preferences) == .systemDefault)
     }
 
     @Test func unparseableOrEmptyUIDIsSystemDefault() {

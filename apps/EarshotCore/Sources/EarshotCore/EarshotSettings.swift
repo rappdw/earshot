@@ -129,7 +129,9 @@ public enum PreferenceKey {
     public static let settings = "earshot.settings"
     /// Data: security-scoped bookmark, Mac only
     public static let meetingsFolderBookmark = "earshot.meetings-folder-bookmark"
-    /// Data: JSON {"name", "uid"} of the chosen microphone, Mac only (step 19).
+    /// Data: JSON {"name", "uid"} of the chosen microphone, or
+    /// {"choice":"system-default"} for the system default, Mac only (steps 19
+    /// and 24n). Absent means Automatic.
     /// Not in `all`: that list is the iPhone's migration list.
     public static let microphone = "earshot.microphone"
     /// The three, in this order.

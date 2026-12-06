@@ -11,8 +11,13 @@ public protocol MacCaptureSink: AnyObject, Sendable {
 public struct MacCaptureDevices: Sendable, Equatable {
     /// The resolved microphone's name.
     public var microphone: String
+    /// The Automatic line for the recording screen, nil otherwise.
+    public var microphoneNotice: CallMicrophoneNotice?
 
-    public init(microphone: String) { self.microphone = microphone }
+    public init(microphone: String, microphoneNotice: CallMicrophoneNotice? = nil) {
+        self.microphone = microphone
+        self.microphoneNotice = microphoneNotice
+    }
 }
 
 /// The app's capture. Tests use FakeMacCaptureInput; the app MacAudioInput.
@@ -55,12 +60,19 @@ public struct MacRecordingStatus: Sendable, Equatable {
     public let frames: Int64
     public let folderName: String?
     public let mode: CaptureMode?
+    /// The notice of the running recording's microphone; nil when idle.
+    public let microphoneNotice: CallMicrophoneNotice?
+    /// A warning about the running recording; it never stops the recording.
+    public let silenceWarning: MacRecordingWarning?
 
-    public init(phase: MacRecorderPhase, frames: Int64, folderName: String?, mode: CaptureMode?) {
+    public init(phase: MacRecorderPhase, frames: Int64, folderName: String?, mode: CaptureMode?,
+                microphoneNotice: CallMicrophoneNotice? = nil, silenceWarning: MacRecordingWarning? = nil) {
         self.phase = phase
         self.frames = frames
         self.folderName = folderName
         self.mode = mode
+        self.microphoneNotice = microphoneNotice
+        self.silenceWarning = silenceWarning
     }
 
     public var elapsedSeconds: Double { Double(frames) / Double(CaptureLayout.sampleRate) }
@@ -84,6 +96,19 @@ public final class MacRecorder: MacCaptureSink, @unchecked Sendable {
     public static let stallSeconds: TimeInterval = 5
     /// A staged folder is made under this hidden name, marked, and only then renamed.
     public static let newFolderPrefix = ".new-"
+    /// Call mode: seconds of near audio before a silent microphone is warned about.
+    public static let silenceWarningSeconds = 30
+    /// earmark's silence-skip level (contract section 14).
+    public static let silenceWarningPeakDBFS = -70.0
+
+    /// True when a near-channel peak of `magnitude` (0...32768) is silent by
+    /// earmark's rule: the level in dBFS, rounded to one decimal, is at or
+    /// below -70.0. True for 0...10, false from 11.
+    public static func isSilentPeak(magnitude: Int) -> Bool {
+        guard magnitude > 0 else { return true }
+        let db = AudioLevel.dB(amplitude: Double(magnitude) / 32768)
+        return (db * 10).rounded() / 10 <= silenceWarningPeakDBFS
+    }
 
     private struct State {
         var phase: MacRecorderPhase = .idle
@@ -99,6 +124,10 @@ public final class MacRecorder: MacCaptureSink, @unchecked Sendable {
         var pendingReason: RecordingStopReason?
         var pendingNotice: MacRecordingNotice?
         var stopRequested = false
+        var microphoneNotice: CallMicrophoneNotice?
+        var microphoneName: String?
+        /// The running maximum of the near samples' magnitudes.
+        var nearPeakMagnitude = 0
     }
 
     private let staging: MacRecordingStaging
@@ -284,6 +313,8 @@ public final class MacRecorder: MacCaptureSink, @unchecked Sendable {
         locked { s in
             s.record = record
             s.captureStartedAt = startedAt
+            s.microphoneNotice = devices.microphoneNotice
+            s.microphoneName = devices.microphone
         }
         return folder
     }
@@ -301,6 +332,7 @@ public final class MacRecorder: MacCaptureSink, @unchecked Sendable {
                 return Self.requestStop(&s, .recorderExited, .fileFailed)
             }
             s.frames[channel] = writer.frameCount
+            if channel == .near { Self.trackNearPeak(&s, samples) }
             s.lastAudio[channel] = clock.now()
             return nil
         }
@@ -331,10 +363,25 @@ public final class MacRecorder: MacCaptureSink, @unchecked Sendable {
         relay(request)
     }
 
+    /// Updates the running near peak. Stops scanning once it is above the
+    /// silent level, since nothing can make it silent again.
+    private static func trackNearPeak(_ s: inout State, _ samples: [Int16]) {
+        guard isSilentPeak(magnitude: s.nearPeakMagnitude) else { return }
+        for sample in samples {
+            s.nearPeakMagnitude = max(s.nearPeakMagnitude, Int(Int(sample).magnitude))
+            if !isSilentPeak(magnitude: s.nearPeakMagnitude) { break }
+        }
+    }
+
     public func status() -> MacRecordingStatus {
         locked { s in
-            MacRecordingStatus(phase: s.phase, frames: s.frames.values.max() ?? 0,
-                               folderName: s.folder?.name, mode: s.mode)
+            let silent = s.phase == .recording && s.mode == .call
+                && (s.frames[.near] ?? 0) >= Int64(Self.silenceWarningSeconds * CaptureLayout.sampleRate)
+                && Self.isSilentPeak(magnitude: s.nearPeakMagnitude)
+            return MacRecordingStatus(
+                phase: s.phase, frames: s.frames.values.max() ?? 0, folderName: s.folder?.name, mode: s.mode,
+                microphoneNotice: s.microphoneNotice,
+                silenceWarning: silent ? .silentMicrophone(deviceName: s.microphoneName ?? "the microphone") : nil)
         }
     }
 

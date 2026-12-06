@@ -34,7 +34,17 @@ final class MacRecorderModel {
     /// Finished recordings still in the app container.
     private(set) var waitingCount = 0
     private(set) var isRecovering = true
-    private(set) var microphoneSummary = ""
+    /// The Automatic line for the running recording, nil when there is none.
+    private(set) var microphoneNoticeText: String?
+    /// The silent-microphone warning of the running recording, nil when there is none.
+    private(set) var silenceWarningText: String?
+    private(set) var microphoneSnapshot = MicrophoneDevices(devices: [], defaultUID: nil)
+    private(set) var microphoneChoice: MicrophoneChoice
+    /// The menu's microphone line; follows the form's mode.
+    var microphoneSummary: String {
+        MicrophoneChoice.summary(devices: microphoneSnapshot.devices, choice: microphoneChoice,
+                                 defaultUID: microphoneSnapshot.defaultUID, mode: form.mode)
+    }
     /// The last delivery pass found no usable meetings folder.
     private(set) var folderUnavailable = false
     /// Why the last recording stopped, or that one was recovered.
@@ -120,6 +130,7 @@ final class MacRecorderModel {
         self.requestMicrophone = requestMicrophone
         self.devices = devices
         self.form = RecorderForm.initial(settings: StoredConfiguration.settings(in: preferences))
+        self.microphoneChoice = MicrophoneChoice.load(from: preferences)
     }
 
     /// The app's model. Captures nothing and asks for no permission until Record.
@@ -203,9 +214,8 @@ final class MacRecorderModel {
     /// microphone line is read from the devices now.
     func menuOpened() {
         form.refresh(settings: settings(), locked: !canChooseDestination)
-        let now = devices()
-        microphoneSummary = MicrophoneChoice.summary(
-            devices: now.devices, choice: MicrophoneChoice.load(from: preferences), defaultUID: now.defaultUID)
+        microphoneSnapshot = devices()
+        microphoneChoice = MicrophoneChoice.load(from: preferences)
     }
 
     // MARK: Record
@@ -224,6 +234,8 @@ final class MacRecorderModel {
     private func performStart() async {
         onWillStartRecording?()
         startErrorText = nil
+        microphoneNoticeText = nil
+        silenceWarningText = nil
         eventNotice = nil
         pendingStop = nil
         var permission = microphonePermission()
@@ -252,6 +264,7 @@ final class MacRecorderModel {
             activity = .idle
             return
         case .success:
+            microphoneNoticeText = recorder.status().microphoneNotice?.message
             activity = .recording(elapsedSeconds: 0)
             startPolling()
         }
@@ -277,10 +290,13 @@ final class MacRecorderModel {
         }
     }
 
-    private func pollOnce(checkInputs: Bool) {
+    func pollOnce(checkInputs: Bool) {
         let status = recorder.status()
         if case .recording = activity, status.phase == .recording {
             activity = .recording(elapsedSeconds: status.elapsedSeconds)
+            let warning = status.silenceWarning?.message
+            if warning != nil, silenceWarningText == nil { logger.info("near channel silent for 30 s") }
+            silenceWarningText = warning
         }
         if checkInputs { recorder.checkInputs() }
     }
@@ -347,6 +363,8 @@ final class MacRecorderModel {
         }
         await deliverPass()
         form.recordingEnded()
+        microphoneNoticeText = nil
+        silenceWarningText = nil
         activity = .idle
         if case .saved = outcome.result { onRecordingSaved?() }
     }

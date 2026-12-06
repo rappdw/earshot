@@ -661,7 +661,7 @@ in the Keychain (replaced in item 15), earmark up.
       accepted the address and the token.", Save → the library window. Quit
       earshot and open it again → straight to the library. Cmd-, → Meetings
       folder `~/Notes/meetings`, "A token is stored on this device.",
-      Microphone "System default (<your input>)", no Audio (retention)
+      Microphone "Automatic (the call's microphone)", no Audio (retention)
       section.
       Covers: D6, D3 (Mac), step 09, step 10, A2.
 - [ ] **16.** Settings: Your name Alex, Language the one you speak, Default
@@ -671,7 +671,7 @@ in the Keychain (replaced in item 15), earmark up.
 ### C. The existing archive (about 30 minutes; earshot only reads)
 
 Starts with: library on the archive; name Alex, default context Business;
-microphone System default; no recording made yet; earmark up.
+microphone Automatic; no recording made yet; earmark up.
 
 - [ ] **17.** Quit earshot and open it. → within about a second every CLI
       meeting is listed newest first with title, date and length; the sidebar
@@ -707,8 +707,8 @@ Business); no microphone, system audio or notification permission asked yet;
 earmark up; speakers, not headphones.
 
 - [ ] **22.** Click the menu-bar item. → a small window: Title, Call / In
-      person with Call selected, Save to Business, "Microphone: System default
-      (<your input>)", Record, Open earshot, Settings… and Quit earshot.
+      person with Call selected, Save to Business, "Microphone: Automatic (the
+      call's microphone)", Record, Open earshot, Settings… and Quit earshot.
       Covers: M1.
 - [ ] **23.** Title "Weekly sync", Call, Business, Record. → "Starting. macOS
       may ask for permission; answer within a minute."; allow the microphone
@@ -717,7 +717,8 @@ earmark up; speakers, not headphones.
       appears; click the menu-bar item again to see it. If macOS asks to quit
       and reopen earshot, do so, type the title again (it is empty after a
       relaunch) and press Record. → the menu-bar item shows a filled record
-      symbol and a counting time. Click elsewhere, switch to another app, wait
+      symbol and a counting time; the menu shows "No call microphone found;
+      recording <your input>." under the time (no call is running). Click elsewhere, switch to another app, wait
       a minute. → still counting. Play a Safari video with speech for 20 s
       through speakers, then talk for 30 s. Open the menu, Stop. → "Saving",
       then the idle form with an empty title and Save to Business; a
@@ -755,10 +756,14 @@ earmark up; speakers, not headphones.
       Covers: step 08, brief (a real call with both channels).
 - [ ] **26.** Mute the microphone for the whole recording (a mute switch, or
       System Settings > Sound > Input with the input volume all the way down)
-      and stay quiet. Call, title "Muted test", play a video 30 s, Stop. →
+      and stay quiet. Call, title "Muted test", play a video 45 s; after
+      about 30 s the menu window shows "<your input> has sent no sound for 30
+      seconds, so your side of the call is not being heard. ..." and the time
+      keeps counting. Stop. →
       Done, with "Your microphone was silent." under its row in the menu and
       in its detail. Restore the input volume. Call, title "Quiet call test",
-      talk 30 s with nothing playing, Stop. → "The call channel was silent."
+      talk 30 s with nothing playing, Stop. → "The call channel was silent." (no
+      silence warning while it records)
       Covers: T5, step 08.
 - [ ] **27.** Call, title "Quit test", Record, play audio 30 s, menu > Quit
       earshot. → it quits within a few seconds; the new folder has both FLACs
@@ -794,7 +799,8 @@ earmark up; speakers, not headphones.
       "Phone offline". → Done; its speaker is ROOM.
       Covers: T4, I2.
 - [ ] **32.** Cmd-, → a Recording section with a Microphone picker set to
-      "System default (<your input>)" listing your inputs. Plug in the USB
+      "Automatic (the call's microphone)", then "System default (<your
+      input>)" and your inputs. Plug in the USB
       microphone. → it appears while Settings is open. Choose it, quit and
       reopen earshot. → still chosen; the menu says "Microphone: <its name>".
       Unplug it, title "Unplugged test", Record. → "The microphone "<its
@@ -809,7 +815,7 @@ earmark up; speakers, not headphones.
       disconnected. What was recorded is saved."; the folder holds about 20 s
       with stop_reason "recorder-exited". Choose AirPods as the microphone in
       Settings, title "AirPods test", record, talk 20 s, put the AirPods in
-      their case. → the same. Set the Microphone back to System default.
+      their case. → the same. Set the Microphone back to Automatic.
       Covers: M11.
 - [ ] **34.** Title "Sleep test", Record, Apple menu > Sleep; wake after 30 s.
       → the menu says "The recording stopped because the Mac went to sleep.
@@ -823,8 +829,8 @@ earmark up; speakers, not headphones.
 
 ### E. Long jobs and the library (about 60 minutes)
 
-Starts with: library on the archive; mode as last used; microphone System
-default; notifications allowed; every row Done; earmark up.
+Starts with: library on the archive; mode as last used; microphone
+Automatic; notifications allowed; every row Done; earmark up.
 
 - [ ] **36.** Pending: Transcribe item 2's largest WAV meeting. → Uploading
       while it converts and uploads; scrolling and opening other meetings stay
@@ -1623,3 +1629,72 @@ meetings these make afterwards.
       Container) and look at `Meetings/.earshot-upload-sent.json`. → it holds
       only upload ids and times, and like `.earmark-deletions.json` it is
       excluded from backup and has the meetings folder's file protection.
+
+## Step 24n: Mac call microphone
+
+Run with a TestFlight Mac build made after step 24n was merged. You need the
+webcam with a microphone (or a USB microphone), a call app (FaceTime to the
+iPhone, or a browser call), and Console open with a filter on subsystem
+`earshot` (Action > Include Info Messages). Delete the meetings these make
+afterwards.
+
+- [ ] **N1.** If you never chose a microphone (or chose System default before
+      this build without saving a device), open Settings. → The picker's first
+      row is "Automatic (the call's microphone)" and it is selected. The next
+      row is "System default (<your input>)", then your inputs. The menu says
+      "Microphone: Automatic (the call's microphone)" with Call selected, and
+      "Microphone: System default (<your input>)" with In person selected.
+- [ ] **N2.** Microphone Automatic. Start a call and set the call app's
+      microphone to the webcam. While it is connected, Call, title "Webcam
+      call", Record. Talk 20 s with the remote side talking too, then Stop. →
+      No microphone line under the time while recording. In `meeting.json`,
+      `near_device` is the webcam's name. `near_me.flac` has your voice.
+      Console shows "call microphone found".
+      If instead the line "No call microphone found; recording <your input>."
+      appears, the sandbox does not show other apps' input: report it with the
+      Console line ("call microphone none-found").
+- [ ] **N3.** Hang up and close the call app. Record (Call, title "Before
+      call"). → "No call microphone found; recording <your input>." under the
+      time. Now start the call on the webcam and talk 20 s, then Stop. →
+      `near_device` is your input (the system default), not the webcam;
+      earshot did not follow. If no line appeared at Record, report it:
+      something on the Mac holds the default input all the time.
+- [ ] **N4.** A call on the webcam, and QuickTime Player > File > New Audio
+      Recording with its microphone set to the Mac's built-in microphone,
+      recording. Record (Call, title "Two inputs") for 20 s, then Stop. →
+      "More than one microphone is in use; recording <webcam name>." under
+      the time, and `near_device` is the webcam. Stop QuickTime's recording
+      without saving.
+- [ ] **N5.** With the call still on the webcam, In person, title "Room
+      automatic", Record 20 s, Stop. → No microphone line. `far_device` is
+      your system default input, and the near fields are null.
+- [ ] **N6.** In Settings choose the USB microphone or webcam by name. With a
+      call on the other microphone (or none), Call, Record 20 s, Stop. → No
+      microphone line, and `near_device` is the chosen device. Unplug it and
+      press Record. → The step 19 refusal naming it, as in item 32. Choose
+      System default, Record 20 s with the call on the webcam. → No line, and
+      `near_device` is the system default. Set it back to Automatic.
+- [ ] **N7.** Mid-call switch. Automatic, a call on the webcam, Record. After
+      10 s, switch the call app to the built-in microphone, talk 10 s, Stop.
+      → `near_device` is the webcam. The recording kept going (no stop
+      notice).
+- [ ] **N8.** In Console, look over the earshot lines from N2 to N7. → No app
+      name, bundle ID or process number appears. The only microphone lines
+      are "call microphone found", "none-found" or "several".
+- [ ] **N10.** Silence warning with the lid closed. Connect an external
+      display, keyboard and mouse (clamshell), and close the MacBook's lid. In
+      Settings choose "MacBook Air Microphone" (or your MacBook's built-in
+      microphone) by name. Start a call on any app, Call, title "Lid closed",
+      Record, and talk. → About 30 s after Record, the menu window shows
+      "MacBook Air Microphone has sent no sound for 30 seconds, so your side
+      of the call is not being heard. earshot is still recording. ...". The
+      time keeps counting. Open the lid and talk. → Within a second or two of
+      your voice reaching the microphone, the warning is gone. Stop. → The
+      meeting is saved as usual. Repeat with the lid open the whole time and
+      talk from the start. → No warning at any time. Set the Microphone back
+      to Automatic.
+- [ ] **N11.** In person, title "Quiet room", lid closed (or input volume all
+      the way down), Record 45 s, Stop. → No silence warning.
+- [ ] **N9.** Look at System Settings > Privacy & Security after N2. →
+      earshot appears only under Microphone and Screen & System Audio
+      Recording, as before. No new prompt appeared at any point in N1 to N8.

@@ -25,7 +25,8 @@ final class MacAudioInput: MacCaptureInput, @unchecked Sendable {
             throw Self.startError(for: error)
         }
         lock.withLock { capture = started }
-        return MacCaptureDevices(microphone: started.microphoneName)
+        return MacCaptureDevices(microphone: started.microphoneName,
+                                   microphoneNotice: started.microphoneNotice)
     }
 
     /// Stops the devices; the resampler tails reach the sink before this returns.

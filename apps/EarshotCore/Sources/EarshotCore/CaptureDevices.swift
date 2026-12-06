@@ -10,13 +10,18 @@ public struct AudioDeviceInfo: Sendable, Equatable, Identifiable {
     public let name: String
     /// Input streams (kAudioDevicePropertyStreams, input scope).
     public let inputStreamCount: Int
+    /// Output streams (kAudioDevicePropertyStreams, output scope). Used only to
+    /// prefer a pure microphone inside an aggregate.
+    public let outputStreamCount: Int
     public var id: String { uid }
 
-    public init(objectID: UInt32, uid: String, name: String, inputStreamCount: Int) {
+    public init(objectID: UInt32, uid: String, name: String, inputStreamCount: Int,
+                outputStreamCount: Int = 0) {
         self.objectID = objectID
         self.uid = uid
         self.name = name
         self.inputStreamCount = inputStreamCount
+        self.outputStreamCount = outputStreamCount
     }
 }
 

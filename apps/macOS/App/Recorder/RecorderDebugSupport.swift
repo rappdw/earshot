@@ -31,11 +31,22 @@ final class SyntheticCaptureInput: MacCaptureInput, @unchecked Sendable {
     private var outputs: [MeetingChannel: RecorderChannelOutput] = [:]
     private var positions: [MeetingChannel: Int] = [:]
     private var scripted: MacRecordingStartError?
+    private var scriptedNotice: CallMicrophoneNotice?
 
     init() {}
 
     /// The next startCapture throws `error`.
     func failNextStart(with error: MacRecordingStartError) { lock.withLock { scripted = error } }
+
+    /// The next startCapture reports "No call microphone found" for `name` (nil clears it).
+    func noticeOnNextStart(noCallMicrophone name: String?) {
+        lock.withLock { scriptedNotice = name.map { .noCallMicrophone(deviceName: $0) } }
+    }
+
+    /// The next startCapture reports "More than one microphone is in use" for `name` (nil clears it).
+    func noticeOnNextStart(severalInUse name: String?) {
+        lock.withLock { scriptedNotice = name.map { .severalInUse(deviceName: $0) } }
+    }
 
     func startCapture(mode: CaptureMode, microphone: MicrophoneChoice,
                       sink: any MacCaptureSink) throws -> MacCaptureDevices {
@@ -50,15 +61,21 @@ final class SyntheticCaptureInput: MacCaptureInput, @unchecked Sendable {
         for track in CaptureLayout.tracks(for: mode) {
             made[track.channel] = try RecorderChannelOutput(channel: track.channel, inputRate: Self.rate, sink: sink)
         }
-        lock.withLock {
+        let notice = lock.withLock { () -> CallMicrophoneNotice? in
             outputs = made
             positions = [:]
+            let current = scriptedNotice
+            scriptedNotice = nil
+            return current
         }
-        return MacCaptureDevices(microphone: "Test Microphone")
+        return MacCaptureDevices(microphone: "Test Microphone", microphoneNotice: notice)
     }
 
     /// A sine for each track: near about 300 Hz, far about 1 kHz, amplitude 0.5.
-    func push(seconds: Double) {
+    func push(seconds: Double) { push(seconds: seconds, silentNear: false) }
+
+    /// As `push(seconds:)`; with `silentNear` the near track gets zeros.
+    func push(seconds: Double, silentNear: Bool) {
         let targets = lock.withLock { outputs }
         let count = Int((seconds * Self.rate).rounded())
         for (channel, output) in targets {
@@ -66,6 +83,7 @@ final class SyntheticCaptureInput: MacCaptureInput, @unchecked Sendable {
             let start = lock.withLock { positions[channel] ?? 0 }
             var samples = [Float](repeating: 0, count: count)
             for index in 0..<count {
+                if silentNear && channel == .near { continue }
                 samples[index] = Float(0.5 * sin(2 * Double.pi * frequency * Double(start + index) / Self.rate))
             }
             lock.withLock { positions[channel] = start + count }
@@ -157,6 +175,24 @@ extension MacRecorderModel {
     /// Feeds `seconds` of audio to every track of the running recording.
     func pushForTesting(seconds: Double) {
         syntheticInput?.push(seconds: seconds)
+    }
+
+    /// As above; with `silentNear` the near track gets zeros and the far track its sine.
+    func pushForTesting(seconds: Double, silentNear: Bool) {
+        syntheticInput?.push(seconds: seconds, silentNear: silentNear)
+    }
+
+    /// Runs one poll now, without the input check.
+    func pollForTesting() { pollOnce(checkInputs: false) }
+
+    /// The next start reports "No call microphone found; recording <name>."
+    func setNextMicrophoneNoticeForTesting(noCallMicrophone name: String) {
+        syntheticInput?.noticeOnNextStart(noCallMicrophone: name)
+    }
+
+    /// The next start reports "More than one microphone is in use; recording <name>."
+    func setNextMicrophoneNoticeForTesting(severalInUse name: String) {
+        syntheticInput?.noticeOnNextStart(severalInUse: name)
     }
 
     /// Drops the recorder and its input without stopping, as a crash would.

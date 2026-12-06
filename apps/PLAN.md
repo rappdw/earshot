@@ -50,6 +50,7 @@ the planner's job, written to `apps/steps/NN-<slug>.md`.
 | 24k | Move a meeting to another context | 24i | done |
 | 24l | iPhone title keyboard | 24k | done |
 | 24m | iPhone upload waiting status | 24l | done |
+| 24n | Mac call microphone | 24m | done |
 | 25 | Retire the command-line tool | 23, 24c, G5 | todo |
 
 Status is `todo` or `done`. A step is ready when it is `todo` and everything it
@@ -1418,6 +1419,67 @@ status texts) and `apps/LIVE-CHECKLIST.md`.
 - App test code does not import EarshotCore (DEBUG seams only).
 - `make check` passes. `apps/LIVE-CHECKLIST.md` iPhone item 25 is rewritten to
   the new behaviour, and a "Step 24m" section lists the device checks.
+
+## Step 24n: Mac call microphone
+
+Added by the main session on 2026-12-06 from an operator report. The operator
+chose option C on 2026-12-06 ("go C").
+
+**Finding.** The operator recorded a call on the Mac in Call mode. earshot's
+Microphone setting was "System default (MacBook Air Microphone)", but the call
+app was using the webcam's microphone, so earshot's near channel did not carry
+the operator's voice and the meeting had only the remote side. The operator
+moves between workstations with different webcams, so neither a fixed device
+in earshot's Settings nor the macOS default input is a fix: a fixed device is
+missing a third to half of the time, and a chosen device that is not
+connected refuses the recording (step 19).
+
+**Goal.** In Call mode, earshot records the microphone the call is using,
+without the operator choosing it.
+
+**Build.** The Mac app (`apps/macOS/App/Recorder`, `apps/macOS/App/Capture`,
+Settings), EarshotCore where the choice logic can live and be tested on
+Linux, tests, `apps/DESIGN.md` (the Mac microphone and capture bullets) and
+`apps/LIVE-CHECKLIST.md`.
+
+**Acceptance.**
+- The Microphone setting gains "Automatic (the call's microphone)", which is
+  the default for a new install and for anyone whose setting is absent (today
+  "System default"). The existing choices ("System default" and a named
+  device) stay and behave as now.
+- With Automatic, at Start of a Call-mode recording, earshot records the
+  input device that another process is using for input at that moment
+  (Core Audio's process objects or device "running somewhere" state; the
+  planner picks and justifies the mechanism). earshot's own process does not
+  count.
+- If no other process is using an input, earshot records the system default
+  input and the recording screen says so in one line, naming the device (for
+  example "No call microphone found; recording MacBook Air Microphone").
+- If more than one input is in use by other processes, earshot picks one by
+  a rule the planner states and tests, and the same one-line notice names the
+  device it chose.
+- The device chosen is what `meeting.json`'s `near_device` names, as now.
+- In-person mode is unchanged (it records the chosen or default microphone).
+- A switch of microphone by the call app during the recording is not
+  followed; the device picked at Start is kept. DESIGN.md says so.
+- No new entitlement and no new permission prompt. If the mechanism needs
+  one, the planner stops and asks the operator. Nothing about other apps
+  (their names or ids) is stored, logged or sent; only the chosen device's
+  name is shown and written to `near_device`.
+- **Silence warning** (operator, 2026-12-06: "yes, add the silence warning
+  to 24n"). In a Call-mode recording, if the near (microphone) channel has
+  been effectively silent for the first 30 seconds (the planner picks and
+  justifies the level, consistent with earmark's -70 dBFS silence skip),
+  the recording screen shows a warning while recording continues, naming
+  the device being recorded and saying the operator's side is not being
+  heard. It clears if sound arrives. Recording is never stopped or switched
+  by the warning. In-person mode shows no such warning.
+- The iPhone is unchanged.
+- App test code does not import EarshotCore (DEBUG seams only).
+- `make check` passes; LIVE-CHECKLIST gains a "Step 24n" section with the Mac
+  checks (a call on a webcam microphone with Automatic; Record before the call
+  starts; two inputs in use; the silence warning with the MacBook lid closed;
+  In-person unchanged; a named device unchanged).
 
 ## Step 25: Retire the command-line tool
 

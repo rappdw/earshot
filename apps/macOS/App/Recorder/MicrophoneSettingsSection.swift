@@ -19,10 +19,11 @@ final class MicrophoneSettingsModel {
         reload()
     }
 
-    /// The row of the stored choice: "" is the system default, else a device UID.
+    /// The row of the stored choice: automaticID, "" for the system default, else a device UID.
     var selectionID: String {
         get {
             switch choice {
+            case .automatic: return MicrophoneEntry.automaticID
             case .systemDefault: return MicrophoneEntry.systemDefaultID
             case .device(let uid, _): return uid
             }
@@ -51,7 +52,7 @@ final class MicrophoneSettingsModel {
         choice = MicrophoneChoice.load(from: preferences)
         let devices = CoreAudioHAL.allDevices()
         let defaultUID = CoreAudioHAL.defaultInputDevice().flatMap { try? CoreAudioHAL.deviceUID($0) }
-        entries = MicrophoneChoice.entries(devices: devices, choice: choice, defaultUID: defaultUID)
+        entries = MicrophoneChoice.settingsEntries(devices: devices, choice: choice, defaultUID: defaultUID)
     }
 }
 
@@ -70,7 +71,7 @@ struct MicrophoneSettingsSection: View {
                     Text(entry.label).tag(entry.id)
                 }
             }
-            Text("Calls and in-person recordings use this microphone. System default follows the Mac's input each time you press Record.")
+            Text("Automatic records the microphone the call app is using when you press Record in Call mode, or the Mac's input if no app is using one. In person, Automatic and System default record the Mac's input. System default follows the Mac's input each time you press Record.")
                 .font(.footnote)
         }
         .onAppear { model.appear() }

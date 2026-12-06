@@ -13,6 +13,7 @@ final class FakeMacCaptureInput: MacCaptureInput, @unchecked Sendable {
     private var lastModeSeen: CaptureMode?
     private var lastMicrophoneSeen: MicrophoneChoice?
     private var lastSink: (any MacCaptureSink)?
+    private var scriptedNotice: CallMicrophoneNotice?
 
     let microphoneName = "Test Microphone"
 
@@ -26,6 +27,9 @@ final class FakeMacCaptureInput: MacCaptureInput, @unchecked Sendable {
 
     /// The next startCapture throws `error`.
     func failNextStart(with error: MacRecordingStartError) { lock.withLock { scriptedFailure = error } }
+
+    /// The next startCapture returns `notice` in its MacCaptureDevices.
+    func noticeOnNextStart(_ notice: CallMicrophoneNotice?) { lock.withLock { scriptedNotice = notice } }
 
     /// The next startCapture throws an error that is not a MacRecordingStartError.
     func failNextStartWithUnknownError() { lock.withLock { untypedFailure = true } }
@@ -49,10 +53,15 @@ final class FakeMacCaptureInput: MacCaptureInput, @unchecked Sendable {
             scriptedFailure = nil
             return (failure, advance)
         }
+        let notice = lock.withLock { () -> CallMicrophoneNotice? in
+            let current = scriptedNotice
+            scriptedNotice = nil
+            return current
+        }
         if step.advance != 0 { clock?.advance(by: step.advance) }
         if unknown { throw FakeInputError() }
         if let failure = step.failure { throw failure }
-        return MacCaptureDevices(microphone: microphoneName)
+        return MacCaptureDevices(microphone: microphoneName, microphoneNotice: notice)
     }
 
     func stopCapture() { lock.withLock { stopCount += 1 } }

@@ -111,7 +111,10 @@ enum CoreAudioHAL {
             let name = (try? deviceName(device)) ?? "Unknown device"
             let streams = (try? getArray(device, kAudioDevicePropertyStreams, scope: kAudioObjectPropertyScopeInput,
                                          zero: AudioStreamID(0), operation: "input streams")) ?? []
-            out.append(AudioDeviceInfo(objectID: UInt32(device), uid: uid, name: name, inputStreamCount: streams.count))
+            let outputs = (try? getArray(device, kAudioDevicePropertyStreams, scope: kAudioObjectPropertyScopeOutput,
+                                         zero: AudioStreamID(0), operation: "output streams")) ?? []
+            out.append(AudioDeviceInfo(objectID: UInt32(device), uid: uid, name: name,
+                                       inputStreamCount: streams.count, outputStreamCount: outputs.count))
         }
         return out
     }
@@ -128,6 +131,39 @@ enum CoreAudioHAL {
             let pid = try? get(object, kAudioProcessPropertyPID, initial: pid_t(0), operation: "process PID")
             return pid == me
         }
+    }
+
+    /// Each Core Audio process object as a plain value: PID, running input,
+    /// running output, and (only when running input) the devices it reports in
+    /// input scope, each with its active sub-device UIDs. A process whose PID
+    /// cannot be read is skipped. A failed list read gives []. Reads no bundle
+    /// ID or name, never throws and never logs.
+    static func processInputUses() -> [AudioProcessInputUse] {
+        let all = (try? getArray(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyProcessObjectList,
+                                 zero: AudioObjectID(0), operation: "process list")) ?? []
+        var out: [AudioProcessInputUse] = []
+        for object in all {
+            guard let pid = try? get(object, kAudioProcessPropertyPID, initial: pid_t(0),
+                                     operation: "process PID") else { continue }
+            let running = (try? get(object, kAudioProcessPropertyIsRunningInput, initial: UInt32(0),
+                                    operation: "process input")) == 1
+            let playing = (try? get(object, kAudioProcessPropertyIsRunningOutput, initial: UInt32(0),
+                                    operation: "process output")) == 1
+            var reported: [ReportedAudioDevice] = []
+            if running {
+                let ids = (try? getArray(object, kAudioProcessPropertyDevices, scope: kAudioObjectPropertyScopeInput,
+                                         zero: AudioObjectID(0), operation: "process devices")) ?? []
+                for id in ids {
+                    guard let uid = try? deviceUID(id) else { continue }
+                    let subs = (try? getArray(id, kAudioAggregateDevicePropertyActiveSubDeviceList,
+                                              zero: AudioObjectID(0), operation: "sub-devices")) ?? []
+                    reported.append(ReportedAudioDevice(uid: uid, subDeviceUIDs: subs.compactMap { try? deviceUID($0) }))
+                }
+            }
+            out.append(AudioProcessInputUse(pid: Int32(pid), isRunningInput: running, isRunningOutput: playing,
+                                            inputDevices: reported))
+        }
+        return out
     }
 
     // MARK: Time

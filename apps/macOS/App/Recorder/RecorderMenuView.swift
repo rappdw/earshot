@@ -58,6 +58,18 @@ struct RecorderMenuView: View {
                     .font(.headline)
                 Text(recorder.appearance.text ?? "")
                     .font(.title2.monospacedDigit())
+                if let text = recorder.microphoneNoticeText {
+                    Text(text)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if let text = recorder.silenceWarningText {
+                    Label(text, systemImage: "exclamationmark.triangle.fill")
+                        .font(.footnote)
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 Button("Stop") { Task { await recorder.stopTapped() } }
                     .disabled(!recorder.canStop)
             }

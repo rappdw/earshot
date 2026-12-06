@@ -49,6 +49,7 @@ the planner's job, written to `apps/steps/NN-<slug>.md`.
 | 24i | Mac library layout | 24j | done |
 | 24k | Move a meeting to another context | 24i | done |
 | 24l | iPhone title keyboard | 24k | done |
+| 24m | iPhone upload waiting status | 24l | done |
 | 25 | Retire the command-line tool | 23, 24c, G5 | todo |
 
 Status is `todo` or `done`. A step is ready when it is `todo` and everything it
@@ -1378,6 +1379,45 @@ recordings list while recording.
 - App test code does not import EarshotCore (DEBUG seams only).
 - `make check` passes; LIVE-CHECKLIST gains a "Step 24l" section with the
   device checks.
+
+## Step 24m: iPhone upload waiting status
+
+Added by the main session on 2026-12-06 from issue #48 (G4 sitting, item 25
+failed). The operator chose option (a) on 2026-12-06 ("3. go").
+
+**Finding.** When earmark's API is down behind its reverse proxy, the proxy
+drops the connection (`NSURLErrorDomain -1005`) instead of answering 502.
+`nsurlsessiond` retries the background upload silently and never tells the
+app, so the row shows "Uploading 100%" for as long as earmark is down. When
+earmark returns, the retry succeeds (one `POST /v1/transcriptions`) and the row
+reaches Done. No data is lost; only the status misleads.
+
+**Goal.** Once every byte of an upload has been sent and no answer has arrived
+for a while, the row says so honestly, for example "Uploading… waiting for
+earmark's answer", instead of a frozen percentage.
+
+**Build.** The iPhone upload status (`apps/iOS/App/`, and EarshotCore's status
+texts if that is where they live), tests, `apps/DESIGN.md` (the iPhone upload
+status texts) and `apps/LIVE-CHECKLIST.md`.
+
+**Acceptance.**
+- While bytes are still being sent, the row shows the percentage, as now.
+- After all bytes are sent with no answer for a threshold the planner picks
+  and justifies (the operator said "a minute or two"), the row shows a
+  waiting-for-answer text instead of "Uploading 100%". The text says nothing
+  is lost and that earshot keeps trying; it does not ask the user to act.
+- When the answer arrives, the row moves on exactly as now (Done, or the
+  existing error texts). No upload is cancelled, restarted or duplicated: the
+  background session and its retries are untouched.
+- The state survives the app being relaunched while the upload is still in
+  `nsurlsessiond` (the row does not fall back to "Uploading 100%" for the
+  whole threshold again if the time is known).
+- No health check before handing an upload to iOS (that was option (b), not
+  chosen). No new network calls.
+- The Mac is unchanged.
+- App test code does not import EarshotCore (DEBUG seams only).
+- `make check` passes. `apps/LIVE-CHECKLIST.md` iPhone item 25 is rewritten to
+  the new behaviour, and a "Step 24m" section lists the device checks.
 
 ## Step 25: Retire the command-line tool
 

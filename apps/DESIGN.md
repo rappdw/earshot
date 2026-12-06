@@ -792,11 +792,24 @@ Pinned by step 14. EarshotCore's `PhoneTranscriber` decides; the app wires it.
 - **Settings at upload time.** The glossary and language are read when a
   job is prepared. A job whose request key no longer matches the settings is
   started over (its old job deleted), as the CLI does.
-- **Statuses.** Uploading (with a percentage once bytes move), Waiting,
-  Transcribing, Done, Waiting for earmark (could not reach it, or the token
-  was refused; retried on the next pass), or Failed with the reason and
-  Retry. A failure earmark gave (`failed`, refused, lost) is stored in the
+- **Statuses.** Uploading (with a percentage once bytes move), Uploading,
+  waiting for earmark's answer (below), Waiting, Transcribing, Done,
+  Waiting for earmark (could not reach it, or the token was refused;
+  retried on the next pass), or Failed with the reason and Retry. A failure earmark gave (`failed`, refused, lost) is stored in the
   job state and survives a relaunch; Retry starts the job over.
+- **Waiting for the answer** (step 24m). When a proxy in front of earmark
+  drops the connection instead of answering, iOS retries the background
+  upload by itself and tells earshot nothing. So once an upload's progress
+  has reported every byte sent and no answer has come for 2 minutes, the row
+  says "Uploading, waiting for earmark's answer. Nothing is lost; earshot
+  keeps trying." instead of "Uploading 100%", with no Retry. 2 minutes
+  because earmark answers within seconds of the last byte, and iOS's quick
+  retries are spent by then. The time every byte was first sent is kept per
+  upload in `Meetings/.earshot-upload-sent.json` (upload ids and times only),
+  so a relaunched earshot shows the text at once, or after the rest of the 2
+  minutes; an upload's entry is removed when its answer arrives or it is no
+  longer running. Nothing is cancelled, restarted or sent again, and no
+  request is added. When the answer comes, the row moves on as above.
 - **Files changed** (step 24e). `PhoneTranscriberEnvironment.filesChanged`
   (default: nothing) is called with the folder name after a transcript is
   stored (once the job's state is finished or cleared) and after a resumed

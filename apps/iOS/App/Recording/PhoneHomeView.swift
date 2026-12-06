@@ -14,6 +14,7 @@ struct PhoneHomeView: View {
     @State private var pendingAudioDelete: RenameTarget?
     @State private var openRoute: MeetingRoute?
     @State private var playing: PlayTarget?
+    @FocusState private var titleFocused: Bool
 
     var body: some View {
         @Bindable var bindable = model
@@ -22,6 +23,8 @@ struct PhoneHomeView: View {
             Section {
                 TextField("Title", text: $bindable.titleText)
                     .textInputAutocapitalization(.sentences)
+                    .submitLabel(.done)
+                    .focused($titleFocused)
                     .onChange(of: model.titleText) { model.titleEdited() }
                 Picker("Context", selection: Binding(
                     get: { model.contextName },
@@ -70,6 +73,7 @@ struct PhoneHomeView: View {
                 }
             }
         }
+        .scrollDismissesKeyboard(.immediately)
         .searchable(text: $libraryBinding.searchText, prompt: "Search transcripts and notes")
         .task(id: library.searchText) { await library.search() }
         .navigationDestination(for: MeetingRoute.self) { route in
@@ -322,7 +326,9 @@ struct PhoneHomeView: View {
         }
     }
 
+    /// Every panel button lowers the title keyboard first.
     private func perform(_ control: RecordControl) {
+        titleFocused = false
         switch control {
         case .record: Task { await model.startTapped() }
         case .pause: model.pauseTapped()

@@ -95,6 +95,41 @@ private let simulatorReason =
         #expect(try record(of: folder)["title"] as? String == "Typed later")
     }
 
+    @Test func titleChangedAfterStartIsSaved() async throws {
+        let root = try makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let model = RecorderModel.forTesting(root: root, freeBytes: 10_000_000_000, permission: "granted")
+        model.titleText = "Weekly synk"
+        model.titleEdited()
+        await model.startTapped()
+        model.deliverForTesting(seconds: 1)
+        model.titleText = "Weekly sync"
+        model.titleEdited()
+        model.deliverForTesting(seconds: 1)
+        await model.stopTapped()
+        #expect(model.titleText == "")
+        let folder = try #require(try folders(in: root).first)
+        #expect(try record(of: folder)["title"] as? String == "Weekly sync")
+    }
+
+    @Test func pauseAndResumeKeepTitle() async throws {
+        let root = try makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let model = RecorderModel.forTesting(root: root, freeBytes: 10_000_000_000, permission: "granted")
+        model.titleText = "Keep me"
+        model.titleEdited()
+        await model.startTapped()
+        model.deliverForTesting(seconds: 1)
+        model.pauseTapped()
+        #expect(model.titleText == "Keep me")
+        model.resumeTapped()
+        #expect(model.titleText == "Keep me")
+        model.deliverForTesting(seconds: 1)
+        await model.stopTapped()
+        let folder = try #require(try folders(in: root).first)
+        #expect(try record(of: folder)["title"] as? String == "Keep me")
+    }
+
     @Test func stopWhenIdleKeepsTitle() async throws {
         let root = try makeRoot()
         defer { try? FileManager.default.removeItem(at: root) }

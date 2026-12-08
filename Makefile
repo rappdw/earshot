@@ -31,6 +31,7 @@ lint:
 	@python3 -I apps/ci/trim_prompt_cases.py --check && echo "trim_prompt table matches python/earmark.py"
 	@python3 -I apps/ci/summary_reference.py --check && echo "summary reference matches python/summarize.py"
 	@python3 -I apps/ci/request_key_cases.py --check && echo "request keys match python/transcribe.py and python/summarize.py"
+	@python3 -I apps/ci/call_labels.py --check && echo "call label fixture matches apps/ci/call_labels.py"
 	@python3 -I -m unittest discover -s apps/ci -p 'test_*.py'
 	@bash apps/ci/parse_swift.sh
 	@python3 -I apps/ci/apple_config.py --check && echo "apple config OK (sandbox, entitlement allowlist, no iCloud keys, privacy manifests)"

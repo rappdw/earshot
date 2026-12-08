@@ -51,6 +51,8 @@ the planner's job, written to `apps/steps/NN-<slug>.md`.
 | 24l | iPhone title keyboard | 24k | done |
 | 24m | iPhone upload waiting status | 24l | done |
 | 24n | Mac call microphone | 24m | done |
+| 24o | Call transcript from the mix | 24n | done |
+| 24p | Transcribe a call again | 24o | todo |
 | 25 | Retire the command-line tool | 23, 24c, G5 | todo |
 
 Status is `todo` or `done`. A step is ready when it is `todo` and everything it
@@ -1480,6 +1482,192 @@ Linux, tests, `apps/DESIGN.md` (the Mac microphone and capture bullets) and
   checks (a call on a webcam microphone with Automatic; Record before the call
   starts; two inputs in use; the silence warning with the MacBook lid closed;
   In-person unchanged; a named device unchanged).
+
+## Step 24o: Call transcript from the mix
+
+Added by the main session on 2026-12-07 from an operator report and a trial
+on four of the operator's calls. The operator read the trial output and said
+"That reads right, go with step 24o" (2026-12-07).
+
+**Finding.** Without headphones the microphone hears the call through the
+speakers, so the remote people's words are transcribed on both channels and
+appear twice, once wrongly under the operator's name. earmark's harmonize
+rule (contract section 14) misses most of them: earmark returns lines of
+about 30 seconds, cut differently on each channel, so a near line rarely
+lines up with the far lines it repeats. Measured on the operator's calls:
+
+- 83 to 89% of the words on the near channel were word-for-word runs of the
+  far channel's text.
+- The echo in the microphone is about as loud as the operator's own voice.
+- Subtracting the echo from the microphone audio removed only about 9 dB,
+  whatever the settings, so cleaning the audio is not an option.
+- Dropping whole near lines is too coarse (a line often holds both echo and
+  the operator), and removing matched words from near lines left remote
+  words under the operator's name at turn changes.
+
+The operator then proposed transcribing the audio as it plays back (both
+channels together). In that mix every word is spoken once. A trial that took
+the words from the mix and the labels from a comparison with the far
+transcript read right on all four calls.
+
+**Goal.** A call transcribed by the Mac app carries every spoken word once,
+labelled with the operator's name (or `YOU`) or `REMOTE`.
+
+**The design (pinned by the trial).** The reference is
+`samples/reference/reference.py` (not committed; the planner restates the
+whole rule in the step's plan and in `apps/DESIGN.md`, so the repo does not
+depend on it). Its constants and tie-breaks are part of the design.
+
+1. **What is uploaded.** A call still goes to `POST /v1/calls` as one job.
+   `far` is the call audio, as now. `near` is the **mix**: the microphone
+   file and the call-audio file added sample by sample at 16 kHz mono, the
+   shorter one padded with silence; if the sum's peak is above 0.98 of full
+   scale the whole mix is scaled so its peak is 0.98. `harmonize` is sent as
+   `false`. The mix is a temporary file handled like step 22's converted
+   uploads (written outside the meeting folder, removed when the submit
+   ends, swept when left over). The meeting folder's audio is only read.
+2. **The labels.** EarshotCore turns earmark's answer into the transcript:
+   - The words and their order come from the `near` segments (the mix).
+     The `far` segments are used only to decide labels and are not shown.
+   - Text rule, exactly as `label_line` and `anchors` in the reference: per
+     mix line, the far words are those of far lines within 10 s of it; the
+     line's words are matched to them as in-order common runs of at least 3
+     normalized words (contract section 14's normalization), chosen to
+     maximise matched words with the reference's tie-breaks. Matched words
+     are `REMOTE`. An unmatched run is the operator's only if it has at
+     least 3 words and the audio shows enough local sound around its
+     estimated time (at least 0.5 s and 0.12 s per word, within 2 s either
+     side); otherwise it is `REMOTE`. A line with no matched words at all is
+     the operator's when the audio shows local sound in it. A matched run
+     of fewer than 5 words between two of the operator's runs is the
+     operator's. A token with no letters or digits follows the token before
+     it.
+   - Audio referee, as `local_evidence` in the reference: 512-sample Hann
+     frames every 256 samples, 16 mel-spaced bands from 150 to 7000 Hz; the
+     echo's power in each band is predicted from the call audio's band
+     power over 24 delayed frames with non-negative weights fitted to the
+     recording itself (per 60 s block, with the reference's robust refit and
+     fallbacks); a frame is local sound when the microphone's smoothed
+     power is over 10 times its noise floor and over 6.3 times the predicted
+     echo. This part is tested for behaviour on generated signals, not for
+     equality with the reference's numbers.
+   - Each run of one label within a line becomes a transcript segment. Its
+     start and end are the line's times interpolated by token position. The
+     operator's runs are labelled with the name from settings or `YOU` and
+     carry `channel` `near`; `REMOTE` runs carry `channel` `far`, so
+     existing readers of `transcript.json` keep working.
+   - `transcript.json` records that the call was transcribed from the mix
+     in a new optional field that older readers ignore (the planner names
+     it). `harmonized_drops` is 0.
+3. **When the audio cannot be analysed** (a file cannot be decoded, or is
+   too short), the labels come from text alone (the reference's `local is
+   None` branch: an unmatched run of 8 words or more is the operator's),
+   the transcript says so in one warning line, and the transcription never
+   fails for this reason.
+4. **Silent channels.** A call whose microphone file is silent by earmark's
+   rule (contract section 14, measured by earshot on the file) still shows
+   "Your microphone was silent."; every word is then `REMOTE`. A call whose
+   call audio earmark skips still shows "The call channel was silent.";
+   every word is then the operator's.
+5. **Jobs.** The request key of a mix job differs from the key of a job
+   submitted the old way, is stable across a relaunch, and changes when
+   either source file changes. An answer to a job submitted the old way is
+   never labelled as if its `near` were the mix; the planner states what
+   happens to such a job found at launch.
+
+**Build.** EarshotCore (the mix arithmetic, the text rule, the audio
+referee with a Foundation-only FFT, the transcript assembly, the request
+key), the Mac app's transcription pipeline (`apps/macOS`, decoding with
+AVFoundation, the temporary mix file), tests, a fixture generator
+`apps/ci/call_labels.py` in the style of `apps/ci/request_key_cases.py`
+(standard library only, `--check` run by `make lint`, the text rule only)
+with its fixture under `apps/EarshotCore/Tests/Fixtures/`, `Makefile` (the
+lint line), `apps/DESIGN.md` and `apps/LIVE-CHECKLIST.md`.
+
+**Acceptance.**
+- A Mac call is submitted as point 1 says: one `/v1/calls` job, `near` the
+  mix, `far` the call audio, `harmonize` `false`. Tests pin the mix
+  arithmetic (sum, padding, the 0.98 peak rule, no change when the peak is
+  lower) and that the meeting folder is not written to.
+- The text rule matches the reference on a committed fixture of invented
+  sentences (no words from any real meeting): all-remote lines, a line that
+  is all the operator's, a line with both, one- and two-word differences
+  between the transcripts, a longer unmatched run with and without local
+  sound, a short matched run inside the operator's turn, a number written
+  differently on the two channels, punctuation-only tokens, a far line
+  outside the 10 s window, a line with no far words nearby, empty text, and
+  the text-only branch. The fixture is generated by
+  `apps/ci/call_labels.py`, and `make lint` fails when the two disagree.
+- The audio referee, on generated signals: a stretch where the microphone
+  holds only a delayed, filtered, reverberant copy of the call audio is not
+  local sound (at least 90% of its frames); a stretch of microphone sound
+  with the call audio quiet is local sound (at least 90% of its loud
+  frames); the result holds when the echo's level changes half way through
+  and when the delay is anywhere from 0 to 150 ms. With no echo at all
+  (headphones) the operator's speech is local sound.
+- Assembly: every token of every mix line appears exactly once in the
+  transcript, in order; no far text appears; segment times never run
+  backwards within a line; the labels, `channel` values, the new field and
+  `harmonized_drops` are as point 2 says. `transcript.md` follows.
+- Points 3, 4 and 5 each have tests.
+- In-person recordings, the iPhone, the command-line tool, the contract and
+  `tests/fixtures/harmonize.json` are unchanged. Meetings already
+  transcribed are not touched (step 24p).
+- Nothing new is logged or sent: no transcript words, no file names beyond
+  what is logged today. The labelling runs off the main actor.
+- **Samples check.** A test that runs only when the environment variable
+  `EARSHOT_LABEL_SAMPLES` names a folder (and passes at once otherwise, so
+  CI and `make check` are unaffected) reads each
+  `<folder>/<name>/{near_me.wav, far_remote.wav, answer.json}` (16 kHz mono
+  16-bit WAVs and a call answer whose `near` segments are the mix's), runs
+  the audio referee and the labels, and prints per call the number of mix
+  words, the operator's words, and each of the operator's runs as a time
+  and a word count. It prints no words. The main session runs it on the
+  operator's samples and compares with the reference; agents do not read
+  the sample transcripts.
+- App test code does not import EarshotCore.
+- `make check` passes; DESIGN.md's call sections (4.2's transcript and
+  request-key paragraphs and the Mac transcription section) say what is
+  uploaded and how labels are made; LIVE-CHECKLIST gains a "Step 24o"
+  section (a call without headphones reads once with right labels; a call
+  with headphones; a silent microphone; a silent call; a relaunch during
+  the job; how long labelling an hour-long call takes).
+
+## Step 24p: Transcribe a call again
+
+Added by the main session on 2026-12-07 with step 24o. The operator asked
+that recordings made before step 24o can be fixed too.
+
+**Goal.** A call the Mac transcribed the old way (two channels, with
+duplicated words) can be transcribed again from the mix, from the audio the
+Mac kept.
+
+**Build.** EarshotCore (which meetings qualify, the backup rule), the Mac
+library (`apps/macOS`), tests, `apps/DESIGN.md`, `apps/LIVE-CHECKLIST.md`.
+
+**Acceptance.**
+- A call meeting on the Mac that has both channel files and a transcript
+  not made from the mix (step 24o's field is absent) offers "Transcribe
+  Again" in its row menu and on its meeting screen. Other meetings do not
+  offer it. If the library allows a multiple selection, the action applies
+  to every qualifying meeting in it; if it does not, the planner says so
+  and asks the operator whether a "transcribe all earlier calls" action is
+  wanted.
+- Choosing it asks for confirmation in plain words that say what is kept
+  and what is replaced. On confirm, the old `transcript.json` and
+  `transcript.md` are kept in the meeting folder under names the library
+  ignores (never overwriting an earlier kept copy), and the meeting goes
+  through step 24o's route like a pending call. Until the new transcript
+  arrives the meeting shows the usual transcribing status, and a failure
+  leaves the old transcript in place and readable.
+- `notes.md` is not deleted. The meeting screen says in one line that the
+  summary was written from the earlier transcript, until Summarize is run
+  again. The planner checks what else hangs off the old transcript (edits,
+  search) and the confirmation names anything the operator would lose.
+- No audio leaves the Mac except to earmark, as in every transcription.
+- The iPhone and in-person meetings are unchanged. App test code does not
+  import EarshotCore.
+- `make check` passes; LIVE-CHECKLIST gains a "Step 24p" section.
 
 ## Step 25: Retire the command-line tool
 

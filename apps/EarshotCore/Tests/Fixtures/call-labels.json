@@ -1,0 +1,1525 @@
+{
+ "anchors": [
+  {
+   "a": [
+    "we",
+    "can",
+    "do",
+    "it",
+    "we",
+    "can",
+    "do",
+    "it"
+   ],
+   "anchors": [
+    [
+     0,
+     0,
+     4
+    ]
+   ],
+   "b": [
+    "we",
+    "can",
+    "do",
+    "it"
+   ]
+  },
+  {
+   "a": [
+    "a",
+    "b",
+    "c",
+    "d",
+    "e"
+   ],
+   "anchors": [
+    [
+     0,
+     0,
+     3
+    ]
+   ],
+   "b": [
+    "a",
+    "b",
+    "c",
+    "x",
+    "d",
+    "e"
+   ]
+  },
+  {
+   "a": [
+    "a",
+    "b",
+    "c",
+    "d",
+    "e",
+    "f"
+   ],
+   "anchors": [
+    [
+     0,
+     3,
+     3
+    ]
+   ],
+   "b": [
+    "d",
+    "e",
+    "f",
+    "a",
+    "b",
+    "c"
+   ]
+  },
+  {
+   "a": [],
+   "anchors": [],
+   "b": [
+    "a"
+   ]
+  },
+  {
+   "a": [
+    "a",
+    "b",
+    "c",
+    "d"
+   ],
+   "anchors": [
+    [
+     0,
+     0,
+     4
+    ]
+   ],
+   "b": [
+    "a",
+    "b",
+    "c",
+    "d"
+   ]
+  },
+  {
+   "a": [
+    "a",
+    "b",
+    "x",
+    "y"
+   ],
+   "anchors": [],
+   "b": [
+    "a",
+    "b",
+    "y",
+    "x"
+   ]
+  },
+  {
+   "a": [
+    "p",
+    "q",
+    "r",
+    "m",
+    "n",
+    "o",
+    "s",
+    "t",
+    "u"
+   ],
+   "anchors": [
+    [
+     0,
+     0,
+     3
+    ],
+    [
+     3,
+     6,
+     3
+    ]
+   ],
+   "b": [
+    "p",
+    "q",
+    "r",
+    "s",
+    "t",
+    "u",
+    "m",
+    "n",
+    "o"
+   ]
+  },
+  {
+   "a": [
+    "k",
+    "l",
+    "m",
+    "z",
+    "k",
+    "l",
+    "m"
+   ],
+   "anchors": [
+    [
+     0,
+     0,
+     3
+    ],
+    [
+     4,
+     4,
+     3
+    ]
+   ],
+   "b": [
+    "k",
+    "l",
+    "m",
+    "y",
+    "k",
+    "l",
+    "m"
+   ]
+  },
+  {
+   "a": [
+    "same",
+    "same",
+    "same",
+    "same",
+    "same",
+    "same",
+    "same",
+    "same",
+    "same",
+    "same"
+   ],
+   "anchors": [
+    [
+     0,
+     0,
+     4
+    ],
+    [
+     4,
+     4,
+     3
+    ],
+    [
+     7,
+     7,
+     3
+    ]
+   ],
+   "b": [
+    "same",
+    "same",
+    "same",
+    "same",
+    "same",
+    "same",
+    "same",
+    "same",
+    "same",
+    "same"
+   ]
+  }
+ ],
+ "calls": [
+  {
+   "expected": [
+    {
+     "end": 6.0,
+     "speaker": "remote",
+     "start": 0.0,
+     "text": "the budget review is scheduled for next thursday afternoon"
+    },
+    {
+     "end": 10.0,
+     "speaker": "remote",
+     "start": 6.0,
+     "text": "please send the revised numbers before then"
+    }
+   ],
+   "local": {
+    "frames": 600,
+    "on": []
+   },
+   "name": "all-remote",
+   "segments": [
+    {
+     "channel": "far",
+     "end": 6.0,
+     "start": 0.0,
+     "text": "the budget review is scheduled for next thursday afternoon"
+    },
+    {
+     "channel": "far",
+     "end": 10.0,
+     "start": 6.0,
+     "text": "please send the revised numbers before then"
+    },
+    {
+     "channel": "near",
+     "end": 6.0,
+     "start": 0.0,
+     "text": "the budget review is scheduled for next thursday afternoon"
+    },
+    {
+     "channel": "near",
+     "end": 10.0,
+     "start": 6.0,
+     "text": "please send the revised numbers before then"
+    }
+   ]
+  },
+  {
+   "expected": [
+    {
+     "end": 4.0,
+     "speaker": "you",
+     "start": 0.0,
+     "text": "I will draft the plan tonight"
+    }
+   ],
+   "local": {
+    "frames": 600,
+    "on": [
+     [
+      0,
+      250
+     ]
+    ]
+   },
+   "name": "all-operator",
+   "segments": [
+    {
+     "channel": "far",
+     "end": 4.0,
+     "start": 0.0,
+     "text": "the vendor contract renews in march"
+    },
+    {
+     "channel": "near",
+     "end": 4.0,
+     "start": 0.0,
+     "text": "I will draft the plan tonight"
+    }
+   ]
+  },
+  {
+   "expected": [
+    {
+     "end": 4.0,
+     "speaker": "remote",
+     "start": 0.0,
+     "text": "I will draft the plan tonight"
+    }
+   ],
+   "local": {
+    "frames": 600,
+    "on": []
+   },
+   "name": "all-operator-no-evidence",
+   "segments": [
+    {
+     "channel": "far",
+     "end": 4.0,
+     "start": 0.0,
+     "text": "the vendor contract renews in march"
+    },
+    {
+     "channel": "near",
+     "end": 4.0,
+     "start": 0.0,
+     "text": "I will draft the plan tonight"
+    }
+   ]
+  },
+  {
+   "expected": [
+    {
+     "end": 3.7333333333333334,
+     "speaker": "remote",
+     "start": 0.0,
+     "text": "So the migration lands on Friday, right?"
+    },
+    {
+     "end": 8.0,
+     "speaker": "you",
+     "start": 3.7333333333333334,
+     "text": "Yes I think we are ready to go."
+    }
+   ],
+   "local": {
+    "frames": 600,
+    "on": [
+     [
+      250,
+      500
+     ]
+    ]
+   },
+   "name": "both-in-one-line",
+   "segments": [
+    {
+     "channel": "far",
+     "end": 5.0,
+     "start": 0.0,
+     "text": "So the migration lands on Friday, right?"
+    },
+    {
+     "channel": "near",
+     "end": 8.0,
+     "start": 0.0,
+     "text": "So the migration lands on Friday, right? Yes I think we are ready to go."
+    }
+   ]
+  },
+  {
+   "expected": [
+    {
+     "end": 3.7333333333333334,
+     "speaker": "remote",
+     "start": 0.0,
+     "text": "So the migration lands on Friday, right?"
+    },
+    {
+     "end": 8.0,
+     "speaker": "you",
+     "start": 3.7333333333333334,
+     "text": "Yes I think we are ready to go."
+    }
+   ],
+   "local": null,
+   "name": "both-in-one-line-text-only",
+   "segments": [
+    {
+     "channel": "far",
+     "end": 5.0,
+     "start": 0.0,
+     "text": "So the migration lands on Friday, right?"
+    },
+    {
+     "channel": "near",
+     "end": 8.0,
+     "start": 0.0,
+     "text": "So the migration lands on Friday, right? Yes I think we are ready to go."
+    }
+   ]
+  },
+  {
+   "expected": [
+    {
+     "end": 5.0,
+     "speaker": "remote",
+     "start": 0.0,
+     "text": "we moved the launch to a second week of June"
+    }
+   ],
+   "local": {
+    "frames": 600,
+    "on": [
+     [
+      0,
+      300
+     ]
+    ]
+   },
+   "name": "one-word-difference",
+   "segments": [
+    {
+     "channel": "far",
+     "end": 5.0,
+     "start": 0.0,
+     "text": "we moved the launch to the second week of June"
+    },
+    {
+     "channel": "near",
+     "end": 5.0,
+     "start": 0.0,
+     "text": "we moved the launch to a second week of June"
+    }
+   ]
+  },
+  {
+   "expected": [
+    {
+     "end": 5.0,
+     "speaker": "remote",
+     "start": 0.0,
+     "text": "we moved the launch to a different week of June"
+    }
+   ],
+   "local": {
+    "frames": 600,
+    "on": [
+     [
+      0,
+      300
+     ]
+    ]
+   },
+   "name": "two-word-difference",
+   "segments": [
+    {
+     "channel": "far",
+     "end": 5.0,
+     "start": 0.0,
+     "text": "we moved the launch to the second week of June"
+    },
+    {
+     "channel": "near",
+     "end": 5.0,
+     "start": 0.0,
+     "text": "we moved the launch to a different week of June"
+    }
+   ]
+  },
+  {
+   "expected": [
+    {
+     "end": 2.5,
+     "speaker": "remote",
+     "start": 0.0,
+     "text": "the quarterly numbers look strong"
+    },
+    {
+     "end": 5.5,
+     "speaker": "you",
+     "start": 2.5,
+     "text": "honestly I would pause hiring entirely"
+    },
+    {
+     "end": 8.0,
+     "speaker": "remote",
+     "start": 5.5,
+     "text": "across every region this year"
+    }
+   ],
+   "local": {
+    "frames": 600,
+    "on": [
+     [
+      187,
+      312
+     ]
+    ]
+   },
+   "name": "long-unmatched-with-evidence",
+   "segments": [
+    {
+     "channel": "far",
+     "end": 8.0,
+     "start": 0.0,
+     "text": "the quarterly numbers look strong across every region this year"
+    },
+    {
+     "channel": "near",
+     "end": 8.0,
+     "start": 0.0,
+     "text": "the quarterly numbers look strong honestly I would pause hiring entirely across every region this year"
+    }
+   ]
+  },
+  {
+   "expected": [
+    {
+     "end": 28.0,
+     "speaker": "remote",
+     "start": 20.0,
+     "text": "the quarterly numbers look strong honestly I would pause hiring entirely across every region this year"
+    }
+   ],
+   "local": {
+    "frames": 2000,
+    "on": [
+     [
+      0,
+      300
+     ]
+    ]
+   },
+   "name": "long-unmatched-without-evidence",
+   "segments": [
+    {
+     "channel": "far",
+     "end": 28.0,
+     "start": 20.0,
+     "text": "the quarterly numbers look strong across every region this year"
+    },
+    {
+     "channel": "near",
+     "end": 28.0,
+     "start": 20.0,
+     "text": "the quarterly numbers look strong honestly I would pause hiring entirely across every region this year"
+    }
+   ]
+  },
+  {
+   "expected": [
+    {
+     "end": 9.0,
+     "speaker": "remote",
+     "start": 0.0,
+     "text": "one two three alpha bravo charlie seven eight nine"
+    },
+    {
+     "end": 33.0,
+     "speaker": "remote",
+     "start": 30.0,
+     "text": "one two three"
+    },
+    {
+     "end": 36.0,
+     "speaker": "you",
+     "start": 33.0,
+     "text": "alpha bravo charlie"
+    },
+    {
+     "end": 39.0,
+     "speaker": "remote",
+     "start": 36.0,
+     "text": "seven eight nine"
+    }
+   ],
+   "local": {
+    "frames": 2500,
+    "on": [
+     [
+      100,
+      131
+     ],
+     [
+      2000,
+      2032
+     ]
+    ]
+   },
+   "name": "evidence-threshold-edge",
+   "segments": [
+    {
+     "channel": "far",
+     "end": 9.0,
+     "start": 0.0,
+     "text": "one two three seven eight nine"
+    },
+    {
+     "channel": "near",
+     "end": 9.0,
+     "start": 0.0,
+     "text": "one two three alpha bravo charlie seven eight nine"
+    },
+    {
+     "channel": "far",
+     "end": 39.0,
+     "start": 30.0,
+     "text": "one two three seven eight nine"
+    },
+    {
+     "channel": "near",
+     "end": 39.0,
+     "start": 30.0,
+     "text": "one two three alpha bravo charlie seven eight nine"
+    }
+   ]
+  },
+  {
+   "expected": [
+    {
+     "end": 11.0,
+     "speaker": "remote",
+     "start": 0.0,
+     "text": "one two three alpha bravo charlie delta echo seven eight nine"
+    },
+    {
+     "end": 33.0,
+     "speaker": "remote",
+     "start": 30.0,
+     "text": "one two three"
+    },
+    {
+     "end": 38.0,
+     "speaker": "you",
+     "start": 33.0,
+     "text": "alpha bravo charlie delta echo"
+    },
+    {
+     "end": 41.0,
+     "speaker": "remote",
+     "start": 38.0,
+     "text": "seven eight nine"
+    }
+   ],
+   "local": {
+    "frames": 2600,
+    "on": [
+     [
+      100,
+      137
+     ],
+     [
+      2000,
+      2038
+     ]
+    ]
+   },
+   "name": "per-word-threshold-edge",
+   "segments": [
+    {
+     "channel": "far",
+     "end": 11.0,
+     "start": 0.0,
+     "text": "one two three seven eight nine"
+    },
+    {
+     "channel": "near",
+     "end": 11.0,
+     "start": 0.0,
+     "text": "one two three alpha bravo charlie delta echo seven eight nine"
+    },
+    {
+     "channel": "far",
+     "end": 41.0,
+     "start": 30.0,
+     "text": "one two three seven eight nine"
+    },
+    {
+     "channel": "near",
+     "end": 41.0,
+     "start": 30.0,
+     "text": "one two three alpha bravo charlie delta echo seven eight nine"
+    }
+   ]
+  },
+  {
+   "expected": [
+    {
+     "end": 11.0,
+     "speaker": "you",
+     "start": 0.0,
+     "text": "I think maybe the budget review thursday works for me fine"
+    },
+    {
+     "end": 33.0,
+     "speaker": "you",
+     "start": 30.0,
+     "text": "I think maybe"
+    },
+    {
+     "end": 38.0,
+     "speaker": "remote",
+     "start": 33.0,
+     "text": "the budget review is thursday"
+    },
+    {
+     "end": 42.0,
+     "speaker": "you",
+     "start": 38.0,
+     "text": "works for me fine"
+    }
+   ],
+   "local": {
+    "frames": 2700,
+    "on": [
+     [
+      0,
+      2700
+     ]
+    ]
+   },
+   "name": "short-anchor-inside-operator-turn",
+   "segments": [
+    {
+     "channel": "far",
+     "end": 4.0,
+     "start": 0.0,
+     "text": "the budget review thursday"
+    },
+    {
+     "channel": "near",
+     "end": 11.0,
+     "start": 0.0,
+     "text": "I think maybe the budget review thursday works for me fine"
+    },
+    {
+     "channel": "far",
+     "end": 34.0,
+     "start": 30.0,
+     "text": "the budget review is thursday"
+    },
+    {
+     "channel": "near",
+     "end": 42.0,
+     "start": 30.0,
+     "text": "I think maybe the budget review is thursday works for me fine"
+    }
+   ]
+  },
+  {
+   "expected": [
+    {
+     "end": 6.0,
+     "speaker": "remote",
+     "start": 0.0,
+     "text": "one two three five six seven"
+    },
+    {
+     "end": 32.25,
+     "speaker": "you",
+     "start": 30.0,
+     "text": "alpha bravo charlie"
+    },
+    {
+     "end": 36.75,
+     "speaker": "remote",
+     "start": 32.25,
+     "text": "one two three five six seven"
+    },
+    {
+     "end": 39.0,
+     "speaker": "you",
+     "start": 36.75,
+     "text": "delta echo foxtrot"
+    }
+   ],
+   "local": {
+    "frames": 2600,
+    "on": [
+     [
+      0,
+      2600
+     ]
+    ]
+   },
+   "name": "adjacent-anchors",
+   "segments": [
+    {
+     "channel": "far",
+     "end": 10.0,
+     "start": 0.0,
+     "text": "one two three four sierra tango uniform five six seven"
+    },
+    {
+     "channel": "near",
+     "end": 6.0,
+     "start": 0.0,
+     "text": "one two three five six seven"
+    },
+    {
+     "channel": "far",
+     "end": 40.0,
+     "start": 30.0,
+     "text": "one two three four sierra tango uniform five six seven"
+    },
+    {
+     "channel": "near",
+     "end": 39.0,
+     "start": 30.0,
+     "text": "alpha bravo charlie one two three five six seven delta echo foxtrot"
+    }
+   ]
+  },
+  {
+   "expected": [
+    {
+     "end": 6.0,
+     "speaker": "remote",
+     "start": 0.0,
+     "text": "i think it costs 3.5 million dollars total"
+    }
+   ],
+   "local": {
+    "frames": 600,
+    "on": [
+     [
+      0,
+      600
+     ]
+    ]
+   },
+   "name": "number-written-differently",
+   "segments": [
+    {
+     "channel": "far",
+     "end": 6.0,
+     "start": 0.0,
+     "text": "i think it costs three point five million dollars total"
+    },
+    {
+     "channel": "near",
+     "end": 6.0,
+     "start": 0.0,
+     "text": "i think it costs 3.5 million dollars total"
+    }
+   ]
+  },
+  {
+   "expected": [
+    {
+     "end": 5.0,
+     "speaker": "remote",
+     "start": 0.0,
+     "text": "we expect the number 3.5"
+    },
+    {
+     "end": 7.0,
+     "speaker": "you",
+     "start": 5.0,
+     "text": "million roughly"
+    }
+   ],
+   "local": {
+    "frames": 600,
+    "on": [
+     [
+      0,
+      600
+     ]
+    ]
+   },
+   "name": "token-majority-tie",
+   "segments": [
+    {
+     "channel": "far",
+     "end": 5.0,
+     "start": 0.0,
+     "text": "we expect the number 3"
+    },
+    {
+     "channel": "near",
+     "end": 7.0,
+     "start": 0.0,
+     "text": "we expect the number 3.5 million roughly"
+    }
+   ]
+  },
+  {
+   "expected": [
+    {
+     "end": 1.0,
+     "speaker": "remote",
+     "start": 0.0,
+     "text": "--"
+    },
+    {
+     "end": 6.0,
+     "speaker": "you",
+     "start": 1.0,
+     "text": "honestly I think so ..."
+    },
+    {
+     "end": 10.0,
+     "speaker": "remote",
+     "start": 6.0,
+     "text": "we ship on friday"
+    }
+   ],
+   "local": {
+    "frames": 600,
+    "on": [
+     [
+      0,
+      600
+     ]
+    ]
+   },
+   "name": "punctuation-only-tokens",
+   "segments": [
+    {
+     "channel": "far",
+     "end": 4.0,
+     "start": 0.0,
+     "text": "we ship on friday"
+    },
+    {
+     "channel": "near",
+     "end": 10.0,
+     "start": 0.0,
+     "text": "-- honestly I think so ... we ship on friday"
+    }
+   ]
+  },
+  {
+   "expected": [
+    {
+     "end": 3.0,
+     "speaker": "remote",
+     "start": 0.0,
+     "text": "-- ... !!"
+    }
+   ],
+   "local": {
+    "frames": 600,
+    "on": [
+     [
+      0,
+      600
+     ]
+    ]
+   },
+   "name": "punctuation-only-line",
+   "segments": [
+    {
+     "channel": "far",
+     "end": 4.0,
+     "start": 0.0,
+     "text": "we ship on friday"
+    },
+    {
+     "channel": "near",
+     "end": 3.0,
+     "start": 0.0,
+     "text": "-- ... !!"
+    }
+   ]
+  },
+  {
+   "expected": [
+    {
+     "end": 24.0,
+     "speaker": "you",
+     "start": 20.0,
+     "text": "the shipment arrives on monday morning"
+    }
+   ],
+   "local": {
+    "frames": 1600,
+    "on": [
+     [
+      1250,
+      1500
+     ]
+    ]
+   },
+   "name": "far-outside-window",
+   "segments": [
+    {
+     "channel": "far",
+     "end": 9.5,
+     "start": 5.5,
+     "text": "the shipment arrives on monday morning"
+    },
+    {
+     "channel": "near",
+     "end": 24.0,
+     "start": 20.0,
+     "text": "the shipment arrives on monday morning"
+    }
+   ]
+  },
+  {
+   "expected": [
+    {
+     "end": 24.0,
+     "speaker": "remote",
+     "start": 20.0,
+     "text": "the shipment arrives on monday morning"
+    }
+   ],
+   "local": {
+    "frames": 1600,
+    "on": [
+     [
+      1250,
+      1500
+     ]
+    ]
+   },
+   "name": "far-at-window-edge",
+   "segments": [
+    {
+     "channel": "far",
+     "end": 10.0,
+     "start": 6.0,
+     "text": "the shipment arrives on monday morning"
+    },
+    {
+     "channel": "near",
+     "end": 24.0,
+     "start": 20.0,
+     "text": "the shipment arrives on monday morning"
+    }
+   ]
+  },
+  {
+   "expected": [
+    {
+     "end": 14.0,
+     "speaker": "remote",
+     "start": 10.0,
+     "text": "I will send the notes by noon"
+    }
+   ],
+   "local": {
+    "frames": 7000,
+    "on": []
+   },
+   "name": "no-far-words-nearby",
+   "segments": [
+    {
+     "channel": "far",
+     "end": 104.0,
+     "start": 100.0,
+     "text": "completely unrelated words elsewhere"
+    },
+    {
+     "channel": "near",
+     "end": 14.0,
+     "start": 10.0,
+     "text": "I will send the notes by noon"
+    }
+   ]
+  },
+  {
+   "expected": [
+    {
+     "end": 14.0,
+     "speaker": "you",
+     "start": 10.0,
+     "text": "I will send the notes by noon"
+    }
+   ],
+   "local": null,
+   "name": "no-far-words-nearby-text-only",
+   "segments": [
+    {
+     "channel": "far",
+     "end": 104.0,
+     "start": 100.0,
+     "text": "completely unrelated words elsewhere"
+    },
+    {
+     "channel": "near",
+     "end": 14.0,
+     "start": 10.0,
+     "text": "I will send the notes by noon"
+    }
+   ]
+  },
+  {
+   "expected": [
+    {
+     "end": 5.0,
+     "speaker": "you",
+     "start": 0.0,
+     "text": "I will send the notes"
+    }
+   ],
+   "local": null,
+   "name": "far-lines-only-punctuation",
+   "segments": [
+    {
+     "channel": "far",
+     "end": 3.0,
+     "start": 0.0,
+     "text": "-- ..."
+    },
+    {
+     "channel": "far",
+     "end": 5.0,
+     "start": 3.0,
+     "text": "!!"
+    },
+    {
+     "channel": "near",
+     "end": 5.0,
+     "start": 0.0,
+     "text": "I will send the notes"
+    }
+   ]
+  },
+  {
+   "expected": [],
+   "local": {
+    "frames": 600,
+    "on": [
+     [
+      0,
+      600
+     ]
+    ]
+   },
+   "name": "empty-text",
+   "segments": [
+    {
+     "channel": "near",
+     "end": 2.0,
+     "start": 0.0,
+     "text": ""
+    },
+    {
+     "channel": "near",
+     "end": 4.0,
+     "start": 2.0,
+     "text": "   "
+    }
+   ]
+  },
+  {
+   "expected": [
+    {
+     "end": 3.0,
+     "speaker": "remote",
+     "start": 0.0,
+     "text": "one two three"
+    },
+    {
+     "end": 12.0,
+     "speaker": "you",
+     "start": 3.0,
+     "text": "alpha bravo charlie delta echo foxtrot golf hotel india"
+    },
+    {
+     "end": 40.0,
+     "speaker": "remote",
+     "start": 30.0,
+     "text": "one two three alpha bravo charlie delta echo foxtrot golf"
+    },
+    {
+     "end": 70.0,
+     "speaker": "you",
+     "start": 60.0,
+     "text": "we should look at this again after lunch"
+    },
+    {
+     "end": 100.0,
+     "speaker": "remote",
+     "start": 90.0,
+     "text": "we should look at this again later"
+    }
+   ],
+   "local": null,
+   "name": "text-only-branch",
+   "segments": [
+    {
+     "channel": "far",
+     "end": 3.0,
+     "start": 0.0,
+     "text": "one two three"
+    },
+    {
+     "channel": "near",
+     "end": 12.0,
+     "start": 0.0,
+     "text": "one two three alpha bravo charlie delta echo foxtrot golf hotel india"
+    },
+    {
+     "channel": "far",
+     "end": 33.0,
+     "start": 30.0,
+     "text": "one two three"
+    },
+    {
+     "channel": "near",
+     "end": 40.0,
+     "start": 30.0,
+     "text": "one two three alpha bravo charlie delta echo foxtrot golf"
+    },
+    {
+     "channel": "far",
+     "end": 65.0,
+     "start": 60.0,
+     "text": "something else entirely different here"
+    },
+    {
+     "channel": "near",
+     "end": 70.0,
+     "start": 60.0,
+     "text": "we should look at this again after lunch"
+    },
+    {
+     "channel": "far",
+     "end": 95.0,
+     "start": 90.0,
+     "text": "something else entirely different here"
+    },
+    {
+     "channel": "near",
+     "end": 100.0,
+     "start": 90.0,
+     "text": "we should look at this again later"
+    }
+   ]
+  },
+  {
+   "expected": [
+    {
+     "end": 4.0,
+     "speaker": "remote",
+     "start": 0.0,
+     "text": "we can do it"
+    },
+    {
+     "end": 8.0,
+     "speaker": "you",
+     "start": 4.0,
+     "text": "we can do it"
+    }
+   ],
+   "local": {
+    "frames": 600,
+    "on": [
+     [
+      250,
+      500
+     ]
+    ]
+   },
+   "name": "repeated-phrase-tie",
+   "segments": [
+    {
+     "channel": "far",
+     "end": 4.0,
+     "start": 0.0,
+     "text": "we can do it"
+    },
+    {
+     "channel": "near",
+     "end": 8.0,
+     "start": 0.0,
+     "text": "we can do it we can do it"
+    }
+   ]
+  },
+  {
+   "expected": [
+    {
+     "end": 9.0,
+     "speaker": "remote",
+     "start": 5.0,
+     "text": "first of the equal start lines"
+    },
+    {
+     "end": 8.0,
+     "speaker": "remote",
+     "start": 5.0,
+     "text": "second equal start line comes after"
+    },
+    {
+     "end": 14.0,
+     "speaker": "remote",
+     "start": 10.0,
+     "text": "later words that follow here"
+    }
+   ],
+   "local": null,
+   "name": "unsorted-input",
+   "segments": [
+    {
+     "channel": "near",
+     "end": 14.0,
+     "start": 10.0,
+     "text": "later words that follow here"
+    },
+    {
+     "channel": "far",
+     "end": 9.0,
+     "start": 5.0,
+     "text": "another thing entirely"
+    },
+    {
+     "channel": "near",
+     "end": 9.0,
+     "start": 5.0,
+     "text": "first of the equal start lines"
+    },
+    {
+     "channel": "far",
+     "end": 9.0,
+     "start": 5.0,
+     "text": "first of the equal start lines"
+    },
+    {
+     "channel": "near",
+     "end": 8.0,
+     "start": 5.0,
+     "text": "second equal start line comes after"
+    }
+   ]
+  },
+  {
+   "expected": [
+    {
+     "end": 3.0,
+     "speaker": "remote",
+     "start": 0.0,
+     "text": "Caf\u00e9 STRASSE nai\u0308ve"
+    }
+   ],
+   "local": {
+    "frames": 300,
+    "on": [
+     [
+      0,
+      150
+     ]
+    ]
+   },
+   "name": "unicode-words",
+   "segments": [
+    {
+     "channel": "far",
+     "end": 3.0,
+     "start": 0.0,
+     "text": "caf\u00e9 stra\u00dfe na\u00efve"
+    },
+    {
+     "channel": "near",
+     "end": 3.0,
+     "start": 0.0,
+     "text": "Caf\u00e9 STRASSE nai\u0308ve"
+    }
+   ]
+  }
+ ],
+ "normalize": [
+  {
+   "text": "Caf\u00e9",
+   "words": [
+    "caf\u00e9"
+   ]
+  },
+  {
+   "text": "STRASSE stra\u00dfe",
+   "words": [
+    "strasse",
+    "strasse"
+   ]
+  },
+  {
+   "text": "\u03a3\u0391\u03a3 \u03c2",
+   "words": [
+    "\u03c3\u03b1\u03c3",
+    "\u03c3"
+   ]
+  },
+  {
+   "text": "\ufb01ne",
+   "words": [
+    "fine"
+   ]
+  },
+  {
+   "text": "\u216b",
+   "words": [
+    "xii"
+   ]
+  },
+  {
+   "text": "\u00bd",
+   "words": [
+    "1",
+    "2"
+   ]
+  },
+  {
+   "text": "na\u00efve",
+   "words": [
+    "na\u00efve"
+   ]
+  },
+  {
+   "text": "don't",
+   "words": [
+    "don",
+    "t"
+   ]
+  },
+  {
+   "text": "3.5",
+   "words": [
+    "3",
+    "5"
+   ]
+  },
+  {
+   "text": "1,000",
+   "words": [
+    "1",
+    "000"
+   ]
+  },
+  {
+   "text": "e-mail",
+   "words": [
+    "e",
+    "mail"
+   ]
+  },
+  {
+   "text": "under_score",
+   "words": [
+    "under",
+    "score"
+   ]
+  },
+  {
+   "text": "\u00b2",
+   "words": [
+    "2"
+   ]
+  },
+  {
+   "text": "",
+   "words": []
+  },
+  {
+   "text": "!!!",
+   "words": []
+  },
+  {
+   "text": "  spaced   out  ",
+   "words": [
+    "spaced",
+    "out"
+   ]
+  }
+ ],
+ "tokens": [
+  {
+   "text": "a\tb\nc",
+   "tokens": [
+    "a",
+    "b",
+    "c"
+   ]
+  },
+  {
+   "text": "a\u00a0b",
+   "tokens": [
+    "a",
+    "b"
+   ]
+  },
+  {
+   "text": "a\u2009b",
+   "tokens": [
+    "a",
+    "b"
+   ]
+  },
+  {
+   "text": "a\u3000b",
+   "tokens": [
+    "a",
+    "b"
+   ]
+  },
+  {
+   "text": " lead trail ",
+   "tokens": [
+    "lead",
+    "trail"
+   ]
+  },
+  {
+   "text": "",
+   "tokens": []
+  }
+ ]
+}

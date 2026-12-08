@@ -25,9 +25,10 @@ struct MacTranscriberCallTests {
         #expect(!h.calls.contains("POST /v1/transcriptions"))
         let post = try #require(h.indexOfRequest("POST /v1/calls"))
         let names = try h.partNames(ofRequestAt: post)
-        #expect(Set(names) == ["initial_prompt", "language", "near", "far"])
+        #expect(names == ["initial_prompt", "language", "harmonize", "near", "far"])
         #expect(try h.partText("initial_prompt", ofRequestAt: post) == "Kubernetes, Alex")
         #expect(try h.partText("language", ofRequestAt: post) == "de")
+        #expect(try h.partText("harmonize", ofRequestAt: post) == "false")
     }
 
     @Test func oldServerShowsReasonAndUploadsNothing() async throws {
@@ -58,7 +59,7 @@ struct MacTranscriberCallTests {
 
     // MARK: Results
 
-    @Test func callResultMatchesTheStep08Fixture() async throws {
+    @Test func callResultMatchesTheMixFixture() async throws {
         let h = try MacTranscriberHarness(); defer { h.cleanup() }
         h.settings = EarshotSettings(userName: "Alex", language: "en")
         h.clock.set(now: Date(timeIntervalSince1970: 1_796_027_400))   // 2026-11-30T08:30:00Z
@@ -69,8 +70,8 @@ struct MacTranscriberCallTests {
         await h.settle(transcriber)
         let json = try Data(contentsOf: folder.fileURL("transcript.json"))
         let markdown = try Data(contentsOf: folder.fileURL("transcript.md"))
-        let expectedJSON = try Data(contentsOf: RepoFiles.fixtures.appendingPathComponent("call-transcript/both.transcript.json"))
-        let expectedMarkdown = try Data(contentsOf: RepoFiles.fixtures.appendingPathComponent("call-transcript/both.transcript.md"))
+        let expectedJSON = try Data(contentsOf: RepoFiles.fixtures.appendingPathComponent("call-transcript/mix.transcript.json"))
+        let expectedMarkdown = try Data(contentsOf: RepoFiles.fixtures.appendingPathComponent("call-transcript/mix.transcript.md"))
         #expect(json == expectedJSON)
         #expect(markdown == expectedMarkdown)
     }

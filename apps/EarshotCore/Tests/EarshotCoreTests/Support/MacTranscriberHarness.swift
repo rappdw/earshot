@@ -170,7 +170,8 @@ final class MacTranscriberHarness: @unchecked Sendable {
 
     func transcriber(policy: JobRunnerPolicy = JobRunnerPolicy(),
                      timeZone: TimeZone = MacTranscriberHarness.utc,
-                     converter: (any UploadAudioConverting)? = nil) -> MacTranscriber {
+                     converter: (any UploadAudioConverting)? = nil,
+                     callAudio: (any CallAudioReading)? = nil) -> MacTranscriber {
         MacTranscriber(environment: MacTranscriberEnvironment(
             root: { [self] in rootAvailable ? root : nil },
             stagingDirectory: staging, clock: clock, timeZone: timeZone, policy: policy,
@@ -184,7 +185,8 @@ final class MacTranscriberHarness: @unchecked Sendable {
             notify: { [self] notice in lock.withLock { noticeLog.append(notice) } },
             itemChanged: { [self] item in lock.withLock { itemLog.append(item) } },
             deletions: deletions, writeHook: { [self] step in writeHook?(step) },
-            linkFile: linkFile, converter: converter ?? NoUploadConverter()))
+            linkFile: linkFile, converter: converter ?? NoUploadConverter(),
+            callAudio: callAudio ?? FakeCallAudio()))
     }
 
     // MARK: State and requests
@@ -214,8 +216,18 @@ final class MacTranscriberHarness: @unchecked Sendable {
     /// "METHOD /path" for each request, in order.
     var calls: [String] { transport.requests.map { "\($0.method.rawValue) \($0.url.path)" } }
 
-    /// The request key a call meeting has now, for the harness settings (or `override`).
+    /// The request key a call meeting has now (the mix key), for the harness settings (or `override`).
     func callKey(_ folder: MeetingFolder, settings override: EarshotSettings? = nil) throws -> String {
+        let used = override ?? settings
+        let near = try #require(folder.audio(.near))
+        let far = try #require(folder.audio(.far))
+        return try MixCallJob(near: near, far: far,
+                              options: CallOptions(initialPrompt: used.glossary, language: used.language),
+                              stagingDirectory: staging, reader: NoCallAudioReader()).requestKey()
+    }
+
+    /// The key a call sent the old way (before step 24o) has: `call|...|true`.
+    func oldCallKey(_ folder: MeetingFolder, settings override: EarshotSettings? = nil) throws -> String {
         let used = override ?? settings
         let near = try #require(folder.audio(.near))
         let far = try #require(folder.audio(.far))

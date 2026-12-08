@@ -1698,3 +1698,48 @@ afterwards.
 - [ ] **N9.** Look at System Settings > Privacy & Security after N2. →
       earshot appears only under Microphone and Screen & System Audio
       Recording, as before. No new prompt appeared at any point in N1 to N8.
+
+## Step 24o: Call transcript from the mix
+
+Run with a TestFlight Mac build made after step 24o was merged, against the
+Spark. You need a call partner (FaceTime to the iPhone held by someone else,
+or a browser call), headphones, and Console open with a filter on subsystem
+`earshot` (Action > Include Info Messages). Delete the meetings these make
+afterwards.
+
+- [ ] **O1.** No headphones (the Mac's speakers). Call, title "Mix speakers",
+      Record. Talk in turns with your partner for 3 minutes, with one
+      moment where you both talk. Stop and wait for Done. → Each of your
+      partner's sentences appears once, under REMOTE. Your sentences appear
+      under your name. At most a word or two of theirs sits under your name
+      at a change of speaker. In `transcript.json`, `channels` ends with
+      `"near_audio": "mix"` and `harmonized_drops` is 0.
+- [ ] **O2.** The same with headphones, title "Mix headphones". → Your words
+      under your name, theirs under REMOTE, nothing twice.
+- [ ] **O3.** Silent microphone: in earshot's Settings choose the MacBook's
+      built-in microphone and close the lid (external display), or pick an
+      input that sends nothing. Call, title "Mix silent mic", 1 minute with
+      your partner talking. → After Done the row and the meeting say "Your
+      microphone was silent." and every line is REMOTE.
+- [ ] **O4.** Silent call: Call mode with no call and nothing playing, title
+      "Mix silent call". Talk for 1 minute. → "The call channel was silent."
+      and every line is under your name.
+- [ ] **O5.** Relaunch: record a 5-minute call, title "Mix relaunch". When
+      the row says Transcribing, quit earshot (Cmd-Q) and open it again. →
+      The row does not show Uploading again. It reaches Done, the
+      transcript reads as in O1, and one notification arrives.
+- [ ] **O6.** An hour: transcribe a call of at least 60 minutes (a long
+      call, or an older one from the pending view). In Console note the
+      times of "call labels started" and "call labels finished". → Under
+      60 seconds apart. While it runs, the library window and the menu stay
+      responsive, and Activity Monitor shows earshot under 500 MB of memory.
+      Write down the seconds in the sitting record.
+- [ ] **O7.** A command-line call from the archive (48 kHz WAVs) via
+      Transcribe in the pending view. → Done, and labels as in O1. The
+      WAVs' modification dates in Finder are unchanged. No `convert-` folder
+      is left in the container's `Application Support/Transcription/Uploads`.
+- [ ] **O8.** An in-person recording, title "Room check". → Transcribed as
+      before: every line ROOM, and `transcript.json` has no `near_audio`.
+- [ ] **O9.** Release build (the TestFlight or archived Mac app): open the
+      Debug menus' usual place. → There is no debug menu, as in step 22a;
+      the DEBUG-only `mixForTesting` seam is not in the build.

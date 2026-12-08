@@ -53,13 +53,20 @@ public struct TranscriptChannels: Sendable, Equatable {
     public var harmonizedDrops: Int
     /// "duration_s"
     public var durations: ChannelMap<Double>
+    /// "near_audio": "mix" when the near channel earmark heard was the mix of the
+    /// two call channels (step 24o); nil on every other transcript.
+    public var nearAudio: String?
+
+    public static let mixNearAudio = "mix"
 
     public init(transcribed: [String] = [], skipped: ChannelMap<String> = ChannelMap(),
-                harmonizedDrops: Int = 0, durations: ChannelMap<Double> = ChannelMap()) {
+                harmonizedDrops: Int = 0, durations: ChannelMap<Double> = ChannelMap(),
+                nearAudio: String? = nil) {
         self.transcribed = transcribed
         self.skipped = skipped
         self.harmonizedDrops = harmonizedDrops
         self.durations = durations
+        self.nearAudio = nearAudio
     }
 }
 
@@ -162,7 +169,8 @@ public struct TranscriptDocument: Sendable, Equatable {
             transcribed: (channelsObject?["transcribed"]?.arrayValue ?? []).compactMap(\.stringValue),
             skipped: stringMap(channelsObject?["skipped"]),
             harmonizedDrops: channelsObject?["harmonized_drops"]?.numberValue?.intValue ?? 0,
-            durations: durations)
+            durations: durations,
+            nearAudio: channelsObject?["near_audio"]?.stringValue)
         self.warnings = (top["warnings"]?.arrayValue ?? []).compactMap(\.stringValue)
         self.generatedAt = top["generated_at"]?.stringValue ?? ""
         self.segments = segments
@@ -175,12 +183,14 @@ public struct TranscriptDocument: Sendable, Equatable {
         func stringObject(_ map: ChannelMap<String>) -> JSONValue {
             .object(JSONObject(map.entries.map { ($0.channel, JSONValue.string($0.value)) }))
         }
-        let channelsObject = JSONObject([
+        var channelPairs: [(String, JSONValue)] = [
             ("transcribed", .array(channels.transcribed.map(JSONValue.string))),
             ("skipped", stringObject(channels.skipped)),
             ("harmonized_drops", .int(channels.harmonizedDrops)),
             ("duration_s", .object(JSONObject(channels.durations.entries.map { ($0.channel, JSONValue.double($0.value)) }))),
-        ])
+        ]
+        if let nearAudio = channels.nearAudio { channelPairs.append(("near_audio", .string(nearAudio))) }
+        let channelsObject = JSONObject(channelPairs)
         let segmentValues: [JSONValue] = segments.map { s in
             .object(JSONObject([
                 ("speaker", .string(s.speaker)),

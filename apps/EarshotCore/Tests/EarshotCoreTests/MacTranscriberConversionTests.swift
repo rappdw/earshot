@@ -106,7 +106,7 @@ struct MacTranscriberConversionTests {
             }
         }
         await take(h, h.transcriber(converter: FakeUploadConverter()), folder)
-        #expect(watch.all == [["far.flac", "near.flac"]])
+        #expect(watch.all == [["far.flac", "near.wav"]])
         #expect(convertFolders(h).isEmpty)
     }
 

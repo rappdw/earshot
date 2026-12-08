@@ -5,21 +5,45 @@ public struct LibraryScan: Sendable, Equatable {
     public let entries: [LibraryEntry]
     /// In the order found.
     public let problems: [LibraryProblem]
+    /// For each location that was listed, by LibraryLocation.id, the number of
+    /// meetings found there (zero included). A location that is missing or
+    /// cannot be listed is absent.
+    public let listedCounts: [String: Int]
 
-    public init(entries: [LibraryEntry], problems: [LibraryProblem]) {
+    public init(entries: [LibraryEntry], problems: [LibraryProblem], listedCounts: [String: Int] = [:]) {
         self.entries = entries
         self.problems = problems
+        self.listedCounts = listedCounts
     }
 }
 
 public struct MeetingLibrary: Sendable {
     public let roots: [MeetingsRoot]
+    /// What a scan lists, in order.
+    public let locations: [LibraryLocation]
     /// For dates in folder names.
     public let timeZone: TimeZone
 
+    /// For each root in order: the root itself, then business/, then personal/.
     public init(roots: [MeetingsRoot], timeZone: TimeZone) {
         self.roots = roots
+        self.locations = roots.flatMap { root in
+            [LibraryLocation(url: root.url, context: nil, isRoot: true),
+             LibraryLocation(url: root.folder(for: .business), context: .business, isRoot: false),
+             LibraryLocation(url: root.folder(for: .personal), context: .personal, isRoot: false)]
+        }
         self.timeZone = timeZone
+    }
+
+    public init(locations: [LibraryLocation], timeZone: TimeZone) {
+        self.roots = []
+        self.locations = locations
+        self.timeZone = timeZone
+    }
+
+    /// Scans `layout.locations`.
+    public init(layout: MeetingsLayout, timeZone: TimeZone) {
+        self.init(locations: layout.locations, timeZone: timeZone)
     }
 
     /// The "is a meeting" rule of meetings.py.
@@ -28,15 +52,6 @@ public struct MeetingLibrary: Sendable {
 
     private static let audioBaseNames = ["far_remote", "near_me", "monitor_stereo"]
     private static let audioExtensions = ["wav", "flac"]
-
-    /// For each root in order: the root itself, then business/, then personal/.
-    public var locations: [LibraryLocation] {
-        roots.flatMap { root in
-            [LibraryLocation(url: root.url, context: nil, isRoot: true),
-             LibraryLocation(url: root.folder(for: .business), context: .business, isRoot: false),
-             LibraryLocation(url: root.folder(for: .personal), context: .personal, isRoot: false)]
-        }
-    }
 
     // MARK: Ordering
 
@@ -65,6 +80,7 @@ public struct MeetingLibrary: Sendable {
         var entries: [LibraryEntry] = []
         var problems: [LibraryProblem] = []
         var seen = Set<String>()
+        var counts: [String: Int] = [:]
         let fm = FileManager.default
         for location in locations {
             if isCancelled() { throw CancellationError() }
@@ -78,6 +94,7 @@ public struct MeetingLibrary: Sendable {
                 problems.append(LibraryProblem(url: location.url, kind: .locationUnreadable))
                 continue
             }
+            counts[location.id] = 0
             for name in listed.sorted(by: Self.scalarsPrecede) {
                 if name.hasPrefix(".") { continue }
                 if location.isRoot, name == "business" || name == "personal" { continue }
@@ -87,9 +104,10 @@ public struct MeetingLibrary: Sendable {
                 guard fm.fileExists(atPath: url.path, isDirectory: &childIsDirectory),
                       childIsDirectory.boolValue else { continue }
                 guard seen.insert(url.standardizedFileURL.path).inserted else { continue }
-                switch inspect(url, context: location.context) {
+                switch inspect(url, context: location.context, locationKey: location.locationKey) {
                 case .entry(let entry, let found):
                     entries.append(entry)
+                    counts[location.id, default: 0] += 1
                     problems.append(contentsOf: found)
                 case .notAMeeting:
                     problems.append(LibraryProblem(url: url, kind: .notAMeeting))
@@ -99,18 +117,19 @@ public struct MeetingLibrary: Sendable {
             }
         }
         entries.sort(by: Self.newestFirst)
-        return LibraryScan(entries: entries, problems: problems)
+        return LibraryScan(entries: entries, problems: problems, listedCounts: counts)
     }
 
     /// The entry for one folder, as a scan would make it. nil, with the
     /// problem, when it is not a meeting or not a folder.
-    public func entry(for folder: URL, context: MeetingContext?) -> (LibraryEntry?, LibraryProblem?) {
+    public func entry(for folder: URL, context: MeetingContext?,
+                      locationKey: String? = nil) -> (LibraryEntry?, LibraryProblem?) {
         var isDirectory: ObjCBool = false
         guard FileManager.default.fileExists(atPath: folder.path, isDirectory: &isDirectory),
               isDirectory.boolValue else {
             return (nil, LibraryProblem(url: folder, kind: .notAMeeting))
         }
-        switch inspect(folder, context: context) {
+        switch inspect(folder, context: context, locationKey: locationKey) {
         case .entry(let entry, let problems): return (entry, problems.first)
         case .notAMeeting, .gone: return (nil, LibraryProblem(url: folder, kind: .notAMeeting))
         }
@@ -129,7 +148,7 @@ public struct MeetingLibrary: Sendable {
         return FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) && !isDirectory.boolValue
     }
 
-    private func inspect(_ url: URL, context: MeetingContext?) -> Inspection {
+    private func inspect(_ url: URL, context: MeetingContext?, locationKey: String?) -> Inspection {
         guard let listed = try? FileManager.default.contentsOfDirectory(atPath: url.path) else { return .gone }
         let names = Set(listed)
         let folder = MeetingFolder(url: url)
@@ -195,7 +214,7 @@ public struct MeetingLibrary: Sendable {
             isIgnored: isFile(MeetingFolder.ignoreMarkerFileName),
             hasTranscriptionJob: isFile(MeetingJobStateFile.transcriptionFileName),
             hasSummaryJob: isFile(MeetingJobStateFile.summaryFileName),
-            recordContext: record?.context)
+            recordContext: record?.context, locationKey: locationKey)
         return .entry(entry, problems)
     }
 }

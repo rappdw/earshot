@@ -54,7 +54,7 @@ the planner's job, written to `apps/steps/NN-<slug>.md`.
 | 24o | Call transcript from the mix | 24n | done |
 | 24p | Transcribe a call again | 24o | done |
 | 24q | Warm the summary model | 24p, G6 | done |
-| 24r | Context folders: layout and keys | 24q | todo |
+| 24r | Context folders: layout and keys | 24q | done |
 | 24r2 | Context folders: the Mac app | 24r | todo |
 | 24s | Move a context's earlier meetings | 24r2 | todo |
 | 25 | Retire the command-line tool | 23, 24c, G5 | todo |

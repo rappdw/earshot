@@ -74,7 +74,7 @@ public actor PhoneSummarizer {
             env.logger.info("summarize: the meeting is being moved")
             return
         }
-        guard let root = await env.locator.root(), let folder = env.locator.folder(folderName, root) else {
+        guard let layout = await env.locator.layout(), let folder = env.locator.folder(folderName, layout) else {
             env.logger.info("summarize: no such meeting")
             return
         }
@@ -158,10 +158,10 @@ public actor PhoneSummarizer {
 
     private func performPass() async {
         guard let client = await env.makeClient() else { return }
-        guard let root = await env.locator.root() else { return }
+        guard let layout = await env.locator.layout() else { return }
         let scan: LibraryScan
         do {
-            scan = try MeetingLibrary(roots: [MeetingsRoot(url: root)], timeZone: env.timeZone).scan()
+            scan = try MeetingLibrary(layout: layout, timeZone: env.timeZone).scan()
         } catch {
             return
         }

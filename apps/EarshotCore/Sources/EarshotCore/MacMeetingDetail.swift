@@ -85,10 +85,15 @@ public struct MacMeetingDetail: Sendable, Equatable {
 
     /// nil when the key does not parse or the folder is not a meeting directory.
     public static func load(key: String, root: URL, timeZone: TimeZone) -> MacMeetingDetail? {
-        guard let parsed = MacMeetingsLocation.parse(key),
-              let folder = MacMeetingsLocation.folder(key: key, in: root) else { return nil }
-        let (found, _) = MeetingLibrary(roots: [MeetingsRoot(url: root)], timeZone: timeZone)
-            .entry(for: folder.url, context: parsed.context)
+        load(key: key, layout: .standard(root), timeZone: timeZone)
+    }
+
+    /// The same for a meeting in any reachable folder of `layout`.
+    public static func load(key: String, layout: MeetingsLayout, timeZone: TimeZone) -> MacMeetingDetail? {
+        guard let parsed = MacMeetingsLocation.parseKey(key),
+              let folder = MacMeetingsLocation.folder(key: key, in: layout) else { return nil }
+        let (found, _) = MeetingLibrary(layout: layout, timeZone: timeZone)
+            .entry(for: folder.url, context: parsed.context, locationKey: parsed.locationKey)
         guard let entry = found else { return nil }
 
         var transcript = TranscriptContent.none

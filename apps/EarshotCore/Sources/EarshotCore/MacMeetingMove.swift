@@ -4,7 +4,7 @@ import Foundation
 public enum MacMeetingMoveError: Error, Sendable, Equatable, CaseIterable {
     case notFound, alreadyThere, stillRecording, beingDelivered, reservedName,
          nameTaken, beingTranscribed, beingSummarized, otherVolume, couldNotMove,
-         beingImported, beingChanged
+         beingImported, beingChanged, destinationUnavailable
 
     public var message: String {
         switch self {
@@ -23,6 +23,8 @@ public enum MacMeetingMoveError: Error, Sendable, Equatable, CaseIterable {
         case .couldNotMove: return "earshot could not move the meeting. Nothing was changed."
         case .beingImported: return "earshot is importing a meeting. Try again when the import is finished."
         case .beingChanged: return "This meeting is being changed. Try again in a moment."
+        case .destinationUnavailable:
+            return "The folder for that context cannot be found. Reconnect its disk, or choose the folder again in earshot's Settings. Nothing was changed."
         }
     }
 }
@@ -108,12 +110,13 @@ public struct MacMeetingMoveReport: Sendable, Equatable {
     }
 }
 
-/// Moves Mac meetings between the meetings folder, business/ and personal/
+/// Moves Mac meetings between the meetings folder and each context's current
+/// folder (business/ and personal/, or the folder the user chose for it)
 /// with one rename(2) each, then sets meeting.json's context. Holds every
 /// refusal and the order of operations (DESIGN 4.15). Never copies and never
 /// deletes: FileManager's move is not used because it copies across volumes.
 public struct MacMeetingMover: Sendable {
-    private let root: URL
+    private let layout: MeetingsLayout
     private let staging: MacRecordingStaging
     private let timeZone: TimeZone
     private let clock: any Clock
@@ -124,13 +127,13 @@ public struct MacMeetingMover: Sendable {
 
     /// `renameItem` and `writeRecord` are seams for tests. renameItem returns 0,
     /// or -1 with errno set, like rename(2).
-    public init(root: URL, staging: MacRecordingStaging, timeZone: TimeZone, clock: any Clock,
+    public init(layout: MeetingsLayout, staging: MacRecordingStaging, timeZone: TimeZone, clock: any Clock,
                 transcriber: MacTranscriber, summarizer: PhoneSummarizer,
                 renameItem: @escaping @Sendable (String, String) -> Int32 = { rename($0, $1) },
                 writeRecord: @escaping @Sendable (MeetingFolder, MeetingRecord) throws -> Void = {
                     try $0.writeRecord($1)
                 }) {
-        self.root = root
+        self.layout = layout
         self.staging = staging
         self.timeZone = timeZone
         self.clock = clock
@@ -140,13 +143,35 @@ public struct MacMeetingMover: Sendable {
         self.writeRecord = writeRecord
     }
 
-    private func parent(of destination: RecordingDestination) -> URL {
-        destination.context.map { MeetingsRoot(url: root).folder(for: $0) } ?? root
+    /// The meetings folder with the standard business/ and personal/.
+    public init(root: URL, staging: MacRecordingStaging, timeZone: TimeZone, clock: any Clock,
+                transcriber: MacTranscriber, summarizer: PhoneSummarizer,
+                renameItem: @escaping @Sendable (String, String) -> Int32 = { rename($0, $1) },
+                writeRecord: @escaping @Sendable (MeetingFolder, MeetingRecord) throws -> Void = {
+                    try $0.writeRecord($1)
+                }) {
+        self.init(layout: .standard(root), staging: staging, timeZone: timeZone, clock: clock,
+                  transcriber: transcriber, summarizer: summarizer, renameItem: renameItem,
+                  writeRecord: writeRecord)
     }
 
-    private func entry(of folder: MeetingFolder, context: MeetingContext?) -> LibraryEntry? {
-        MeetingLibrary(roots: [MeetingsRoot(url: root)], timeZone: timeZone)
-            .entry(for: folder.url, context: context).0
+    /// The destination's current folder, nil when it is a chosen one that cannot be reached.
+    private func parent(of destination: RecordingDestination) -> URL? {
+        if case .folder(let url, _, _) = layout.target(for: destination) { return url }
+        return nil
+    }
+
+    /// destinationUnavailable when the destination's current folder is a
+    /// chosen one that cannot be reached; nil otherwise. The model asks this
+    /// first, for the whole move.
+    public func destinationRefusal(_ destination: RecordingDestination) -> MacMeetingMoveError? {
+        if case .unavailable = layout.target(for: destination) { return .destinationUnavailable }
+        return nil
+    }
+
+    private func entry(of folder: MeetingFolder, parsed: MacMeetingKey) -> LibraryEntry? {
+        MeetingLibrary(layout: layout, timeZone: timeZone)
+            .entry(for: folder.url, context: parsed.context, locationKey: parsed.locationKey).0
     }
 
     private func exists(atPath path: String) -> Bool {
@@ -156,31 +181,36 @@ public struct MacMeetingMover: Sendable {
 
     /// The title a message shows: entry.title, else the folder name, else the key.
     private func title(for key: String) -> String {
-        guard let parsed = MacMeetingsLocation.parse(key) else { return key }
-        if let folder = MacMeetingsLocation.folder(key: key, in: root),
-           let title = entry(of: folder, context: parsed.context)?.title, !title.isEmpty {
+        guard let parsed = MacMeetingsLocation.parseKey(key) else { return key }
+        if let folder = MacMeetingsLocation.folder(key: key, in: layout),
+           let title = entry(of: folder, parsed: parsed)?.title, !title.isEmpty {
             return title
         }
         return parsed.name
     }
 
     /// Refusals that read only the disk, in DESIGN 4.15's order up to nameTaken:
-    /// notFound, alreadyThere, stillRecording, beingDelivered, reservedName, nameTaken.
+    /// notFound, destinationUnavailable, alreadyThere, stillRecording,
+    /// beingDelivered, reservedName, nameTaken. alreadyThere means the meeting is
+    /// in the destination's current folder: one in an earlier folder of the same
+    /// context is not.
     public func refusal(key: String, to destination: RecordingDestination) -> MacMeetingMoveError? {
-        guard let parsed = MacMeetingsLocation.parse(key),
-              let folder = MacMeetingsLocation.folder(key: key, in: root) else { return .notFound }
-        if parsed.context == destination.context { return .alreadyThere }
+        guard let parsed = MacMeetingsLocation.parseKey(key),
+              let folder = MacMeetingsLocation.folder(key: key, in: layout) else { return .notFound }
+        if let unavailable = destinationRefusal(destination) { return unavailable }
+        if parsed.locationKey == layout.currentLocationKey(for: destination) { return .alreadyThere }
         if RecordingFinisher.isUnfinished(folder) { return .stillRecording }
-        if let found = entry(of: folder, context: parsed.context),
+        if let found = entry(of: folder, parsed: parsed),
            LibraryPending.isStillRecording(found, now: clock.now(), recording: []) {
             return .stillRecording
         }
-        if RecordingDelivery.isDelivering(folderName: parsed.name, destination: RecordingDestination(parsed.context),
+        if RecordingDelivery.isDelivering(folderName: parsed.name, locationKey: parsed.locationKey,
                                           staging: staging) {
             return .beingDelivered
         }
         if destination == .meetingsFolder, MeetingContext(rawValue: parsed.name) != nil { return .reservedName }
-        let target = parent(of: destination).appendingPathComponent(parsed.name, isDirectory: true)
+        guard let destinationParent = parent(of: destination) else { return .destinationUnavailable }
+        let target = destinationParent.appendingPathComponent(parsed.name, isDirectory: true)
         if exists(atPath: target.path) { return .nameTaken }
         return nil
     }
@@ -188,8 +218,9 @@ public struct MacMeetingMover: Sendable {
     /// One meeting. Throws MacMeetingMoveError. Returns the old and new key.
     public func move(key: String, to destination: RecordingDestination) async throws -> MacMeetingMoved {
         if let refusal = refusal(key: key, to: destination) { throw refusal }
-        guard let parsed = MacMeetingsLocation.parse(key) else { throw MacMeetingMoveError.notFound }
-        let newKey = MacMeetingsLocation.key(folderName: parsed.name, context: destination.context)
+        guard let parsed = MacMeetingsLocation.parseKey(key) else { throw MacMeetingMoveError.notFound }
+        let newKey = MacMeetingsLocation.key(folderName: parsed.name,
+                                             locationKey: layout.currentLocationKey(for: destination))
 
         guard await transcriber.reserveForDeletion(id: key) else { throw MacMeetingMoveError.beingTranscribed }
         guard await transcriber.reserveForDeletion(id: newKey) else {
@@ -225,13 +256,24 @@ public struct MacMeetingMover: Sendable {
     /// Steps 6 to 10 of the order of operations, with every reservation held.
     private func perform(key: String, newKey: String, name: String,
                          destination: RecordingDestination) async throws -> MacMeetingMoved {
-        guard let parsedOld = MacMeetingsLocation.parse(key) else { throw MacMeetingMoveError.notFound }
-        let destinationParent = parent(of: destination)
-        let sourceParent = parsedOld.context.map { MeetingsRoot(url: root).folder(for: $0) } ?? root
-        let source = sourceParent.appendingPathComponent(name, isDirectory: true)
+        guard let parsedOld = MacMeetingsLocation.parseKey(key),
+              let sourceLocation = layout.location(forKey: parsedOld.locationKey) else {
+            throw MacMeetingMoveError.notFound
+        }
+        guard case .folder(let destinationParent, _, let create) = layout.target(for: destination) else {
+            throw MacMeetingMoveError.destinationUnavailable
+        }
+        let source = sourceLocation.url.appendingPathComponent(name, isDirectory: true)
         let target = destinationParent.appendingPathComponent(name, isDirectory: true)
 
-        try ensureDirectory(destinationParent)
+        if create {
+            try ensureDirectory(destinationParent)
+        } else {
+            // A folder the user chose is never made: missing means unplugged or deleted.
+            var isDirectory: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: destinationParent.path, isDirectory: &isDirectory),
+                  isDirectory.boolValue else { throw MacMeetingMoveError.destinationUnavailable }
+        }
         if exists(atPath: target.path) { throw MacMeetingMoveError.nameTaken }
 
         // rename(2) onto an existing directory replaces it only when it is
@@ -342,6 +384,18 @@ public enum MeetingMoveMenu {
         let contexts = keys.compactMap { MacMeetingsLocation.parse($0) }.map(\.context)
         return RecordingDestination.allCases.map { destination in
             let allThere = contexts.isEmpty || contexts.allSatisfy { $0 == destination.context }
+            return MeetingMoveChoice(destination: destination, title: title(for: destination), isEnabled: !allThere)
+        }
+    }
+
+    /// The same by location: a choice is disabled when every parseable key is
+    /// in that destination's current folder. A meeting in an earlier folder of
+    /// a context can still be moved to that context.
+    public static func choices(forKeys keys: [String], layout: MeetingsLayout) -> [MeetingMoveChoice] {
+        let locations = keys.compactMap { MacMeetingsLocation.parseKey($0) }.map(\.locationKey)
+        return RecordingDestination.allCases.map { destination in
+            let current = layout.currentLocationKey(for: destination)
+            let allThere = locations.isEmpty || locations.allSatisfy { $0 == current }
             return MeetingMoveChoice(destination: destination, title: title(for: destination), isEnabled: !allThere)
         }
     }

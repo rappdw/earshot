@@ -45,12 +45,19 @@ public struct LibraryChanges: Sendable, Equatable {
 
     public func affects(key: String) -> Bool { everything || meetings.contains(key) }
 
-    /// Per event, first rule wins; the results are merged.
+    /// Per event, first rule wins; the results are merged. The meetings
+    /// folder with its business/ and personal/ subfolders.
     public static func from(_ events: [LibraryEvent], root: URL) -> LibraryChanges {
-        let rootParts = root.standardizedFileURL.pathComponents
+        from(events, locations: MeetingsLayout.standard(root).locations)
+    }
+
+    /// Per event, first rule wins; the results are merged. An event belongs to
+    /// the longest location that its path equals or is under.
+    public static func from(_ events: [LibraryEvent], locations: [LibraryLocation]) -> LibraryChanges {
+        let parts = locations.map { (location: $0, parts: $0.url.standardizedFileURL.pathComponents) }
         var merged = LibraryChanges()
         for event in events {
-            let one = classify(event, rootParts: rootParts)
+            let one = classify(event, locations: parts)
             merged.rootChanged = merged.rootChanged || one.rootChanged
             merged.everything = merged.everything || one.everything
             merged.listChanged = merged.listChanged || one.listChanged
@@ -59,24 +66,23 @@ public struct LibraryChanges: Sendable, Equatable {
         return merged
     }
 
-    private static func classify(_ event: LibraryEvent, rootParts: [String]) -> LibraryChanges {
+    private static func classify(_ event: LibraryEvent,
+                                 locations: [(location: LibraryLocation, parts: [String])]) -> LibraryChanges {
         if event.flags.contains(.rootChanged) { return LibraryChanges(rootChanged: true, everything: true) }
         if !event.flags.isDisjoint(with: [.mustScanSubDirs, .eventsDropped]) {
             return LibraryChanges(everything: true)
         }
         let parts = URL(fileURLWithPath: event.path).standardizedFileURL.pathComponents
-        guard parts.count >= rootParts.count, Array(parts[..<rootParts.count]) == rootParts else {
-            return LibraryChanges(everything: true)
+        var best: (location: LibraryLocation, count: Int)?
+        for candidate in locations
+        where parts.count >= candidate.parts.count && Array(parts[..<candidate.parts.count]) == candidate.parts {
+            if best == nil || candidate.parts.count > best!.count { best = (candidate.location, candidate.parts.count) }
         }
-        let relative = Array(parts[rootParts.count...])
+        guard let best else { return LibraryChanges(everything: true) }
+        let relative = Array(parts[best.count...])
         guard let first = relative.first else { return LibraryChanges(listChanged: true) }
         if first.hasPrefix(".") { return .none }
-        if MeetingContext(rawValue: first) != nil {
-            guard relative.count > 1 else { return LibraryChanges(listChanged: true) }
-            let second = relative[1]
-            if second.hasPrefix(".") { return .none }
-            return LibraryChanges(listChanged: true, meetings: [first + "/" + second])
-        }
-        return LibraryChanges(listChanged: true, meetings: [first])
+        return LibraryChanges(listChanged: true,
+                              meetings: [MacMeetingsLocation.key(folderName: first, locationKey: best.location.locationKey)])
     }
 }

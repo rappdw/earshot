@@ -226,8 +226,10 @@ behaviour until the CLI is retired.
 
 ### 4.2 Meeting folder
 
-One folder per meeting, named `YYYY-MM-DD_HHMMSS[_slug]`, under a context root
-(`business/` or `personal/`) on the Mac, or in the app container on the iPhone.
+One folder per meeting, named `YYYY-MM-DD_HHMMSS[_slug]`, under a context
+folder on the Mac (4.6: `business/` or `personal/` inside the meetings folder,
+or a folder the user chose for the context), or in the app container on the
+iPhone.
 Same files as the CLI writes today, so the existing archive and the thinkkit
 skills keep working:
 
@@ -326,7 +328,8 @@ which a Python test and a Swift test both check):
   context or removes it for the meetings folder itself. It is optional: a reader treats a missing field, `null`, or any
   other value as no context, so a meeting without it behaves as before. The
   CLI never writes it and reads `meeting.json` only through `dict.get`, so
-  it tolerates it. On the Mac the folder decides a meeting's context (4.6);
+  it tolerates it. On the Mac the context of the folder a meeting is in decides
+  its context (4.6);
   the field is read only to preset an import (4.4).
 - **JSON layout.** Python's `json.dump(..., ensure_ascii=False, indent=2)`.
   `meeting.json` ends with a newline; `transcript.json` does not.
@@ -415,8 +418,10 @@ Pinned by step 13 (iPhone recording):
   the choice. It cannot be changed, and does not follow the settings, while
   a recording is in progress (iPhone: the recorder's phase is not idle; Mac:
   the activity is not idle). It is not stored: the next launch starts again
-  from the settings. A Mac recording goes to the chosen folder (staging
-  `business`, `personal` or `root`); an iPhone recording stays in the one
+  from the settings. A Mac recording goes to the chosen destination (staging
+  `business`, `personal` or `root`) and is delivered to that destination's
+  current folder, decided when it is delivered (see Delivery and 4.6); an
+  iPhone recording stays in the one
   meetings folder and writes the choice to `meeting.json`'s `context`.
 
 Pinned by step 19 (Mac recording):
@@ -467,11 +472,11 @@ Pinned by step 19 (Mac recording):
   channel's WAV.
 - **Delivery.** The source in the container is removed only after the meeting
   is complete in its final place, on one volume or across volumes. A finished
-  staged recording is copied (not moved) into the meetings folder (its context
-  folder, created if missing) under a hidden name `.earshot-incoming-<folder>`;
-  the copy is checked (same files, same sizes); the first free folder name is
-  chosen (`-2`, `_2`); a marker `.earshot-delivering` holding the destination
-  and that exact final name is written atomically into the staged source; the
+  staged recording is copied (not moved) into the destination's current folder under a hidden
+  name `.earshot-incoming-<folder>`; the copy is checked (same files, same
+  sizes); the first free folder name is chosen (`-2`, `_2`); a marker
+  `.earshot-delivering` holding the destination and that exact final name is
+  written atomically into the staged source; the
   copy is renamed with a rename that refuses an existing destination; only
   then is the staged folder removed (its files first, the marker last). After
   a kill: a hidden copy whose staged source exists is an interrupted copy and
@@ -490,6 +495,38 @@ Pinned by step 19 (Mac recording):
   folder is unavailable (the bookmark does not resolve, access is refused,
   it resolves into a Trash folder, or it is not a directory), the recording
   stays in staging and the app sends the user to choose the folder again.
+
+  Pinned by step 24r (context folders, EarshotCore; 4.5 says what the app
+  reaches):
+  - **The target is decided at delivery time.** A recording started while
+    Business pointed at one folder and delivered after it pointed at another
+    goes to the other, its current folder. The staging folder names stay
+    `business`, `personal` and `root`. The standard `business/` and
+    `personal/` folders are made when missing, as before. A folder the user
+    chose is never made: missing means unplugged or deleted.
+  - **The marker** keeps its two-line form, `<staging name>`, newline,
+    `<final name>`, for the standard folders and the meetings folder. For a
+    chosen folder it has a third line, that folder's location key (4.12,
+    `business@<id>`), whose context is the destination's. A marker with any
+    other form is no marker, as before.
+  - **A chosen current folder that cannot be reached** keeps that recording
+    staged and finished, with no route change and no call to "choose the
+    meetings folder again"; the pass goes on with the other recordings, and
+    the report names the context. The same holds for a marker that names a
+    chosen folder that is in the list but cannot be reached now: marker and
+    source are left alone, since delivering again would duplicate the
+    meeting. A marker that names a chosen folder no longer in the list
+    (forgotten with Remove) is removed, and the recording is delivered again
+    to the current folder.
+  - **Cleaning up** looks for `.earshot-incoming-*` in every reachable folder
+    of the library's scan (4.6), earlier folders included.
+  - **More triggers** (app, step 24r2): after a context folder is chosen or
+    removed, and when the app becomes active while a recording waits.
+  - **Record** is refused before anything starts when the destination's
+    current folder is a chosen one that cannot be reached: "The Business
+    folder cannot be found. Reconnect its disk, or choose another folder for
+    Business in earshot's Settings. Nothing was recorded." The other context
+    and the meetings folder are unaffected.
 
 Pinned by step 22 (Mac upload conversion):
 
@@ -563,8 +600,10 @@ Pinned by step 07:
   The files are then copied into a hidden staging folder beside the
   destination and the folder is moved into place, so a meeting folder never
   appears half written.
-- **Collision.** A folder of the same name in the meetings folder, `business/`
-  or `personal/` is reported and nothing is written. On request the import
+- **Collision.** A folder of the same name in any folder the library scans
+  (4.6: the meetings folder, `business/`, `personal/`, and every reachable
+  chosen folder, current or earlier; step 24r) is reported and nothing is
+  written. On request the import
   goes in under the next free name (`-2`, `-3`, ... after the slug, `_2` when
   there is none), as a new recording does.
 
@@ -604,14 +643,20 @@ Pinned by step 22 (Mac import):
   valid one shows its title, date, and whether it has a transcript and audio,
   and asks where to save it: Business, Personal or the meetings folder itself,
   preset to the context its `meeting.json` names (`context`, 4.2; step 24f),
-  else to the settings' default context. The bundle's files are written
+  else to the settings' default context. The bundle goes to the destination's
+  current folder (step 24r). The bundle's files are written
   unchanged whatever the user picks, so a meeting saved elsewhere keeps its
-  `context` field; on the Mac the folder decides. The import refuses a collision
+  `context` field; on the Mac the folder decides. A chosen current folder
+  that cannot be reached fails the import with "The Business folder cannot be
+  found. Reconnect its disk, or choose the folder again in Settings. Nothing
+  was added to the library." and writes nothing; a chosen folder is never
+  made. The import refuses a collision
   (any of the three locations) and says so, offering "Import as Copy" (the
   next free name, `-2` and so on). On success the library shows All meetings
   with the new meeting selected. The bundle file is left where it is.
-- **Leftovers.** Before each import, every `.import-*` folder directly in the
-  meetings folder, `business/` and `personal/` (left by an import that a crash
+- **Leftovers.** Before each import, every `.import-*` folder directly in
+  every folder the library scans (4.6; the meetings folder, `business/`,
+  `personal/` and the reachable chosen folders; left by an import that a crash
   cut short) is removed. Imports never run two at a time.
 
 ### 4.5 Settings
@@ -620,7 +665,8 @@ Pinned by step 22 (Mac import):
   after first unlock so a background upload can finish on a locked phone.
 - **In app preferences:** the earmark URL, the user's name, the glossary, the
   language, the default context, audio retention days, and on the Mac a
-  security-scoped bookmark for the meetings folder. On the Mac these are
+  security-scoped bookmark for the meetings folder (and, since step 24r, the
+  folders chosen for Business and Personal, below). On the Mac these are
   `UserDefaults`; on the iPhone they are a file excluded from backup (step
   16a), because iOS always backs up `UserDefaults`.
 - The URL must be `https`. The setup check calls earmark before saving.
@@ -652,6 +698,97 @@ Pinned by step 09:
   panel's context selector starts (4.3; the meetings folder itself starts
   the Mac on Meetings folder and the iPhone on Business) and the import preset for a bundle that names no context
   (4.4).
+
+Pinned by step 24r (context folders, operator decision 10; Mac only):
+
+- **What is built and what is not.** Step 24r builds EarshotCore's side of
+  everything in this block and in the other places 24r marks (4.3, 4.4, 4.6,
+  4.11, 4.12, 4.15): the layout, the keys, the stored list, the refusals, the
+  delivery rules, and the layout-taking form of every Mac core type. **The
+  Mac app does not use any of it until step 24r2.** Until then the app passes
+  the meetings folder alone, which is the standard layout, so: there is no
+  Settings section and no Choose button, no bookmark is made, nothing is
+  written to `earshot.context-folders`, the library watches the meetings
+  folder only, no notice shows in the library or on the record panel, and a
+  user cannot choose a folder for Business or Personal. What this block says
+  about Settings, bookmarks, access, the watcher, notices and when an empty
+  earlier folder is dropped describes step 24r2.
+- **The preference.** `earshot.context-folders` holds a list of contexts as
+  UTF-8 JSON (`Data`), written compactly with sorted keys, no `/` escaped:
+  `{"contexts":[{"current":{"bookmark":"<base64>","id":"0123456789ab",
+  "path":"~/Work/Meetings"},"earlier":[{"bookmark":"...","id":"...",
+  "path":"..."}],"name":"business"},{"earlier":[],"name":"personal"}],
+  "schema":1}`. `name` is the context; `current` is absent while the context
+  uses its standard folder; `earlier` lists chosen folders only. An `id` is 12
+  lowercase hex characters, unique in the list, and never changes, so a
+  folder keeps its meeting keys (4.12) from current to earlier and back. The
+  `path` is display text kept so an unreachable folder can be named without
+  resolving anything; it is never logged. The key is absent until the first
+  choice, and absent means every context uses its standard folder; an
+  install that never chooses a folder writes nothing, and its keys, markers,
+  preferences and files are what they were. Reading is lenient: no data, bad
+  JSON, a schema other than 1 or no `contexts` array reads as no list; a
+  folder with a bad id, bad or empty base64 or a non-string path is dropped;
+  a repeated id or a repeated context keeps the first; an entry that is not
+  an object or names a context this version does not know is kept as it was
+  read and written back, so a later version's named contexts survive. It is
+  written only when the user chooses or removes a folder, when an empty
+  earlier folder is dropped, or when a bookmark went stale. The Business and
+  Personal names are the only ones offered; the list shape needs no
+  migration for more.
+- **The standard folders.** `business/` and `personal/` inside the meetings
+  folder are always scanned, are never in the list, and are never dropped,
+  even when empty: the CLI writes there and the library keeps showing what it
+  writes. When a context's current folder is a chosen one, its standard
+  folder is an earlier folder implicitly.
+- **Choosing** (step 24r2): Settings has a "Folders" section with the meetings
+  folder, a "Business folder" and a "Personal folder" row, each showing its
+  current folder and a Choose button (an open panel for folders, New Folder
+  allowed). The picked folder is checked, then kept as a security-scoped
+  bookmark, as the meetings folder is, with no new entitlement. A bookmark is
+  resolved with the security scope, without UI and without mounting a volume.
+  A folder counts as reachable when the bookmark resolves, it is not in a
+  Trash, access starts, and it is an existing directory; otherwise it is
+  unreachable and its access is released. Choosing a folder the context had
+  before makes it current again with its old id. Choosing the context's
+  standard folder goes back to it.
+- **Refusals** (EarshotCore decides, nothing is changed, each with a plain
+  message), in this order. The app first refuses a folder it cannot write
+  to and one it could not keep a bookmark for. Then: in the Trash; the
+  meetings folder itself; (the context's own standard, current or earlier
+  folder is not a refusal: it means unchanged, standard or reselect); the
+  other context's standard, current or earlier folder; a meeting folder, or a
+  folder inside one (it or an ancestor holds `meeting.json`,
+  `transcript.json`, `far_remote.wav` or `far_remote.flac`); inside the
+  meetings folder; inside a known chosen folder of either context; holding
+  the meetings folder or a known chosen folder. Folders are compared with
+  links resolved, by path component, ignoring case (APFS is case-insensitive
+  by default; on a case-sensitive volume this only refuses more). A folder
+  that cannot be reached has no place to compare and is ignored. These rules
+  keep every folder the library scans apart from the others, except the two
+  standard folders inside the meetings folder, which is what makes one folder
+  one key and keeps the meetings folder's passing over of `business/` and
+  `personal/` the only one.
+- **The meetings folder chooser** also refuses a folder that equals, is
+  inside, or holds a reachable chosen folder: "This folder overlaps the folder
+  for Business meetings. Choose another meetings folder." The first-run and
+  lost-folder choosers run only when no layout is usable and are unchanged.
+- **A folder that cannot be reached.** An earlier folder is skipped silently
+  in the library; Settings shows one line, "Earlier Business folder <path>
+  cannot be found.", with a Remove button that only forgets it and touches no
+  file. A current folder shows a line in the library and on the record panel
+  (4.12) and refuses Record, Move to and import for that context (4.3, 4.4,
+  4.15); the library and the other contexts keep working. The app never sends
+  the user to the meetings folder chooser for a context folder.
+- **Earlier folders are dropped when empty** (decided by EarshotCore, done by
+  the app in 24r2): after a library scan, a chosen earlier folder that was
+  reachable, was listed and holds no meeting is removed from the list, when
+  the scan's layout is still the layout now and no delivery, import or move
+  is running. Only the list changes: no file is touched. A current folder, a
+  standard folder, one that could not be listed and one that was not
+  reachable are never dropped.
+- **Logging.** Nothing about a context folder logs a path, a folder name, an
+  id or a title: only fixed text and counts.
 - **Retention.** A pure rule over library entries and the current time: a
   meeting's audio files (every `far_remote`, `near_me` and `monitor_stereo`,
   `.wav` or `.flac`) are due when it has `transcript.json`, has no
@@ -827,8 +964,16 @@ The rules of `python/meetings.py`, so the apps and the CLI agree on what is in
 the archive and what is pending:
 
 - **Where.** A meetings folder's own entries, then `business/`, then
-  `personal/`, one level deep each. The context is the folder a meeting was
-  found in (none for one directly in the meetings folder). The scan also
+  `personal/`, one level deep each (always, as the CLI scans), then, on the
+  Mac since step 24r, each context's reachable chosen current folder and its
+  reachable chosen earlier folders (4.5), one level deep each. A chosen folder
+  that is unreachable or missing is skipped silently, never an error;
+  one that exists and cannot be listed is a problem the Mac does not show.
+  The scan reports how many meetings it found in each folder it listed, zero
+  included (the Mac drops an empty earlier folder by it, 4.5). The context is
+  the context of the folder a meeting was found in (none for one directly in
+  the meetings folder). **The CLI sees only the meetings folder and its two
+  subfolders**, so it does not list a meeting in a chosen folder. The scan also
   reads `meeting.json`'s optional `context` (4.2, step 24f) as the entry's
   record context; it changes no rule here.
 - **A meeting** is a folder holding any of `meeting.json`, `transcript.json`,
@@ -1058,8 +1203,9 @@ the app wires them.
 
 Pinned by step 20. EarshotCore's `MacTranscriber` decides; the app wires it.
 
-- **Which meetings.** Only the app's own recordings: a meeting in the
-  meetings folder (its own entries, `business/`, `personal/`, as 4.6 scans
+- **Which meetings.** Only the app's own recordings: a meeting in a folder
+  the library scans (the meetings folder's own entries, `business/`,
+  `personal/` and, since step 24r, the reachable chosen folders, as 4.6 scans
   them, so hidden folders such as `.earshot-incoming-*` are never seen) whose
   `meeting.json` is readable and has `profile` `mac`, with no
   `transcript.json`, no `.earshot-recording`, no `.earshot-ignore`, and the
@@ -1221,11 +1367,23 @@ Pinned by step 21. EarshotCore decides (`MacMeetingsLocation`,
   detail with the transcript and the notes. The scan is 4.6's over the
   meetings folder.
 - **Key.** A meeting is known as `business/<folder>`, `personal/<folder>` or
-  `<folder>`, as `MacTranscriptionItem` keys it (4.11). A key that comes back
+  `<folder>`, as `MacTranscriptionItem` keys it (4.11), and, in a folder the
+  user chose (step 24r), as `business@<id>/<folder>` or `personal@<id>/<folder>`,
+  where `<id>` is the 12 lowercase hex characters of 4.5. The part before the
+  `/` is the meeting's location key. Two meetings with the same folder name in
+  different folders have different keys, are both listed, and every action
+  reaches the one its key names. A key never changes when the user changes
+  folders: the standard folder keeps `business` whether it is current or
+  earlier, and a chosen folder keeps its id from current to earlier and back,
+  so a running job, a reservation, a held status or a selection survives the
+  change. On the standard layout every key is what it was, so no saved state
+  needs migrating (no key is stored on disk). A key that comes back
   from the screen is parsed and checked before any file is touched: one
-  optional context prefix, then a name that is not empty, holds no `/` or
+  optional location key (`business`, `personal`, `business@<id>` or
+  `personal@<id>`), then a name that is not empty, holds no `/` or
   NUL, does not start with `.`, and is not `business` or `personal` at the
-  top level, naming an existing directory.
+  top level; the location must be one of the layout's reachable folders, and
+  the key names an existing directory in it.
 - **Row.** Title (`meeting.json`'s, else the folder name), date, duration,
   context, and one status line: the transcription status (4.11, Mac wording)
   while one is shown and not Done; else the summary status (Mac wording);
@@ -1273,8 +1431,7 @@ Pinned by step 21. EarshotCore decides (`MacMeetingsLocation`,
   with the Mac's deletion queue (4.11): job ids queued first, the folder
   renamed to `.deleting-<UUID>` beside it and removed (not moved to the
   Trash). A transcriber pass then drains the queue. `.deleting-*` leftovers in
-  the meetings folder, `business/` and `personal/` are removed at each library
-  refresh.
+  every folder the library scans (4.6) are removed at each library refresh.
 - **Delete Recording…** (step 24e) in a row's context menu, shown only when
   4.14's rule offers it and no transcription status is in flight, after a
   confirmation: refused as Delete is (gone, unfinished, the CLI recording,
@@ -1306,13 +1463,25 @@ Pinned by step 21. EarshotCore decides (`MacMeetingsLocation`,
   (directory-level events, 1 s latency, `WatchRoot`, CF types, on a private
   serial queue) feeds `LibraryChanges`: an event in a meeting folder reloads
   the list and, when it is the open meeting, its detail; an event in the
-  meetings folder or a context folder reloads the list; hidden names are
+  meetings folder or a context folder reloads the list. Since step 24r the
+  rules in EarshotCore take a list of locations, and an event belongs to the
+  longest location its path equals or is under, so the stream can watch the
+  meetings folder and every reachable chosen folder (app, step 24r2: one
+  stream over several paths); on the standard layout this is the rule above; hidden names are
   ignored; a path outside the folder, coalesced or dropped events reload
   everything; a changed root resolves the bookmark again (a lost folder sends
   the user to the folder chooser) and starts a new stream. Rescans are
   coalesced (one runs, one more is queued). The list is also reloaded when the
   app becomes active. If the stream cannot start, the library also reloads
   every 60 seconds.
+- **A chosen folder that cannot be reached** (step 24r, app in 24r2): the
+  library shows one line above the list for each context whose current folder
+  is a chosen one and cannot be found, "The Business folder (<path>) cannot be
+  found. Reconnect its disk, or choose the folder again in Settings. Recording
+  to Business is off until then." and the record panel shows a line for the
+  selected Save to destination, ending "Choose another place in Save to, or
+  reconnect the disk." Nothing else in the library changes. Until step 24r2
+  the app shows neither line.
 
 ### 4.13 Mac pending backlog
 
@@ -1409,15 +1578,19 @@ it. The iPhone has one folder and no move.
 
 - **Where.** A "Move to" submenu with Business, Personal and Other (the
   meetings folder itself), in the More menu (4.12) and in the list's context
-  menu. The list allows several selected rows (Shift and Command click); the
+  menu. A destination is a context's current folder (step 24r): its standard
+  folder or the folder the user chose. The list allows several selected rows (Shift and Command click); the
   context menu acts on the selected rows when the clicked row is one of them,
   else on the clicked row. With one row it holds the usual items with Move to
   after Rename…; with several, only Move to, and the detail says "N meetings
   selected.". A destination is disabled when every meeting acted on is
-  already in it. Search and Pending keep single selection.
+  already in its current folder; a meeting in an earlier folder of a context
+  can be moved to that context's current folder. Search and Pending keep single selection.
 - **What a move is.** The meeting folder is renamed with one `rename(2)`
-  from its parent (the meetings folder, `business/` or `personal/`) to the
-  destination, which is created first when missing. Nothing is copied, so a
+  from its folder (the meetings folder, `business/`, `personal/` or a chosen
+  folder) to the destination's current folder, which is created first when
+  missing if it is a standard folder; a folder the user chose is never
+  created. Nothing is copied, so a
   crash leaves the folder in exactly one of the two places. `FileManager`'s
   move is not used: it copies across volumes. A destination on another
   volume (`EXDEV`) is refused. Then `meeting.json`, when it exists and can be
@@ -1431,7 +1604,12 @@ it. The iPhone has one folder and no move.
   refuses the whole move while an import is writing (4.4), and a meeting that
   another move, a delete, a Delete Recording or a rename of this window is
   still changing (those refuse while a move holds it). Then, per meeting, in
-  this order: the folder is gone; it is already in the destination; the recording is
+  this order: the folder is gone; the destination's current folder is a chosen
+  one that cannot be reached ("The folder for that context cannot be found.
+  Reconnect its disk, or choose the folder again in earshot's Settings.
+  Nothing was changed.", which the app also checks first for the whole move);
+  it is already in the destination's current folder (by location, so a meeting
+  in an earlier folder is not); the recording is
   unfinished or the CLI is still recording into it (4.6); it is being
   delivered (4.12); a folder named `business` or `personal` would go to the
   meetings folder itself; the destination already has an entry of that name
@@ -1460,7 +1638,7 @@ it. The iPhone has one folder and no move.
   transcription pass and a summary pass are run again.
 - **The CLI.** It lists the meetings folder, `business/` and `personal/` (the
   default roots), so it lists a moved meeting in its new place and resumes
-  its `.earmark.json`. A CLI command that is running on the folder while it
+  its `.earmark.json`; it does not see a meeting moved into a chosen folder. A CLI command that is running on the folder while it
   moves loses its path: its next write fails and it stops; the job stays on
   earmark and is collected by running the command again on the new path.
   The app cannot see such a run, so it cannot refuse it.

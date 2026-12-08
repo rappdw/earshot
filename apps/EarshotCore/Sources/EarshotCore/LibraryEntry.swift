@@ -7,12 +7,20 @@ public struct LibraryLocation: Sendable, Equatable {
     /// True for a meetings folder's own entries: its business/ and personal/
     /// subfolders are passed over there, because they are scanned as locations.
     public let isRoot: Bool
+    /// nil: the meetings folder itself. "business" or "personal": a standard
+    /// folder. "business@<id>" or "personal@<id>": a folder the user chose.
+    public let locationKey: String?
 
-    public init(url: URL, context: MeetingContext?, isRoot: Bool) {
+    /// A nil `locationKey` with a context is the context's standard folder.
+    public init(url: URL, context: MeetingContext?, isRoot: Bool, locationKey: String? = nil) {
         self.url = url
         self.context = context
         self.isRoot = isRoot
+        self.locationKey = locationKey ?? context?.rawValue
     }
+
+    /// locationKey, or "" for the meetings folder itself.
+    public var id: String { locationKey ?? "" }
 }
 
 public struct LibraryAudioFile: Sendable, Equatable {
@@ -61,13 +69,15 @@ public struct LibraryEntry: Sendable, Equatable, Identifiable {
     public let hasSummaryJob: Bool
     /// meeting.json's "context" (MeetingRecord.context); nil without a readable record.
     public let recordContext: MeetingContext?
+    /// The key of the location the meeting is in (LibraryLocation.locationKey).
+    public let locationKey: String?
 
     public init(folder: MeetingFolder, context: MeetingContext?, title: String?, startedAt: Date?,
                 mode: MeetingMode?, durationSeconds: Double?, hasRecord: Bool, hasEnded: Bool,
                 recordProblem: MeetingFolderError?, hasTranscript: Bool, hasNotes: Bool,
                 audioFiles: [LibraryAudioFile], isIgnored: Bool,
                 hasTranscriptionJob: Bool, hasSummaryJob: Bool,
-                recordContext: MeetingContext? = nil) {
+                recordContext: MeetingContext? = nil, locationKey: String? = nil) {
         self.folder = folder
         self.context = context
         self.title = title
@@ -84,6 +94,7 @@ public struct LibraryEntry: Sendable, Equatable, Identifiable {
         self.hasTranscriptionJob = hasTranscriptionJob
         self.hasSummaryJob = hasSummaryJob
         self.recordContext = recordContext
+        self.locationKey = locationKey ?? context?.rawValue
     }
 
     /// The folder's standardized path.

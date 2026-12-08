@@ -56,6 +56,7 @@ struct MeetingMoveMenuTests {
             .couldNotMove: "earshot could not move the meeting. Nothing was changed.",
             .beingImported: "earshot is importing a meeting. Try again when the import is finished.",
             .beingChanged: "This meeting is being changed. Try again in a moment.",
+            .destinationUnavailable: "The folder for that context cannot be found. Reconnect its disk, or choose the folder again in earshot's Settings. Nothing was changed.",
         ]
         #expect(Set(MacMeetingMoveError.allCases) == Set(expected.keys))
         for (error, text) in expected { #expect(error.message == text) }

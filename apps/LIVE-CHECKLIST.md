@@ -1873,3 +1873,17 @@ summary or warm call for 11 minutes, so the list shows no model.
       `summary warm opened: token-rejected`, and the token screen does not
       appear. Tap Summarize → the token screen appears, as it did before
       this step. Set the device up again with its own token afterwards.
+
+## Step 24r: Context folders
+
+Step 24r changed EarshotCore only; the Mac app does not use context folders
+until step 24r2, which adds its own checks to this section. Run this one
+with a Mac build made after step 24r was merged, on the Mac's existing
+meetings folder.
+
+- [ ] **R0. Nothing changed for an existing library.** Open the library,
+      record a 30-second call to Business, import a bundle to Personal, and
+      move one meeting from Business to Personal. → The library lists the
+      same meetings as before the update, and the three results land in
+      `business/` and `personal/` inside the meetings folder, as they did
+      before. Settings shows no folder choices yet.

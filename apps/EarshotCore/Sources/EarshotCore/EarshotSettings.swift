@@ -134,6 +134,9 @@ public enum PreferenceKey {
     /// and 24n). Absent means Automatic.
     /// Not in `all`: that list is the iPhone's migration list.
     public static let microphone = "earshot.microphone"
+    /// Data: ContextFolderList.encoded(), the folders chosen for Business and
+    /// Personal, Mac only (step 24r). Absent until the first choice. Not in `all`.
+    public static let contextFolders = "earshot.context-folders"
     /// The three, in this order.
     public static let all: [String] = [serverURL, settings, meetingsFolderBookmark]
 }

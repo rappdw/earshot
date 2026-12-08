@@ -54,8 +54,9 @@ the planner's job, written to `apps/steps/NN-<slug>.md`.
 | 24o | Call transcript from the mix | 24n | done |
 | 24p | Transcribe a call again | 24o | done |
 | 24q | Warm the summary model | 24p, G6 | done |
-| 24r | Context folders on the Mac | 24q | todo |
-| 24s | Move a context's earlier meetings | 24r | todo |
+| 24r | Context folders: layout and keys | 24q | todo |
+| 24r2 | Context folders: the Mac app | 24r | todo |
+| 24s | Move a context's earlier meetings | 24r2 | todo |
 | 25 | Retire the command-line tool | 23, 24c, G5 | todo |
 
 Status is `todo` or `done`. A step is ready when it is `todo` and everything it
@@ -1727,7 +1728,7 @@ touched) and `apps/LIVE-CHECKLIST.md`.
   with the device checks, including one that shows a summary tapped soon
   after a submit does not wait for a model load.
 
-## Step 24r: Context folders on the Mac
+## Step 24r: Context folders: layout and keys
 
 Added by the main session on 2026-12-08 at the operator's request ("we need
 to specify directory per type of call/recording"; "per context anywhere on
@@ -1748,7 +1749,29 @@ record panel, library, pending, search, move, import, Transcribe Again),
 tests, `apps/DESIGN.md` (section 4 only), `apps/APPLE-SETUP.md` and
 `apps/LIVE-CHECKLIST.md`.
 
-**Acceptance.**
+**Split (2026-12-08).** The planner found the step too wide to verify safely
+as one (about 20 EarshotCore files and 15 app files) and proposed two steps;
+the main session adopted that. The plan for both is
+`apps/steps/24r-context-folders.md`.
+
+- **Step 24r is Part A of that plan:** the layout, the keys, the stored
+  list, the choosing rules and refusals, the per-context delivery, and the
+  layout-taking forms of every Mac core type, all in EarshotCore.
+- **Step 24r2 is Part B:** the Mac app.
+
+**Acceptance for step 24r alone.**
+- EarshotCore holds everything Part A lists, with tests that fail without
+  it.
+- The Mac app still passes the meetings folder, so users see no change. On
+  the default layout the keys, markers, preferences and files are byte for
+  byte what they were, and no existing test is edited (or the plan names
+  each one and why).
+- `apps/DESIGN.md` section 4 describes the contracts Part A pins and says
+  plainly which of them the app does not reach until step 24r2.
+- No folder path is logged. No new entitlement, no new dependency.
+- `make check` passes. Step 24r owes no device checks of its own.
+
+**Acceptance for steps 24r and 24r2 together.**
 - The Mac's Settings shows a folder for Business and one for Personal, each
   with a Choose button. They default to `business/` and `personal/` inside
   the meetings folder.
@@ -1804,6 +1827,21 @@ tests, `apps/DESIGN.md` (section 4 only), `apps/APPLE-SETUP.md` and
 - App test code does not import EarshotCore (DEBUG seams only).
 - `make check` passes. `apps/LIVE-CHECKLIST.md` gains a "Step 24r" section
   with the device checks.
+
+## Step 24r2: Context folders: the Mac app
+
+Added by the main session on 2026-12-08 when step 24r was split. It is Part
+B of `apps/steps/24r-context-folders.md`: the bookmarks, the Settings
+section, the record panel and library notices, the watcher over several
+folders, the import and move wiring, the app tests, `apps/APPLE-SETUP.md`
+and the "Step 24r" section of `apps/LIVE-CHECKLIST.md`.
+
+**Goal.** What step 24r built in EarshotCore is reachable in the Mac app.
+
+**Acceptance.** Every item of "Acceptance for steps 24r and 24r2 together"
+under step 24r holds. The planner writes
+`apps/steps/24r2-context-folders-app.md` from Part B, corrected for what
+step 24r actually built, and says where it differs.
 
 ## Step 24s: Move a context's earlier meetings
 

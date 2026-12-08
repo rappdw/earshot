@@ -11,11 +11,20 @@ struct MacLibraryView: View {
     @State private var renameTarget: EditTarget?
     @State private var deleteTarget: EditTarget?
     @State private var audioDeleteTarget: EditTarget?
+    @State private var transcribeAgainTarget: TranscribeAgainTarget?
 
     /// A meeting a rename or a delete is asked for.
     private struct EditTarget: Identifiable {
         let id: String
         let title: String
+    }
+
+    /// The meetings a Transcribe Again is asked for, with the confirmation's texts.
+    private struct TranscribeAgainTarget: Identifiable {
+        let keys: [String]
+        let title: String
+        let message: String
+        var id: String { keys.joined(separator: "\u{0}") }
     }
 
     var body: some View {
@@ -69,6 +78,18 @@ struct MacLibraryView: View {
             Button("Cancel", role: .cancel) {}
         } message: { _ in
             Text(MeetingAudioRemoval.confirmationMessage(for: .mac))
+        }
+        .confirmationDialog(transcribeAgainTarget?.title ?? "", isPresented: Binding(
+            get: { transcribeAgainTarget != nil },
+            set: { if !$0 { transcribeAgainTarget = nil } }),
+            titleVisibility: .visible, presenting: transcribeAgainTarget) { target in
+            Button(MacTranscribeAgain.buttonTitle) {
+                let keys = target.keys
+                Task { _ = await model.transcribeAgain(keys: keys) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { target in
+            Text(verbatim: target.message)
         }
         .task(id: model.searchText) { await model.search() }
         .alert("earshot", isPresented: Binding(
@@ -178,7 +199,10 @@ struct MacLibraryView: View {
         if keys.count == 1, let key = keys.first {
             if let row = model.rows.first(where: { $0.id == key }) {
                 Button(row.hasNotes ? "Summarize again" : "Summarize") { model.summarize(key: row.id) }
-                    .disabled(!row.hasTranscript)
+                    .disabled(!row.canSummarize)
+                if row.canTranscribeAgain {
+                    Button(MacTranscribeAgain.menuTitle) { askTranscribeAgain(keys) }
+                }
                 Button("Rename\u{2026}") { renameTarget = EditTarget(id: row.id, title: row.title) }
                 moveMenu(keys)
                 Button("Copy Recording Pointer") { model.copyRecordingPointer(key: row.id) }
@@ -192,10 +216,30 @@ struct MacLibraryView: View {
                 Button("Delete\u{2026}") { deleteTarget = EditTarget(id: row.id, title: row.title) }
             } else {
                 moveMenu(keys)
+                transcribeAgainItem(keys)
             }
         } else if keys.count > 1 {
             moveMenu(keys)
+            transcribeAgainItem(keys)
         }
+    }
+
+    /// Transcribe Again… for the qualifying meetings of several rows.
+    @ViewBuilder
+    private func transcribeAgainItem(_ keys: Set<String>) -> some View {
+        if !model.transcribeAgainKeys(for: keys).isEmpty {
+            Button(MacTranscribeAgain.menuTitle) { askTranscribeAgain(keys) }
+        }
+    }
+
+    /// Opens the confirmation for the qualifying meetings among `keys`.
+    private func askTranscribeAgain(_ keys: Set<String>) {
+        askTranscribeAgain(model.transcribeAgainKeys(for: keys))
+    }
+
+    private func askTranscribeAgain(_ keys: [String]) {
+        guard let prompt = model.transcribeAgainPrompt(for: keys) else { return }
+        transcribeAgainTarget = TranscribeAgainTarget(keys: keys, title: prompt.title, message: prompt.message)
     }
 
     private func moveMenu(_ keys: Set<String>) -> some View {
@@ -230,7 +274,8 @@ struct MacLibraryView: View {
             MeetingDetailView(
                 model: model, detail: detail,
                 requestRename: { renameTarget = EditTarget(id: detail.key, title: detail.title) },
-                requestDelete: { deleteTarget = EditTarget(id: detail.key, title: detail.title) })
+                requestDelete: { deleteTarget = EditTarget(id: detail.key, title: detail.title) },
+                requestTranscribeAgain: { askTranscribeAgain([detail.key]) })
         } else if let notice = model.goneNotice {
             Text(verbatim: notice)
                 .foregroundStyle(.secondary)

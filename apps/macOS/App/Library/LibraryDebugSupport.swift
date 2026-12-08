@@ -80,6 +80,51 @@ extension MacLibraryModel {
         return ok
     }
 
+    /// Asks for Transcribe Again for these meetings and waits for the rescan and the detail reload.
+    func transcribeAgainAndWaitForTesting(_ keys: [String]) async -> Bool {
+        let ok = await transcribeAgain(keys: keys)
+        await openRefreshTask?.value
+        await openDetailTask?.value
+        return ok
+    }
+
+    /// Waits until the transcriber has no task, then for the rescan that follows.
+    func waitForTranscriptionIdleForTesting() async {
+        await waitForTranscriberIdle()
+        refresh()
+        await openRefreshTask?.value
+        await openDetailTask?.value
+    }
+
+    /// What the row offers; nil when there is no such row.
+    func rowFlagsForTesting(key: String) -> (offered: Bool, requested: Bool, canSummarize: Bool,
+                                             canDeleteRecording: Bool)? {
+        rows.first { $0.id == key }.map {
+            (offered: $0.canTranscribeAgain, requested: $0.isTranscribingAgain, canSummarize: $0.canSummarize,
+             canDeleteRecording: $0.canDeleteRecording)
+        }
+    }
+
+    /// The Transcribe Again lines the open meeting shows, then its transcription line.
+    func detailLinesForTesting() -> [String] {
+        guard let detail else { return [] }
+        var lines: [String] = []
+        switch detail.transcribeAgain {
+        case .offered: lines.append(MacTranscribeAgain.offeredText)
+        case .requested: lines.append(MacTranscribeAgain.requestedText)
+        case .notOffered: break
+        }
+        if detail.summaryIsFromEarlierTranscript { lines.append(MacTranscribeAgain.earlierSummaryText) }
+        if let line = transcriptionLine(key: detail.key) { lines.append(line.text) }
+        return lines
+    }
+
+    /// The meetings among `keys` that offer Transcribe Again, in the list's order.
+    func transcribeAgainKeysForTesting(_ keys: [String]) -> [String] { transcribeAgainKeys(for: Set(keys)) }
+
+    /// The confirmation's title for these meetings.
+    func transcribeAgainTitleForTesting(_ keys: [String]) -> String? { transcribeAgainPrompt(for: keys)?.title }
+
     func selectManyForTesting(_ keys: [String]) { selectMany(Set(keys)) }
     var selectedKeysForTesting: [String] { selectedKeys.sorted() }
     func setImportingForTesting(_ importing: Bool) { isImporting = { importing } }

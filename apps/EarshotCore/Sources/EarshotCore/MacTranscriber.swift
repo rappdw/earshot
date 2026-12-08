@@ -49,6 +49,9 @@ public enum MacTranscriptWriteStep: Sendable {
     case betweenFiles
     /// While removing the app's own transcript.json: after it was renamed away, before it is checked.
     case discarding
+    /// Transcribe Again: after the earlier transcript is kept and the summary
+    /// is recorded, before transcript.json is replaced.
+    case beforeReplace
 }
 
 public struct MacTranscriberEnvironment: Sendable {
@@ -111,6 +114,8 @@ public struct MacTranscriberEnvironment: Sendable {
 public actor MacTranscriber {
     /// Seconds between retry passes while earmark is unreachable.
     public static let retryInterval: TimeInterval = 300
+    /// Transcribe Again jobs that run at once (DESIGN 4.16).
+    public static let transcribeAgainLimit = 1
 
     private struct Job: Sendable {
         let id: String
@@ -120,6 +125,8 @@ public actor MacTranscriber {
         let startOver: Bool
         /// A meeting the Mac did not record: its audio is converted for upload.
         let converts: Bool
+        /// Transcribe Again: the result replaces the transcript that is there.
+        let replaces: Bool
     }
 
     private struct EntryInfo {
@@ -133,6 +140,8 @@ public actor MacTranscriber {
     /// In-memory failures and waits; a relaunch forgets them.
     private var held: [String: TranscriptionStatus] = [:]
     private var tasks: [String: Task<Void, Never>] = [:]
+    /// Meetings with a running Transcribe Again job.
+    private var againTasks: Set<String> = []
     private var taskTokens: [String: UUID] = [:]
     private var drainTask: Task<Void, Never>?
     private var drainToken: UUID?
@@ -272,7 +281,9 @@ public actor MacTranscriber {
                 if LibraryPending.isStillRecording(entry, now: env.clock.now(), recording: []) { continue }
                 isInPerson = record?.isInPerson ?? false
                 guard isTaken(entry, id: id, isInPerson: isInPerson, userName: settings.userName) else { continue }
-                if entry.hasTranscript, tasks[id] == nil { requested.remove(id) }
+                if entry.hasTranscript, !entry.folder.isTranscribeAgainRequested, tasks[id] == nil {
+                    requested.remove(id)
+                }
                 converts = true
             }
             seen.insert(id)
@@ -294,6 +305,7 @@ public actor MacTranscriber {
     /// A non-Mac meeting is taken when the user asked for it in this process,
     /// or the route's slot holds a state the app wrote (it has started_at).
     private func isTaken(_ entry: LibraryEntry, id: String, isInPerson: Bool, userName: String?) -> Bool {
+        if entry.folder.isTranscribeAgainRequested { return true }
         if requested.contains(id) { return true }
         guard entry.hasTranscriptionJob else { return false }
         let route = MacTranscriptionRoute.choose(folder: entry.folder, isInPerson: isInPerson, userName: userName)
@@ -306,8 +318,21 @@ public actor MacTranscriber {
         let folder = entry.folder
         let route = MacTranscriptionRoute.choose(folder: folder, isInPerson: isInPerson, userName: settings.userName)
         let saved = route.slotName.flatMap { Self.savedState(folder, slot: $0) }
+
+        // Transcribe Again (DESIGN 4.16): a request finished before a quit is settled here.
+        if tasks[id] == nil, folder.isTranscribeAgainRequested { settleRequest(folder) }
+        var replaces = folder.isTranscribeAgainRequested && entry.hasTranscript
+        if replaces, case .call = route {
+            // A call: sent through the mix route like a pending call.
+        } else if replaces {
+            try? folder.clearTranscribeAgain()
+            env.logger.info("a transcribe-again request was dropped")
+            replaces = false
+        }
+        let effectiveHasTranscript = entry.hasTranscript && !replaces
+
         var currentKey: Result<String, TranscriptionProblem>?
-        if !entry.hasTranscript, route != .none {
+        if !effectiveHasTranscript, route != .none {
             do {
                 currentKey = .success(try requestKey(for: route, settings: settings))
             } catch let error as EarmarkRequestError {
@@ -317,9 +342,10 @@ public actor MacTranscriber {
             }
         }
         let facts = MeetingTranscriptionFacts(
-            isUnfinished: RecordingFinisher.isUnfinished(folder), hasTranscript: entry.hasTranscript,
-            isIgnored: entry.isIgnored, audioBytes: route.audioBytes, saved: saved, currentKey: currentKey,
-            uploadInFlight: false, isBusy: tasks[id] != nil, held: held[id], retryRequested: retryRequested)
+            isUnfinished: RecordingFinisher.isUnfinished(folder), hasTranscript: effectiveHasTranscript,
+            isIgnored: entry.isIgnored && !replaces, audioBytes: route.audioBytes, saved: saved,
+            currentKey: currentKey, uploadInFlight: false, isBusy: tasks[id] != nil, held: held[id],
+            retryRequested: retryRequested)
 
         switch TranscriptionPlan.decide(facts) {
         case .leave:
@@ -329,20 +355,40 @@ public actor MacTranscriber {
         case .show(let status):
             await setStatus(id, status)
         case .upload(let startOver):
+            if await deferAgain(id, replaces: replaces, retryRequested: retryRequested) { return }
             await start(Job(id: id, folder: folder, route: route, settings: settings, startOver: startOver,
-                            converts: converts),
+                            converts: converts, replaces: replaces),
                         saved: saved, currentKey: currentKey, client: client, showUploading: true)
         case .poll, .awaitUpload:
+            if await deferAgain(id, replaces: replaces, retryRequested: retryRequested) { return }
             await start(Job(id: id, folder: folder, route: route, settings: settings, startOver: false,
-                            converts: converts),
+                            converts: converts, replaces: replaces),
                         saved: saved, currentKey: currentKey, client: client, showUploading: false)
         case .finish(let state):
             held[id] = nil
             await setStatus(id, .done, notices: Self.storedNotices(folder))
             spawnFinish(Job(id: id, folder: folder, route: route, settings: settings, startOver: false,
-                            converts: converts),
+                            converts: converts, replaces: false),
                         state: state, client: client)
         }
+    }
+
+    /// Settles a Transcribe Again request (DESIGN 4.16) and logs what it did.
+    private func settleRequest(_ folder: MeetingFolder) {
+        switch folder.settleTranscribeAgain() {
+        case .finished(repairedMarkdown: true): env.logger.info("transcript.md rewritten after transcribing again")
+        case .couldNotClear: env.logger.error("could not clear a transcribe-again request")
+        default: break
+        }
+    }
+
+    /// True when a Transcribe Again job for another meeting runs: this one shows
+    /// Waiting, and a Retry for it is kept for the next pass.
+    private func deferAgain(_ id: String, replaces: Bool, retryRequested: Bool) async -> Bool {
+        guard replaces, againTasks.subtracting([id]).count >= Self.transcribeAgainLimit else { return false }
+        if retryRequested { pendingRetries.insert(id) }
+        await setStatus(id, .waiting)
+        return true
     }
 
     private func requestKey(for route: MacTranscriptionRoute, settings: EarshotSettings) throws -> String {
@@ -375,19 +421,19 @@ public actor MacTranscriber {
                                   stagingDirectory: env.stagingDirectory, reader: env.callAudio,
                                   converter: job.converts ? env.converter : nil)
             let runner = makeRunner(spec, job: job, client: client)
-            spawn(job.id) { [self] in await self.runJob(runner, job) }
+            spawn(job.id, replaces: job.replaces) { [self] in await self.runJob(runner, job) }
         case .single(let channel, let audio, _):
             if job.converts {
                 let spec = ConvertingTranscriptionJob(
                     audio: audio, channel: channel, options: Self.transcriptionOptions(job.settings),
                     stagingDirectory: env.stagingDirectory, converter: env.converter)
                 let runner = makeRunner(spec, job: job, client: client)
-                spawn(job.id) { [self] in await self.runJob(runner, job) }
+                spawn(job.id, replaces: job.replaces) { [self] in await self.runJob(runner, job) }
             } else {
                 let spec = TranscriptionJob(audio: audio, options: Self.transcriptionOptions(job.settings),
                                             stagingDirectory: env.stagingDirectory)
                 let runner = makeRunner(spec, job: job, client: client)
-                spawn(job.id) { [self] in await self.runJob(runner, job) }
+                spawn(job.id, replaces: job.replaces) { [self] in await self.runJob(runner, job) }
             }
         case .none:
             return
@@ -459,9 +505,10 @@ public actor MacTranscriber {
 
     // MARK: Tasks
 
-    private func spawn(_ id: String, _ work: @escaping @Sendable () async -> Bool) {
+    private func spawn(_ id: String, replaces: Bool = false, _ work: @escaping @Sendable () async -> Bool) {
         let token = UUID()
         taskTokens[id] = token
+        if replaces { againTasks.insert(id) }
         tasks[id] = Task { [self] in
             let again = await work()
             self.endTask(id, token)
@@ -473,6 +520,7 @@ public actor MacTranscriber {
         if taskTokens[id] == token {
             tasks[id] = nil
             taskTokens[id] = nil
+            againTasks.remove(id)
         }
     }
 
@@ -500,7 +548,10 @@ public actor MacTranscriber {
             env.logger.info("a job's meeting is gone; queued its deletion")
         }
         lastJobID[id] = nil
-        return again
+        // A Transcribe Again job that ended starts the next one, unless earmark is unreachable.
+        var waitingForEarmark = false
+        if case .waitingForEarmark? = held[id] { waitingForEarmark = true }
+        return again || (job.replaces && !waitingForEarmark)
     }
 
     private func conclude<S: JobSpec>(_ outcome: Result<JobOutcome<EarmarkTranscript>, any Error>,
@@ -606,20 +657,24 @@ public actor MacTranscriber {
             in: folder.url,
             names: [MeetingFolder.transcriptJSONFileName, MeetingFolder.transcriptMarkdownFileName],
             olderThan: env.clock.now().addingTimeInterval(-60))
-        let stored = publish(document, in: folder)
+        let stored = job.replaces ? replace(document, in: folder) : publish(document, in: folder)
         switch stored {
         case .failed:
             await hold(id, .failed(.couldNotSave))
         case .existing:
             env.logger.info("kept a transcript written meanwhile")
+            if folder.isTranscribeAgainRequested { settleRequest(folder) }
             await end(ending, runner: runner, job: job, otherSlots: false)
             held[id] = nil
             await setStatus(id, .done, notices: Self.storedNotices(folder))
         case .ours:
+            if folder.isTranscribeAgainRequested { settleRequest(folder) }
+            if job.replaces { env.logger.info("transcript replaced from the mix") }
             await end(ending, runner: runner, job: job, otherSlots: true)
             held[id] = nil
             await setStatus(id, .done, notices: document.channelSkipNotices.map(\.message))
-            await env.notify(TranscriptReadyNotice(requestKey: noticeKey))
+            // A Transcribe Again result posts no notice, so a backlog does not raise one per meeting.
+            if !job.replaces { await env.notify(TranscriptReadyNotice(requestKey: noticeKey)) }
         }
     }
 
@@ -681,6 +736,26 @@ public actor MacTranscriber {
             if result == .keptHidden { env.logger.error("kept a transcript file the app did not write") }
             return .failed
         }
+    }
+
+    /// Transcribe Again (DESIGN 4.16): replaces transcript.json and transcript.md
+    /// only once a kept copy holds their exact bytes. Synchronous, like `publish`.
+    private func replace(_ document: TranscriptDocument, in folder: MeetingFolder) -> Stored {
+        let jsonURL = folder.fileURL(MeetingFolder.transcriptJSONFileName)
+        let markdownURL = folder.fileURL(MeetingFolder.transcriptMarkdownFileName)
+        guard Self.isFile(jsonURL) else { return publish(document, in: folder) }
+        guard let old = try? Data(contentsOf: jsonURL) else { return .failed }
+        if let present = try? TranscriptDocument(data: old), present.isFromMix { return .existing }
+        do { try folder.keepTranscript() } catch { return .failed }
+        do { try folder.recordEarlierNotes() } catch { return .failed }
+        env.writeHook?(.beforeReplace)
+        guard let again = try? Data(contentsOf: jsonURL), again == old else { return .failed }
+        do { try AtomicFile.write(document.jsonText(), to: jsonURL) } catch { return .failed }
+        env.writeHook?(.betweenFiles)
+        do { try AtomicFile.write(document.markdown(folderName: folder.name), to: markdownURL) } catch {
+            return .failed
+        }
+        return .ours
     }
 
     /// Jobs another run left in other slots of .earmark.json: their ids go to

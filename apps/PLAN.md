@@ -52,7 +52,7 @@ the planner's job, written to `apps/steps/NN-<slug>.md`.
 | 24m | iPhone upload waiting status | 24l | done |
 | 24n | Mac call microphone | 24m | done |
 | 24o | Call transcript from the mix | 24n | done |
-| 24p | Transcribe a call again | 24o | todo |
+| 24p | Transcribe a call again | 24o | done |
 | 25 | Retire the command-line tool | 23, 24c, G5 | todo |
 
 Status is `todo` or `done`. A step is ready when it is `todo` and everything it

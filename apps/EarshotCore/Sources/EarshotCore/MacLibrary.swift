@@ -61,12 +61,17 @@ public struct MacLibraryRow: Sendable, Equatable, Identifiable {
     public let hasAudio: Bool
     /// .earmark.json exists.
     public let hasTranscriptionJob: Bool
+    /// The survey says this call offers Transcribe Again (DESIGN 4.16).
+    public let canTranscribeAgain: Bool
+    /// The survey says this meeting waits to be transcribed again.
+    public let isTranscribingAgain: Bool
 
     public static let notTranscribedText = "Not transcribed"
 
     public init(id: String, folderName: String, title: String, context: MeetingContext?, startedAt: Date?,
                 durationText: String, hasTranscript: Bool, hasNotes: Bool,
-                hasAudio: Bool = false, hasTranscriptionJob: Bool = false) {
+                hasAudio: Bool = false, hasTranscriptionJob: Bool = false,
+                canTranscribeAgain: Bool = false, isTranscribingAgain: Bool = false) {
         self.id = id
         self.folderName = folderName
         self.title = title
@@ -77,23 +82,40 @@ public struct MacLibraryRow: Sendable, Equatable, Identifiable {
         self.hasNotes = hasNotes
         self.hasAudio = hasAudio
         self.hasTranscriptionJob = hasTranscriptionJob
+        self.canTranscribeAgain = canTranscribeAgain
+        self.isTranscribingAgain = isTranscribingAgain
     }
 
     /// Scan order (newest first), entries of `section` only.
-    public static func rows(from scan: LibraryScan, section: MacLibrarySection) -> [MacLibraryRow] {
+    public static func rows(from scan: LibraryScan, section: MacLibrarySection,
+                            survey: MacTranscribeAgainSurvey = .empty) -> [MacLibraryRow] {
         scan.entries.filter { section.contains($0) }.map { entry in
-            MacLibraryRow(
-                id: MacMeetingsLocation.key(for: entry), folderName: entry.folder.name,
+            let key = MacMeetingsLocation.key(for: entry)
+            return MacLibraryRow(
+                id: key, folderName: entry.folder.name,
                 title: entry.title ?? entry.folder.name, context: entry.context, startedAt: entry.startedAt,
                 durationText: entry.durationSeconds.map { RecordingTimeText.elapsed($0) } ?? "",
                 hasTranscript: entry.hasTranscript, hasNotes: entry.hasNotes,
-                hasAudio: entry.hasAudio, hasTranscriptionJob: entry.hasTranscriptionJob)
+                hasAudio: entry.hasAudio, hasTranscriptionJob: entry.hasTranscriptionJob,
+                canTranscribeAgain: survey.offered.contains(key),
+                isTranscribingAgain: survey.requested.contains(key))
         }
+    }
+
+    /// hasTranscript && !isTranscribingAgain
+    public var canSummarize: Bool { hasTranscript && !isTranscribingAgain }
+
+    /// MeetingAudioRemoval.isOffered(...) && !isTranscribingAgain
+    public func offersDeleteRecording(transcriptionInFlight: Bool) -> Bool {
+        MeetingAudioRemoval.isOffered(hasTranscript: hasTranscript, hasAudio: hasAudio,
+                                      hasTranscriptionJob: hasTranscriptionJob,
+                                      transcriptionInFlight: transcriptionInFlight) && !isTranscribingAgain
     }
 
     private enum Line { case transcription(TranscriptionStatus), summary(SummaryStatus), plain(String) }
 
-    private func line(transcription: TranscriptionStatus?, summary: SummaryStatus) -> Line {
+    private func line(transcription shown: TranscriptionStatus?, summary: SummaryStatus) -> Line {
+        let transcription = MacTranscribeAgain.displayedStatus(shown, isRequested: isTranscribingAgain)
         if let transcription {
             switch transcription {
             case .notNeeded, .done: break

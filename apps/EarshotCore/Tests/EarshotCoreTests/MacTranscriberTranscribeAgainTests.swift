@@ -253,8 +253,8 @@ struct MacTranscriberTranscribeAgainTests {
             #expect(request.url.host == configured.host)
             #expect(request.url.port == configured.port)
         }
-        let walker = try #require(FileManager.default.enumerator(atPath: h.dir.path))
-        for case let path as String in walker {
+        let paths = try FileManager.default.subpathsOfDirectory(atPath: h.dir.path)
+        for path in paths {
             #expect(path == "Meetings" || path.hasPrefix("Meetings/") || path == "AppSupport"
                     || path.hasPrefix("AppSupport/Transcription"), "\(path)")
         }

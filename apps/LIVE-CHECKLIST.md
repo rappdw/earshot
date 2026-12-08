@@ -1808,10 +1808,10 @@ start, copy one such meeting folder to the Desktop as a reference
 - [ ] **P13.** Console, over the whole sitting. → The new lines are only
       "meeting marked to transcribe again", "transcript replaced from the
       mix" and their fixed siblings; no title, name or transcript words.
-
-Afterwards you may delete the Desktop reference copy.
 - [ ] **P14.** Right-click one older call, then several selected rows that
       include an in-person recording. → "Transcribe Again…" comes right
       after Summarize for one row and after Move to for several. The dialog
       shows the title, the message, and the buttons Transcribe Again and
       Cancel. The in-person recording is left out of what is transcribed.
+
+Afterwards you may delete the Desktop reference copy.

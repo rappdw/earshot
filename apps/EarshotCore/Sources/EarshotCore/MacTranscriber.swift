@@ -73,6 +73,8 @@ public struct MacTranscriberEnvironment: Sendable {
     public var linkFile: (@Sendable (String, String) -> Int32)?
     /// Converts the audio of meetings the Mac did not record before upload (DESIGN 4.3).
     public var converter: any UploadAudioConverting
+    /// Decodes the two call files for the mix and the labels (DESIGN 4.3, 4.11).
+    public var callAudio: any CallAudioReading
 
     public init(root: @escaping @Sendable () async -> URL?, stagingDirectory: URL, clock: any Clock,
                 timeZone: TimeZone, policy: JobRunnerPolicy = JobRunnerPolicy(), logger: AppLogger,
@@ -83,8 +85,10 @@ public struct MacTranscriberEnvironment: Sendable {
                 deletions: EarmarkDeletionQueue,
                 writeHook: (@Sendable (MacTranscriptWriteStep) -> Void)? = nil,
                 linkFile: (@Sendable (String, String) -> Int32)? = nil,
-                converter: any UploadAudioConverting = NoUploadConverter()) {
+                converter: any UploadAudioConverting = NoUploadConverter(),
+                callAudio: any CallAudioReading = NoCallAudioReader()) {
         self.converter = converter
+        self.callAudio = callAudio
         self.linkFile = linkFile
         self.writeHook = writeHook
         self.root = root
@@ -344,8 +348,8 @@ public actor MacTranscriber {
     private func requestKey(for route: MacTranscriptionRoute, settings: EarshotSettings) throws -> String {
         switch route {
         case .call(let near, let far):
-            return try CallJob(near: near, far: far, options: Self.callOptions(settings),
-                               stagingDirectory: env.stagingDirectory).requestKey()
+            return try MixCallJob(near: near, far: far, options: Self.callOptions(settings),
+                                  stagingDirectory: env.stagingDirectory, reader: env.callAudio).requestKey()
         case .single(_, let audio, _):
             return try TranscriptionJob(audio: audio, options: Self.transcriptionOptions(settings),
                                         stagingDirectory: env.stagingDirectory).requestKey()
@@ -367,17 +371,11 @@ public actor MacTranscriber {
         if reserved.contains(job.id) { return }
         switch job.route {
         case .call(let near, let far):
-            if job.converts {
-                let spec = ConvertingCallJob(near: near, far: far, options: Self.callOptions(job.settings),
-                                             stagingDirectory: env.stagingDirectory, converter: env.converter)
-                let runner = makeRunner(spec, job: job, client: client)
-                spawn(job.id) { [self] in await self.runJob(runner, job) }
-            } else {
-                let spec = CallJob(near: near, far: far, options: Self.callOptions(job.settings),
-                                   stagingDirectory: env.stagingDirectory)
-                let runner = makeRunner(spec, job: job, client: client)
-                spawn(job.id) { [self] in await self.runJob(runner, job) }
-            }
+            let spec = MixCallJob(near: near, far: far, options: Self.callOptions(job.settings),
+                                  stagingDirectory: env.stagingDirectory, reader: env.callAudio,
+                                  converter: job.converts ? env.converter : nil)
+            let runner = makeRunner(spec, job: job, client: client)
+            spawn(job.id) { [self] in await self.runJob(runner, job) }
         case .single(let channel, let audio, _):
             if job.converts {
                 let spec = ConvertingTranscriptionJob(
@@ -400,8 +398,8 @@ public actor MacTranscriber {
         if reserved.contains(job.id) { return }
         switch job.route {
         case .call(let near, let far):
-            let spec = CallJob(near: near, far: far, options: Self.callOptions(job.settings),
-                               stagingDirectory: env.stagingDirectory)
+            let spec = MixCallJob(near: near, far: far, options: Self.callOptions(job.settings),
+                                  stagingDirectory: env.stagingDirectory, reader: env.callAudio)
             let runner = makeRunner(spec, job: job, client: client)
             spawn(job.id) { [self] in
                 await self.finishRemote(runner, state: state, job: job)
@@ -513,6 +511,9 @@ public actor MacTranscriber {
         case .failure(let error):
             if let unsupported = error as? CallsUnsupportedError {
                 await hold(id, .failed(.callsUnsupported(serverVersion: unsupported.serverVersion)))
+            } else if let mix = error as? CallMixError {
+                env.logger.error("building the call mix failed")
+                await hold(id, .failed(Self.problem(for: mix)))
             } else if let conversion = error as? UploadConversionError {
                 env.logger.error("conversion for upload failed")
                 await hold(id, .failed(Self.problem(for: conversion)))
@@ -555,9 +556,24 @@ public actor MacTranscriber {
         let language = try? WhisperLanguage.normalize(job.settings.language)
         let document: TranscriptDocument
         switch job.route {
-        case .call:
-            document = folder.makeCallTranscript(transcript, userName: job.settings.userName,
-                                                  requestedLanguage: language, generatedAt: generatedAt)
+        case .call(let near, let far):
+            let skipsAnalysis = transcript.channels?.near?.status == .skipped
+                || transcript.channels?.far?.status == .skipped
+            let reader = env.callAudio
+            let userName = job.settings.userName
+            env.logger.info("call labels started")
+            // Decoding and labelling take seconds on a long call: off this actor and the main actor.
+            let (labelled, analysed) = await Task.detached(priority: .utility) { () -> (TranscriptDocument, Bool) in
+                let analysis = skipsAnalysis
+                    ? CallAudioAnalysis.notAnalysed
+                    : CallAudioAnalysis.analyse(microphone: near, callAudio: far, reader: reader)
+                let document = folder.makeMixCallTranscript(transcript, analysis: analysis, userName: userName,
+                                                            requestedLanguage: language, generatedAt: generatedAt)
+                return (document, skipsAnalysis || analysis.local != nil || analysis.microphoneSilence != nil)
+            }.value
+            env.logger.info("call labels finished")
+            if !analysed { env.logger.info("call audio could not be analysed") }
+            document = labelled
         case .single(let channel, _, let speaker):
             document = folder.makeTranscript(
                 results: [ChannelResult(channel: channel, speaker: speaker,
@@ -767,8 +783,16 @@ public actor MacTranscriber {
         }
     }
 
+    private static func problem(for error: CallMixError) -> TranscriptionProblem {
+        switch error {
+        case .unreadableSource: return .unreadableAudio
+        case .couldNotWrite: return .couldNotStage
+        case .readerMissing: return .unexpected
+        }
+    }
+
     private static func callOptions(_ settings: EarshotSettings) -> CallOptions {
-        CallOptions(initialPrompt: settings.glossary, language: settings.language)
+        CallOptions(initialPrompt: settings.glossary, language: settings.language, harmonize: false)
     }
 
     private static func transcriptionOptions(_ settings: EarshotSettings) -> TranscriptionOptions {

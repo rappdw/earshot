@@ -225,16 +225,38 @@ name>|<far size>|<far mtime>|<prompt>|<language>|<harmonize>`, with sizes and
 whole-second mtimes as `request_key` reads them, the trimmed prompt and the
 lowercased language (empty when none), and `true` or `false`.
 
-A call's `transcript.json` is built from earmark's merged answer (step 08):
-segments in earmark's order (stably sorted by `start`), text stripped, `near`
-labelled with the user's name or `YOU` and `far` with `REMOTE`; `channels`
-lists each channel whose status is `transcribed` (near first), `skipped` maps
-each skipped channel to earmark's `reason`, `harmonized_drops` is
+A call the Mac sends from the mix (step 24o) has its own key: the
+SHA-256 (first 16 hex digits) of the UTF-8 bytes `call-mix|<near
+name>|<near size>|<near mtime>|<far name>|<far size>|<far mtime>|<prompt>|<language>`,
+read from the meeting's own `near_me` and `far_remote` files (never
+the mix), so it is stable across relaunches and changes when either
+file changes. A `call` entry with the older key is a job sent before
+step 24o: the next pass queues it for deletion and sends the call again
+from the mix. Its answer is never read.
+
+A call the Mac transcribes (step 24o) is built from the mix: the words
+of earmark's `near` segments only, labelled as 4.11 "Call labels" says.
+Each run of one label in a line is a segment, timed by token position
+within the line. The user's runs are labelled with the user's name or
+`YOU` and carry `channel` `near`; the others are `REMOTE` with
+`channel` `far`. `channels` adds `"near_audio": "mix"` (last in
+`channels`; absent on every other transcript), `harmonized_drops` is
+0, `skipped.near` holds the Mac's own microphone-silence reason (4.11),
+and a transcript labelled from text alone has the warning "earshot
+could not analyse the audio, so speakers were labelled from the text
+alone." Readers that do not know `near_audio` ignore it.
+
+A call transcribed before step 24o (and every call the CLI made) was
+built from earmark's merged answer (step 08): segments in earmark's
+order (stably sorted by `start`), text stripped, `near` labelled with
+the user's name or `YOU` and `far` with `REMOTE`; `channels` lists each
+channel whose status is `transcribed` (near first), `skipped` maps each
+skipped channel to earmark's `reason`, `harmonized_drops` is
 `harmonize.dropped`, and `duration_s` holds each transcribed channel's
-duration; `languages` holds each transcribed channel's language (empty when
-earmark has none); `warnings` are earmark's, verbatim. A skipped channel shows
-the notice "The call channel was silent." (far) or "Your microphone was
-silent." (near).
+duration; `languages` holds each transcribed channel's language (empty
+when earmark has none); `warnings` are earmark's, verbatim. A skipped
+channel shows the notice "The call channel was silent." (far) or "Your
+microphone was silent." (near).
 
 Speaker labels: the near channel is the user's name from settings, or `YOU`;
 the far channel of a call is `REMOTE`; an in-person recording is `ROOM`. Every
@@ -448,6 +470,22 @@ Pinned by step 22 (Mac upload conversion):
 - **Request key.** Computed over the original files (name, size, mtime), as
   `request_key` in `python/transcribe.py` does, so the CLI and the app resume
   each other's single-channel jobs.
+
+Pinned by step 24o (the call mix):
+
+- **The mix.** For every call it sends, the Mac adds the microphone
+  file and the call-audio file sample by sample at 16 kHz mono
+  (decoded with AVFoundation from any rate or channel count, channels
+  averaged), the shorter padded with silence. If the sum's peak is
+  above 0.98 of full scale the whole mix is scaled so its peak is 0.98.
+  It is written as a 16 kHz mono 16-bit WAV, `near.wav`, in a
+  `convert-<UUID>` folder of the upload staging folder, removed when
+  the submit ends and swept like step 22's folders. The meeting
+  folder's audio is only read. For a meeting the Mac did not record,
+  the call audio is converted for upload as step 22 says, and the mix
+  is made from the originals.
+- **Upload.** `near` is the mix, `far` the call audio, `harmonize`
+  `false`, as one `/v1/calls` job in the `call` slot.
 
 ### 4.4 Meeting bundle
 
@@ -976,7 +1014,8 @@ Pinned by step 20. EarshotCore's `MacTranscriber` decides; the app wires it.
   only when the scan says it has one, and never touches one the CLI is still
   recording into (4.6). It is routed by the rule below with `mode` read from
   `meeting.json` (a missing or unreadable record counts as a call, as the CLI
-  does), and its audio is converted for upload (4.3, step 22).
+  does), and its audio is converted for upload (4.3, step 22; a call's mix,
+  step 24o, is always made).
 - **When.** A pass runs after every delivery pass of the recorder (so after
   each stop, after launch recovery and after a folder is chosen), on Retry,
   when the app becomes active, when the Mac wakes, and every 300 seconds while
@@ -984,12 +1023,11 @@ Pinned by step 20. EarshotCore's `MacTranscriber` decides; the app wires it.
   is ready.
 - **Route.** A meeting whose `mode` is not `in-person` and that has both
   channels (each `find_audio`'s file, 1024 bytes or more) goes to
-  `POST /v1/calls` as one job in the `call` slot, with the user's name (or
-  `YOU`) for near and `REMOTE` for far. Otherwise the one usable channel goes
+  `POST /v1/calls` as one job in the `call` slot, sent from the mix (4.3,
+  step 24o) and labelled as "Call labels" says. Otherwise the one usable channel goes
   to `POST /v1/transcriptions` in its own slot (`far` or `near`): far is
-  `ROOM` in person and `REMOTE` for a call, near is the user's label. The
-  apps never merge channels (decision 12): against a server without
-  `/v1/calls` a call is refused with step 08's message and nothing is
+  `ROOM` in person and `REMOTE` for a call, near is the user's label. Against
+  a server without `/v1/calls` a call is refused with step 08's message and nothing is
   uploaded, until Retry.
 - **Upload.** Foreground, through `JobRunner.run` and the app's
   `TokenRejectionWatch` transport. The Mac app is never suspended, so the
@@ -1040,6 +1078,53 @@ Pinned by step 20. EarshotCore's `MacTranscriber` decides; the app wires it.
   text, asked for after the first recording is saved, shown in the
   foreground too). A `skipped` single-channel job is written as on the
   iPhone; a `skipped` call is a failure.
+- **Call labels** (step 24o; EarshotCore's `CallLabels`, `CallReferee`,
+  `TranscriptDocument.fromMix`). The words come from the mix's (`near`)
+  segments; `far` segments only decide labels and are never shown. Per
+  mix line, the far words are those of the far lines that end at or
+  after 10 s before its start and start at or before 10 s after its end.
+  Words are contract section 14's normalization, per token for the
+  line and per line for the far text. The line's words are matched to
+  the far words as in-order, non-overlapping common runs of at least 3
+  words, chosen to maximise matched words (ties: the shortest run that
+  reaches the maximum; on the way back, a run when recorded, else the
+  earlier mix word is dropped first). Matched words are `REMOTE`. An
+  unmatched run is the user's when it has at least 3 words and the
+  audio shows at least max(0.5 s, 0.12 s per word) of local sound
+  within its estimated time (token position within the line) widened by
+  2 s each side. A line with no matched words is the user's when the
+  line's own time holds at least min(0.5 s, 0.1 s per word) of local
+  sound. Then a matched run of fewer than 5 words between two of the
+  user's runs is the user's. A token is the user's when more than half
+  of its normalized words are; a token with none follows the token
+  before it (the first is `REMOTE`). Without audio evidence (a file
+  cannot be decoded, or either is shorter than 200 frames, about 3.2 s)
+  an unmatched run is the user's from 8 words, and a line with no
+  matched words is the user's when it has 8 words or no far words near
+  it; the transcript then carries one warning. The exact rule is
+  `apps/ci/call_labels.py`, whose fixture the Swift tests match.
+- **Local sound** (the audio referee). The microphone file and the
+  call-audio file are cut into 512-sample Hann frames every 256 samples
+  (16 ms) and summed into 16 mel-spaced bands from 150 to 7000 Hz. The
+  echo's power in each band is predicted from the call audio's band
+  power over 24 frames starting 2 frames before the lag of best
+  envelope correlation (-10 to 40 frames), with non-negative weights fitted
+  by least squares to the recording itself, three rounds that leave out
+  frames much louder than the prediction, per 60 s block over a window
+  of the neighbouring blocks when the call audio is active there for at
+  least 300 frames, else over the whole recording. A frame is local
+  sound when the microphone's power above its noise floor (10th
+  percentile per band), averaged over 12 frames, is over 10 times the
+  summed floor and over 6.3 times the averaged predicted echo. It runs
+  off the main actor and the transcriber's actor.
+- **Silent channels.** The microphone is silent when the peak of its
+  first 300 s, in dBFS rounded to one decimal, is at or below -70.0 and
+  the call audio's is above it (earmark's rule, measured by the Mac on
+  the files); the reason (`silent (peak -91.0 dB)` or `silent (no
+  signal)`) goes into `skipped.near`, the row shows "Your microphone was
+  silent." and every word is `REMOTE`. When earmark skips the call
+  channel every word is the user's and the row shows "The call channel
+  was silent.".
 - **Statuses** are 4.8's, with Mac wording: "Waiting for earmark. earshot
   tries again every few minutes." and "click Retry". A call refused for an
   old server shows step 08's message. A done meeting shows the skip notices
@@ -1405,3 +1490,7 @@ These are not the operator's. A planner may change one with a reason.
   file (step 22a). A script can draw PNGs reproducibly in the sandbox; the
   `.icon` format is made with Icon Composer on a Mac, and the system builds
   the Liquid Glass layers from a flat image.
+- The call mix (step 24o) is uploaded as 16-bit WAV, not FLAC, so
+  EarshotCore writes it with Foundation and a Linux test pins its bytes.
+  It is twice the size of FLAC (about 115 MB per hour), well inside
+  earmark's per-file cap.

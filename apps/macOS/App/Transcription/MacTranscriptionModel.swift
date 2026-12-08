@@ -117,7 +117,8 @@ final class MacTranscriptionModel {
         isReady: @escaping @MainActor () -> Bool,
         onTokenRejected: @escaping @MainActor () -> Void,
         askForNotifications: @escaping @Sendable () async -> Void,
-        converter: any UploadAudioConverting = NoUploadConverter()
+        converter: any UploadAudioConverting = NoUploadConverter(),
+        callAudio: any CallAudioReading = MacCallAudioReader()
     ) -> MacTranscriptionModel {
         let deletions = EarmarkDeletionQueue(
             fileURL: MacTranscriptionLocation.deletionQueue(applicationSupport: support),
@@ -127,7 +128,7 @@ final class MacTranscriptionModel {
             clock: SystemClock(), timeZone: .current, logger: logger,
             makeClient: makeClient, settings: settings, notify: notify,
             itemChanged: { item in await relay.itemChanged(item) },
-            deletions: deletions, converter: converter)
+            deletions: deletions, converter: converter, callAudio: callAudio)
         let model = MacTranscriptionModel(
             transcriber: MacTranscriber(environment: environment), deletions: deletions, isReady: isReady,
             onTokenRejected: onTokenRejected, askForNotifications: askForNotifications)
@@ -165,7 +166,7 @@ final class MacTranscriptionModel {
             isReady: { [weak app] in app?.screen == .ready },
             onTokenRejected: { [weak app] in app?.tokenRejected() },
             askForNotifications: { await MacNotifications.askOnce() },
-            converter: UploadAudioConverter())
+            converter: UploadAudioConverter(), callAudio: MacCallAudioReader())
     }
 
     /// Sets the recorder's two hooks.

@@ -45,4 +45,13 @@ extension MacTranscriptionModel {
     /// The identifiers of the notifications the notifier was asked to post.
     var postedNotificationIDs: [String] { recordedNotificationIDs }
 }
+
+extension MacCallAudioReader {
+    /// CallMix.write with a MacCallAudioReader; returns the mix's sample count. For the app tests.
+    static func mixForTesting(microphone: URL, callAudio: URL, to destination: URL) throws -> Int {
+        let report = try CallMix.write(microphone: microphone, callAudio: callAudio,
+                                       reader: MacCallAudioReader(), to: destination)
+        return Int(report.mixSamples)
+    }
+}
 #endif

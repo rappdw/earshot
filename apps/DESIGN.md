@@ -307,7 +307,10 @@ which a Python test and a Swift test both check):
 ### 4.3 Audio
 
 Recordings are stored and uploaded as 16 kHz mono FLAC, one file per channel:
-lossless at the rate Whisper uses, about 115 MB per hour per channel.
+lossless at the rate Whisper uses. Uncompressed that is about 115 MB per hour
+per channel, and speech in FLAC is usually about half of it. The one
+exception is the mix the Mac makes for a call (below), which exists only for
+the upload and is sent as WAV, about 115 MB per hour.
 
 Pinned by step 13 (iPhone recording):
 

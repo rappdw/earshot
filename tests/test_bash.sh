@@ -8,6 +8,11 @@ EARSHOT="${HERE}/../bin/earshot"
 WORK="$(mktemp -d)"
 trap 'rm -rf "${WORK}"' EXIT
 
+# Prompts read EARSHOT_TTY, falling back to /dev/tty. Point them at an empty
+# file so a run from a real terminal never waits for an answer; the tests
+# that exercise a prompt set their own EARSHOT_TTY.
+export EARSHOT_TTY=/dev/null
+
 PASS=0 FAIL=0
 ok()   { PASS=$((PASS+1)); echo "  ok: $1"; }
 fail() { FAIL=$((FAIL+1)); echo "  FAIL: $1"; }

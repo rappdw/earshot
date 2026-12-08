@@ -55,9 +55,12 @@ earmark.
     language, transcription, summaries, browse, search, contexts (business and
     personal), the pending backlog. **Dropped:** auto-stop on silence, the
     planned-duration limit, audio cleanup (`earshot clean`), diarization.
-12. **Two-channel merge on earmark.** Call recordings go to `POST /v1/calls`
-    (earmark contract 1.2, gate G1), which merges the channels and removes
-    speaker bleed. The apps do not merge.
+12. **Call transcripts from the mix.** Call recordings go to earmark as one
+    job (`POST /v1/calls`). The Mac sends the mix of the two channels to be
+    transcribed, so each word appears once, and labels the speakers itself.
+    earmark's bleed removal is not used. *(Changed by the operator on
+    2026-12-08 with step 24o. Before that, earmark merged the channels and
+    the apps did not.)*
 13. **iPhone upload.** Automatic when a recording stops, on any network.
 14. **iPhone audio retention.** Audio is deleted from the phone after a set
     number of days (default 14, changeable). Transcripts and notes stay.

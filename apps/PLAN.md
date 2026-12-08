@@ -53,6 +53,7 @@ the planner's job, written to `apps/steps/NN-<slug>.md`.
 | 24n | Mac call microphone | 24m | done |
 | 24o | Call transcript from the mix | 24n | done |
 | 24p | Transcribe a call again | 24o | done |
+| 24q | Warm the summary model | 24p, G6 | todo |
 | 25 | Retire the command-line tool | 23, 24c, G5 | todo |
 
 Status is `todo` or `done`. A step is ready when it is `todo` and everything it
@@ -74,7 +75,7 @@ never as part of a step.
 | G4 | The iPhone section of `apps/LIVE-CHECKLIST.md` passes on a TestFlight build; narrowed by the operator on 2026-12-04 to the items passed in that sitting (see "G4 sitting record" in `apps/LIVE-CHECKLIST.md`) | operator | done |
 | G4a | The iPhone checks deferred or failed in the 2026-12-04 G4 sitting (listed in "G4 sitting record") pass on a TestFlight build, after issues #48 to #53 are dealt with | operator | waiting |
 | G5 | The Mac section of `apps/LIVE-CHECKLIST.md` passes on a TestFlight build | operator | waiting |
-| G6 | earmark's `POST /v1/summaries/warm` (contract 1.4, earmark step 42, `e0ca8be`) is live on the Spark: `GET /v1/whoami` says `"1.4"` and the route answers 202. The 1.4 text is already in `apps/contract/api-v1.md`. Issue #54 waits on it | operator | waiting |
+| G6 | earmark's `POST /v1/summaries/warm` (contract 1.4, earmark step 42, `e0ca8be`) is live on the Spark: `GET /v1/whoami` says `"1.4"` and the route answers 202. The 1.4 text is already in `apps/contract/api-v1.md`. The operator ran both requests on 2026-12-08 after rebuilding the image: `"1.4"` and 202. Step 24q (issue #54) depends on it | operator | done |
 
 Status is `waiting` or `done`.
 
@@ -1668,6 +1669,55 @@ library (`apps/macOS`), tests, `apps/DESIGN.md`, `apps/LIVE-CHECKLIST.md`.
 - The iPhone and in-person meetings are unchanged. App test code does not
   import EarshotCore.
 - `make check` passes; LIVE-CHECKLIST gains a "Step 24p" section.
+
+## Step 24q: Warm the summary model
+
+Added by the main session on 2026-12-08 from issue #54, agreed with earmark
+on 2026-12-04. The operator said go on 2026-12-08, after gate G6 passed.
+
+**Finding.** On the Spark the summary model unloads 10 minutes after its last
+use. Loading it again takes about 80 seconds; a summary with it loaded takes
+about 2.5 seconds. Contract 1.4 adds `POST /v1/summaries/warm`
+(`apps/contract/api-v1.md` section 18), a hint that asks earmark to have the
+model loaded.
+
+**Goal.** By the time the user taps Summarize, the model is usually loaded,
+because the app asked for it earlier. Nothing the user sees changes except
+the wait.
+
+**Build.** EarshotCore's earmark client (the warm call and a rule for when to
+send it), the iPhone and Mac places that submit a recording and open a
+meeting, tests, `apps/DESIGN.md` (4.1 and the sections for the screens
+touched) and `apps/LIVE-CHECKLIST.md`.
+
+**Acceptance.**
+- The app sends `POST /v1/summaries/warm` with no body (1) when a recording
+  is submitted for transcription (iPhone upload start; every Mac submit,
+  Transcribe Again included) and (2) when the user opens a meeting that has
+  a transcript and no summary.
+- It is fire-and-forget: one request, no retry, and nothing waits on it. The
+  upload, the transcription and the meeting screen behave exactly as they do
+  now whether the call succeeds, fails or never returns.
+- Every outcome is ignored apart from one fixed log line: 202 with any
+  `state` string (known or not), 401, 503, any other status, and any
+  transport error. No text is shown and no notification is posted.
+- It is skipped when earmark's `api_version` from `GET /v1/whoami` is below
+  1.4, missing or unreadable. The planner decides how the version is known
+  (kept from the connection check, or asked for) and justifies the number of
+  extra requests; a warm call never costs more than one `whoami`.
+- At most one warm call per 2 minutes per device, whatever triggers it. The
+  planner decides whether that limit survives a relaunch and says why.
+- Only the bearer token is sent. No transcript, title, length, meeting name
+  or folder name goes in the request, and none goes in the log line.
+- Summaries still happen only on a Summarize tap (DESIGN decision 15). The
+  warm call never starts a summary, and Summarize does not wait for it.
+- On the iPhone the warm call is an ordinary request, separate from the
+  background upload session, and changes nothing about that session.
+- No new entitlement, no new dependency.
+- App test code does not import EarshotCore (DEBUG seams only).
+- `make check` passes. `apps/LIVE-CHECKLIST.md` gains a "Step 24q" section
+  with the device checks, including one that shows a summary tapped soon
+  after a submit does not wait for a model load.
 
 ## Step 25: Retire the command-line tool
 

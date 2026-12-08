@@ -50,7 +50,12 @@ earmark.
    plus a library window.
 9. **Mac capture.** All system audio, natively (no BlackHole), plus the mic.
 10. **Mac storage.** A meetings folder chosen during setup, defaulting to
-    `~/Notes/meetings`, in today's per-meeting layout.
+    `~/Notes/meetings`, in today's per-meeting layout. Business and Personal
+    each have a folder of their own, which the user can set anywhere on the
+    Mac; they default to `business/` and `personal/` inside the meetings
+    folder. Meetings left in an earlier folder stay in the library until the
+    user moves them. *(Changed by the operator on 2026-12-08 with step 24r.
+    Before that, the two were always inside the meetings folder.)*
 11. **Carried over from the CLI.** Recording (call and in-person), glossary,
     language, transcription, summaries, browse, search, contexts (business and
     personal), the pending backlog. **Dropped:** auto-stop on silence, the

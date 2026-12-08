@@ -61,6 +61,11 @@ public struct EarmarkAPIVersion: Sendable, Hashable, Comparable, CustomStringCon
 
     public var supportsCalls: Bool { self >= .calls }
 
+    /// The first version with POST /v1/summaries/warm.
+    public static let summaryWarm = EarmarkAPIVersion(major: 1, minor: 4)
+
+    public var supportsSummaryWarm: Bool { self >= .summaryWarm }
+
     public static func < (a: EarmarkAPIVersion, b: EarmarkAPIVersion) -> Bool {
         (a.major, a.minor, a.patch) < (b.major, b.minor, b.patch)
     }

@@ -77,12 +77,15 @@ final class LibraryModel {
     /// Delete Recording runs on this actor, so it never overlaps a sweep or a share.
     @ObservationIgnored private let retention: PhoneAudioRetention
     @ObservationIgnored private let clientProvider: @Sendable () -> EarmarkClient?
+    /// Asks earmark to load the summary model when a meeting is opened (step 24q); nil in tests that have none.
+    @ObservationIgnored let warmer: SummaryWarmer?
     @ObservationIgnored private weak var app: AppModel?
     @ObservationIgnored private weak var recorder: RecorderModel?
 
     init(summarizer: PhoneSummarizer, deletions: EarmarkDeletionQueue, root: URL, timeZone: TimeZone,
          transcriptions: TranscriptionModel?, retention: PhoneAudioRetention,
-         clientProvider: @escaping @Sendable () -> EarmarkClient?) {
+         clientProvider: @escaping @Sendable () -> EarmarkClient?, warmer: SummaryWarmer? = nil) {
+        self.warmer = warmer
         self.summarizer = summarizer
         self.retention = retention
         self.deletions = deletions
@@ -109,7 +112,8 @@ final class LibraryModel {
         let model = LibraryModel(
             summarizer: PhoneSummarizer(environment: environment), deletions: transcriptions.deletions,
             root: root, timeZone: .current, transcriptions: transcriptions, retention: retention,
-            clientProvider: { PhoneEarmarkAccess.makeClient(transport: transport) })
+            clientProvider: { PhoneEarmarkAccess.makeClient(transport: transport) },
+            warmer: transcriptions.warmer)
         relay.set(model)
         return model
     }
@@ -155,6 +159,13 @@ final class LibraryModel {
     }
 
     // MARK: Summaries
+
+    /// The user opened a meeting. When it has a transcript and no summary,
+    /// asks earmark to load the summary model. Returns at once; nothing waits.
+    func meetingOpened(folderName: String) {
+        let root = self.root
+        warmer?.meetingOpened { PhoneMeetingsLocation.folder(named: folderName, in: root) }
+    }
 
     func summarize(folderName: String) {
         let summarizer = self.summarizer

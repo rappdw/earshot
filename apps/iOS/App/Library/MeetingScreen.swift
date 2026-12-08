@@ -57,6 +57,7 @@ struct MeetingScreen: View {
             ShareOptionsSheet(target: target)
         }
         .task { playback.loadPhoneMeeting(folderName: route.folderName) }
+        .task { library.meetingOpened(folderName: route.folderName) }
         .onDisappear { playback.close(key: route.folderName) }
         .task { page = await transcriptions.transcriptPage(folderName: route.folderName) }
         .task(id: library.notesRevision[route.folderName] ?? 0) {

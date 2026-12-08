@@ -156,7 +156,7 @@ final class MacLibraryModel {
     @ObservationIgnored private var busyKeys: Set<String> = []
     private var statuses: [String: SummaryStatus] = [:]
 
-    @ObservationIgnored private let transcription: MacTranscriptionModel
+    @ObservationIgnored let transcription: MacTranscriptionModel
     @ObservationIgnored let summarizer: PhoneSummarizer
     @ObservationIgnored private let support: URL
     @ObservationIgnored private let timeZone: TimeZone
@@ -492,6 +492,7 @@ final class MacLibraryModel {
     func select(_ key: String?) {
         userSelectionChanges += 1
         setSelection(key)
+        warmForOpened(key)
     }
 
     /// The list's multi-selection. One key: select(key). None: select(nil).
@@ -499,6 +500,13 @@ final class MacLibraryModel {
     func selectMany(_ keys: Set<String>) {
         userSelectionChanges += 1
         setSelection(many: keys)
+        if keys.count == 1 { warmForOpened(keys.first) }
+    }
+
+    /// The user's selection opened a meeting: warm the summary model if it has
+    /// a transcript and no summary. Not called for file-change reloads.
+    private func warmForOpened(_ key: String?) {
+        if let key, let root = rootProvider() { transcription.meetingOpened(key: key, root: root) }
     }
 
     private func setSelection(_ key: String?) {

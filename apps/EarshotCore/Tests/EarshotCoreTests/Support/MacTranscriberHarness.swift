@@ -17,6 +17,13 @@ final class MacTranscriberHarness: @unchecked Sendable {
     let clock = FakeClock()
     let sink = MemoryLogSink()
     let deletions: EarmarkDeletionQueue
+    /// The triggers the transcriber asked to warm the summary model for.
+    let warms = WarmTriggerLog()
+    /// Replaces the recording of warm triggers, for transcribers built afterwards.
+    var warmOverride: (@Sendable (SummaryWarmTrigger) -> Void)? {
+        get { lock.withLock { warmHandler } }
+        set { lock.withLock { warmHandler = newValue } }
+    }
 
     private let lock = NSLock()
     private var itemLog: [MacTranscriptionItem] = []
@@ -29,6 +36,7 @@ final class MacTranscriberHarness: @unchecked Sendable {
     private var otherTransport: (any HTTPTransport)?
     private var hook: (@Sendable (MacTranscriptWriteStep) -> Void)?
     private var linker: (@Sendable (String, String) -> Int32)?
+    private var warmHandler: (@Sendable (SummaryWarmTrigger) -> Void)?
 
     init() throws {
         let fm = FileManager.default
@@ -186,7 +194,10 @@ final class MacTranscriberHarness: @unchecked Sendable {
             itemChanged: { [self] item in lock.withLock { itemLog.append(item) } },
             deletions: deletions, writeHook: { [self] step in writeHook?(step) },
             linkFile: linkFile, converter: converter ?? NoUploadConverter(),
-            callAudio: callAudio ?? FakeCallAudio()))
+            callAudio: callAudio ?? FakeCallAudio(),
+            warmSummaryModel: { [self] trigger in
+                if let handler = warmOverride { handler(trigger) } else { warms.record(trigger) }
+            }))
     }
 
     // MARK: State and requests

@@ -144,6 +144,34 @@ behaviour until the CLI is retired.
   `GET /v1/jobs/{id}/transcript`, `DELETE /v1/jobs/{id}`.
 - Summary: `POST /v1/summaries` (JSON: `transcript`, `instructions`),
   `GET /v1/jobs/{id}/summary`.
+- Warming the summary model (contract 1.4, gate G6, step 24q):
+  `POST /v1/summaries/warm` with no body, a hint that asks earmark to have
+  the model loaded (it unloads 10 minutes after its last use, and loading
+  takes about 80 s). EarshotCore's `SummaryWarmer` sends it when a recording
+  is submitted for transcription (the iPhone's upload start; every Mac
+  submit, Transcribe Again included), when the user opens a meeting that has
+  `transcript.json` and no `notes.md`, and when a transcript from a finished
+  job is written while the app runs (not for a skipped job). The app is
+  never woken or kept running for it. It is fire-and-forget: one request, no
+  retry, nothing waits on it, and every answer (202 with any `state`, 401,
+  503, any other status, no response) is ignored apart from one fixed log
+  line, `summary warm <trigger>: <result>` (both words from fixed lists).
+  It is skipped unless `GET /v1/whoami` says `api_version` 1.4 or later: the
+  version is asked for, not kept from the setup check (a server is upgraded
+  after setup, as the Spark was for G6), and a version of 1.4 or later is
+  remembered in memory per server URL for the life of the process, so a warm
+  costs one `whoami` at most and usually none. At most one attempt per 2
+  minutes per device, counted from the moment an attempt is claimed (a
+  skipped one counts too); the time of the last attempt is kept in a file so
+  the limit holds across a relaunch: `Meetings/.earshot-summary-warm.json`
+  on the iPhone, `<Application Support>/Transcription/summary-warm.json` on
+  the Mac, `{"sent_at": <whole seconds since 1970>}`. A time in the future
+  (a clock moved back) or an unreadable file counts as due. The request and
+  the `whoami` before it carry only the bearer token, and go through the
+  plain transport, not `TokenRejectionWatch`, so a 401 changes nothing the
+  user sees (4.5). On the iPhone it is an ordinary foreground request,
+  never the background upload session. It never starts a summary and
+  Summarize never waits for it (decision 15).
 - Calls (contract 1.2, gate G1): `POST /v1/calls` (multipart: `near`, `far`,
   `initial_prompt`, `language`, `harmonize`). The transcript adds a `channel`
   per segment, a `channels` block and a `harmonize` block.
@@ -678,7 +706,10 @@ Pinned by step 12:
 - **401.** Every later earmark request goes through
   `TokenRejectionWatch`: a 401 answer to a request that carried
   `Authorization` sends the app to the token screen. The setup check uses the
-  plain transport and shows its own "token rejected" message instead.
+  plain transport and shows its own "token rejected" message instead. The
+  summary warm call and its `whoami` (4.1, step 24q) also use the plain
+  transport: they are hints, so their 401 is only logged, and the next real
+  request finds a rejected token.
 - **Settings** are edited as a draft and saved with Save, after
   `EarshotSettings.validated()`. Audio retention days are shown on the iPhone
   only (decision 14); the Mac keeps the stored value untouched.
@@ -903,6 +934,14 @@ Pinned by step 14. EarshotCore's `PhoneTranscriber` decides; the app wires it.
   notifications: title "Transcript ready", body "A recording has been
   transcribed. Open earshot to read it." No meeting title or transcript text.
   Shown in the foreground too.
+- **Warming the summary model** (step 24q, 4.1).
+  `PhoneTranscriberEnvironment.warmSummaryModel` (default: nothing) is
+  called with `submit` once the background session has taken an upload,
+  and with `transcript` after a finished job's transcript is stored; not
+  for a skipped job, a resumed finish or an upload that could not start.
+  It returns at once; the transcriber never waits for the warm call, and
+  its `hasWork` and `waitForIdle()` do not count it, so the grace time in
+  the background is never kept for it.
 - **Orphan jobs** (step 15). An upload answer for a meeting that no longer
   exists, and a superseded upload's job, go to the deletion queue (4.9), not
   a single DELETE: a job that is still queued on earmark answers DELETE with
@@ -944,7 +983,10 @@ Pinned by step 15. EarshotCore decides; the app wires it.
   waiting, summarizing, waiting for earmark, failed. A failure shows the step
   03 message, earmark's text verbatim, and the step 03 hint. Summarize again
   replaces `notes.md`. The summary is shown as its Markdown source, as plain
-  text in a read-only text view with no data detectors.
+  text in a read-only text view with no data detectors. Opening the meeting
+  screen asks `SummaryWarmer` to warm the summary model when the meeting has
+  `transcript.json` and no `notes.md` (step 24q, 4.1); nothing on the screen
+  depends on it.
 - **Rename** rewrites `meeting.json`'s `title` (control characters removed,
   stripped, not empty), every other field in place. The folder name and an
   existing transcript keep the old title. Refused while the recording is
@@ -1147,6 +1189,14 @@ Pinned by step 20. EarshotCore's `MacTranscriber` decides; the app wires it.
   of its `transcript.json` (step 08). The menu shows the three newest rows;
   the library window (4.12) shows each meeting's status in its row and its
   detail, with Retry.
+- **Warming the summary model** (step 24q, 4.1).
+  `MacTranscriberEnvironment.warmSummaryModel` (default: nothing) is called
+  with `submit` when a pass starts a job that uploads (the plan's `upload`
+  step, Transcribe Again included, not a job that resumes polling or one a
+  Transcribe Again limit defers), and with `transcript` when the app
+  publishes its own transcript of a finished job (not a skipped channel,
+  not a transcript someone else wrote meanwhile). It returns at once and is
+  never part of `hasWork`.
 - **Deletion queue** (4.9's rules) is
   `<Application Support>/Transcription/earmark-deletions.json`, drained at
   every pass. A job whose meeting folder disappears while it runs is queued.
@@ -1200,7 +1250,10 @@ Pinned by step 21. EarshotCore decides (`MacMeetingsLocation`,
   recorder (step 24: so after a new token is saved), and every 300 seconds
   while a summary waits for an unreachable earmark. On the Mac a pass resumes or finishes only a saved
   summary state an app wrote (it has `started_at`); a state the CLI wrote is
-  left to the CLI until the user clicks Summarize.
+  left to the CLI until the user clicks Summarize. Selecting one meeting in
+  the list (or revealing it after an import) asks `SummaryWarmer` to warm
+  the summary model when it has `transcript.json` and no `notes.md` (step
+  24q, 4.1); a reload of the detail does not.
 - **Rename** is 4.9's: `meeting.json`'s `title` only. It is also refused while
   the CLI is still recording into the folder (4.6's still-recording rule). It
   never touches the folder name or `.earmark.json`; a running transcription
@@ -1616,6 +1669,16 @@ These are not the operator's. A planner may change one with a reason.
   EarshotCore writes it with Foundation and a Linux test pins its bytes.
   It is twice the size of FLAC (about 115 MB per hour), well inside
   earmark's per-file cap.
+- The summary warm call (step 24q, 4.1) asks `whoami` rather than keeping
+  the setup check's version, and remembers only a version of 1.4 or later,
+  per server URL, in memory: a server upgraded after setup is warmed
+  without running setup again, an older server costs one `whoami` per
+  attempt and is never sent the route, and a warm 404 (a server moved back
+  to an older earmark) forgets the remembered version. Its 2-minute limit
+  is kept in a file so it survives a relaunch: iOS ends suspended apps
+  often and relaunches earshot for background-session events, so a limit
+  kept only in memory would let one open-and-relaunch send two calls in a
+  minute. The file holds a time only.
 - Transcribe Again (step 24p, 4.16) runs one job at a time, so a backlog
   selected at once never stages more than one mix or decodes more than one
   call, and it posts no notification, so a backlog does not raise one per

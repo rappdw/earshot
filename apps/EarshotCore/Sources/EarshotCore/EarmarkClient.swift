@@ -300,6 +300,24 @@ extension EarmarkClient {
         return try decode(EarmarkIdentity.self, from: response, accepted: [200], route: "GET /v1/whoami")
     }
 
+    /// POST /v1/summaries/warm with no body (contract section 18). One request,
+    /// no retry. 202: the state (never throws for the body). Any other status:
+    /// EarmarkError from the response, token redacted. No response:
+    /// EarmarkError .noResponse. Cancelled: CancellationError.
+    public func warmSummaryModel() async throws -> SummaryWarmState {
+        let request = HTTPRequest(method: .post, url: endpoint.url(path: "/v1/summaries/warm"),
+                                  headers: baseHeaders(), body: .none, timeout: Self.requestTimeout)
+        let response = try await send(request)
+        guard response.status == 202 else { throw httpError(response) }
+        guard let object = try? JSONSerialization.jsonObject(with: response.body) as? [String: Any],
+              let state = object["state"] as? String else { return .other }
+        switch state {
+        case "loading": return .loading
+        case "always_loaded": return .alwaysLoaded
+        default: return .other
+        }
+    }
+
     /// Returns the server's version when it can take a call. Throws
     /// CallsUnsupportedError for a 404 from whoami, a 200 whose body is not a
     /// JSON object, a missing or unparsable api_version, or a version below 1.2.

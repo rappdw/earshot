@@ -78,6 +78,9 @@ public struct MacTranscriberEnvironment: Sendable {
     public var converter: any UploadAudioConverting
     /// Decodes the two call files for the mix and the labels (DESIGN 4.3, 4.11).
     public var callAudio: any CallAudioReading
+    /// Asks for the summary model to be warmed (step 24q). Must return at once;
+    /// the transcriber never waits for the call. Default: nothing.
+    public var warmSummaryModel: @Sendable (SummaryWarmTrigger) -> Void
 
     public init(root: @escaping @Sendable () async -> URL?, stagingDirectory: URL, clock: any Clock,
                 timeZone: TimeZone, policy: JobRunnerPolicy = JobRunnerPolicy(), logger: AppLogger,
@@ -89,7 +92,9 @@ public struct MacTranscriberEnvironment: Sendable {
                 writeHook: (@Sendable (MacTranscriptWriteStep) -> Void)? = nil,
                 linkFile: (@Sendable (String, String) -> Int32)? = nil,
                 converter: any UploadAudioConverting = NoUploadConverter(),
-                callAudio: any CallAudioReading = NoCallAudioReader()) {
+                callAudio: any CallAudioReading = NoCallAudioReader(),
+                warmSummaryModel: @escaping @Sendable (SummaryWarmTrigger) -> Void = { _ in }) {
+        self.warmSummaryModel = warmSummaryModel
         self.converter = converter
         self.callAudio = callAudio
         self.linkFile = linkFile
@@ -438,6 +443,7 @@ public actor MacTranscriber {
         case .none:
             return
         }
+        if showUploading { env.warmSummaryModel(.submit) }
     }
 
     private func spawnFinish(_ job: Job, state: JobState, client: EarmarkClient) {
@@ -675,6 +681,7 @@ public actor MacTranscriber {
             await setStatus(id, .done, notices: document.channelSkipNotices.map(\.message))
             // A Transcribe Again result posts no notice, so a backlog does not raise one per meeting.
             if !job.replaces { await env.notify(TranscriptReadyNotice(requestKey: noticeKey)) }
+            if case .finished = ending { env.warmSummaryModel(.transcript) }
         }
     }
 

@@ -47,6 +47,9 @@ public struct PhoneTranscriberEnvironment: Sendable {
     /// files: once a transcript is stored and the job's state is finished or
     /// cleared.
     public var filesChanged: @Sendable (String) async -> Void
+    /// Asks for the summary model to be warmed (step 24q). Must return at once;
+    /// the transcriber never waits for the call. Default: nothing.
+    public var warmSummaryModel: @Sendable (SummaryWarmTrigger) -> Void
 
     public init(root: URL, stagingDirectory: URL, clock: any Clock, timeZone: TimeZone,
                 policy: JobRunnerPolicy = JobRunnerPolicy(), logger: AppLogger,
@@ -57,7 +60,8 @@ public struct PhoneTranscriberEnvironment: Sendable {
                 tokenRejected: @escaping @Sendable () async -> Void,
                 statusChanged: @escaping @Sendable (String, TranscriptionStatus) async -> Void,
                 deletions: EarmarkDeletionQueue? = nil,
-                filesChanged: @escaping @Sendable (String) async -> Void = { _ in }) {
+                filesChanged: @escaping @Sendable (String) async -> Void = { _ in },
+                warmSummaryModel: @escaping @Sendable (SummaryWarmTrigger) -> Void = { _ in }) {
         self.root = root
         self.stagingDirectory = stagingDirectory
         self.clock = clock
@@ -72,6 +76,7 @@ public struct PhoneTranscriberEnvironment: Sendable {
         self.statusChanged = statusChanged
         self.deletions = deletions
         self.filesChanged = filesChanged
+        self.warmSummaryModel = warmSummaryModel
     }
 }
 
@@ -415,6 +420,7 @@ public actor PhoneTranscriber {
                     lastPercent[state.key] = nil
                     held[name] = nil
                     await setStatus(name, .uploading(percent: nil))
+                    env.warmSummaryModel(.submit)
                 } catch {
                     try? FileManager.default.removeItem(at: prepared.bodyURL)
                     await hold(name, .failed(.couldNotStage))
@@ -567,6 +573,9 @@ public actor PhoneTranscriber {
             held[name] = nil
             await setStatus(name, .done)
             await env.notify(TranscriptReadyNotice(requestKey: state.key))
+            // After the notice, so the warm request never delays it. A poll after a
+            // relaunch gets here too; a skipped job does not (nothing to summarize).
+            env.warmSummaryModel(.transcript)
             return false
         }
     }

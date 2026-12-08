@@ -53,7 +53,7 @@ the planner's job, written to `apps/steps/NN-<slug>.md`.
 | 24n | Mac call microphone | 24m | done |
 | 24o | Call transcript from the mix | 24n | done |
 | 24p | Transcribe a call again | 24o | done |
-| 24q | Warm the summary model | 24p, G6 | todo |
+| 24q | Warm the summary model | 24p, G6 | done |
 | 25 | Retire the command-line tool | 23, 24c, G5 | todo |
 
 Status is `todo` or `done`. A step is ready when it is `todo` and everything it
@@ -1673,7 +1673,10 @@ library (`apps/macOS`), tests, `apps/DESIGN.md`, `apps/LIVE-CHECKLIST.md`.
 ## Step 24q: Warm the summary model
 
 Added by the main session on 2026-12-08 from issue #54, agreed with earmark
-on 2026-12-04. The operator said go on 2026-12-08, after gate G6 passed.
+on 2026-12-04. The operator said go on 2026-12-08, after gate G6 passed, and
+added the third trigger below the same day ("add it"): the model unloads 10
+minutes after its last use, so for a long recording a request sent at submit
+can be wasted by the time the transcript is back.
 
 **Finding.** On the Spark the summary model unloads 10 minutes after its last
 use. Loading it again takes about 80 seconds; a summary with it loaded takes
@@ -1693,8 +1696,11 @@ touched) and `apps/LIVE-CHECKLIST.md`.
 **Acceptance.**
 - The app sends `POST /v1/summaries/warm` with no body (1) when a recording
   is submitted for transcription (iPhone upload start; every Mac submit,
-  Transcribe Again included) and (2) when the user opens a meeting that has
-  a transcript and no summary.
+  Transcribe Again included), (2) when the user opens a meeting that has
+  a transcript and no summary, and (3) when a transcript arrives from
+  earmark while the app is running. For (3) the app is not woken or kept
+  running for the purpose: if the transcript is picked up at a later
+  launch, no warm call is owed for it.
 - It is fire-and-forget: one request, no retry, and nothing waits on it. The
   upload, the transcription and the meeting screen behave exactly as they do
   now whether the call succeeds, fails or never returns.

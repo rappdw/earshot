@@ -41,6 +41,13 @@ final class PhoneHarness: @unchecked Sendable {
     let uploads: FakeBackgroundUploads
     let sink = MemoryLogSink()
     let filesChanged: FilesChangedLog
+    /// The triggers the transcriber asked to warm the summary model for.
+    let warms = WarmTriggerLog()
+    /// Replaces the recording of warm triggers, for transcribers built afterwards.
+    var warmOverride: (@Sendable (SummaryWarmTrigger) -> Void)? {
+        get { lock.withLock { warmHandler } }
+        set { lock.withLock { warmHandler = newValue } }
+    }
 
     private let lock = NSLock()
     private var statusLog: [(folder: String, status: TranscriptionStatus)] = []
@@ -50,6 +57,7 @@ final class PhoneHarness: @unchecked Sendable {
     private var currentSettings = EarshotSettings()
     private var meetingCount = 0
     private var currentToken = TestEnv.token
+    private var warmHandler: (@Sendable (SummaryWarmTrigger) -> Void)?
 
     /// The token `makeClient` uses; a test changes it to model a rotation.
     var token: EarmarkToken {
@@ -121,7 +129,10 @@ final class PhoneHarness: @unchecked Sendable {
             notify: { [self] notice in lock.withLock { noticeLog.append(notice) } },
             tokenRejected: { [self] in lock.withLock { rejections += 1 } },
             statusChanged: { [self] folder, status in lock.withLock { statusLog.append((folder, status)) } },
-            filesChanged: { [self] folder in filesChanged.record(folder) }))
+            filesChanged: { [self] folder in filesChanged.record(folder) },
+            warmSummaryModel: { [self] trigger in
+                if let handler = warmOverride { handler(trigger) } else { warms.record(trigger) }
+            }))
     }
 
     func jobFile(_ folder: MeetingFolder) -> MeetingJobStateFile {

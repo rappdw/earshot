@@ -84,6 +84,8 @@ final class MacTranscriptionModel {
     let transcriber: MacTranscriber
     /// The queue the transcriber drains; the library's delete adds job ids to it.
     let deletions: EarmarkDeletionQueue
+    /// Asks earmark to load the summary model ahead of a summary (step 24q); nil in tests that have none.
+    let warmer: SummaryWarmer?
     /// Called with the key when a row becomes Done.
     @ObservationIgnored var onRowDone: (@MainActor (String) -> Void)?
     private let isReady: @MainActor () -> Bool
@@ -95,7 +97,8 @@ final class MacTranscriptionModel {
 
     init(transcriber: MacTranscriber, deletions: EarmarkDeletionQueue, isReady: @escaping @MainActor () -> Bool,
          onTokenRejected: @escaping @MainActor () -> Void,
-         askForNotifications: @escaping @Sendable () async -> Void) {
+         askForNotifications: @escaping @Sendable () async -> Void, warmer: SummaryWarmer? = nil) {
+        self.warmer = warmer
         self.transcriber = transcriber
         self.deletions = deletions
         self.isReady = isReady
@@ -118,7 +121,8 @@ final class MacTranscriptionModel {
         onTokenRejected: @escaping @MainActor () -> Void,
         askForNotifications: @escaping @Sendable () async -> Void,
         converter: any UploadAudioConverting = NoUploadConverter(),
-        callAudio: any CallAudioReading = MacCallAudioReader()
+        callAudio: any CallAudioReading = MacCallAudioReader(),
+        warmer: SummaryWarmer? = nil
     ) -> MacTranscriptionModel {
         let deletions = EarmarkDeletionQueue(
             fileURL: MacTranscriptionLocation.deletionQueue(applicationSupport: support),
@@ -128,10 +132,11 @@ final class MacTranscriptionModel {
             clock: SystemClock(), timeZone: .current, logger: logger,
             makeClient: makeClient, settings: settings, notify: notify,
             itemChanged: { item in await relay.itemChanged(item) },
-            deletions: deletions, converter: converter, callAudio: callAudio)
+            deletions: deletions, converter: converter, callAudio: callAudio,
+            warmSummaryModel: { trigger in _ = warmer?.fire(trigger) })
         let model = MacTranscriptionModel(
             transcriber: MacTranscriber(environment: environment), deletions: deletions, isReady: isReady,
-            onTokenRejected: onTokenRejected, askForNotifications: askForNotifications)
+            onTokenRejected: onTokenRejected, askForNotifications: askForNotifications, warmer: warmer)
         relay.set(model)
         return model
     }
@@ -152,6 +157,17 @@ final class MacTranscriptionModel {
         let transport = TokenRejectionWatch(wrapping: URLSessionTransport()) {
             await relay.tokenRejected()
         }
+        // The warm call is not news for the user: a plain transport, never
+        // TokenRejectionWatch, so a 401 to it does not open the token screen.
+        let plain = URLSessionTransport()
+        let warmer = SummaryWarmer(environment: SummaryWarmerEnvironment(
+            clock: SystemClock(), logger: AppLogger.app("summary-warm"),
+            stampFile: MacTranscriptionLocation.summaryWarmStamp(applicationSupport: support),
+            makeClient: {
+                let endpoint = await MainActor.run { StoredConfiguration.endpoint(in: app.services.preferences) }
+                guard let endpoint, let token = try? KeychainTokenStore().read() else { return nil }
+                return EarmarkClient(endpoint: endpoint, token: token, transport: plain)
+            }))
         return make(
             relay: relay, support: support,
             root: { await MainActor.run { app.services.meetingsFolder.current } },
@@ -166,7 +182,13 @@ final class MacTranscriptionModel {
             isReady: { [weak app] in app?.screen == .ready },
             onTokenRejected: { [weak app] in app?.tokenRejected() },
             askForNotifications: { await MacNotifications.askOnce() },
-            converter: UploadAudioConverter(), callAudio: MacCallAudioReader())
+            converter: UploadAudioConverter(), callAudio: MacCallAudioReader(), warmer: warmer)
+    }
+
+    /// The user selected one meeting. When it has a transcript and no summary,
+    /// asks earmark to load the summary model. Returns at once; nothing waits.
+    func meetingOpened(key: String, root: URL) {
+        warmer?.meetingOpened { MacMeetingsLocation.folder(key: key, in: root) }
     }
 
     /// Sets the recorder's two hooks.

@@ -1815,3 +1815,61 @@ start, copy one such meeting folder to the Desktop as a reference
       Cancel. The in-person recording is left out of what is transcribed.
 
 Afterwards you may delete the Desktop reference copy.
+
+## Step 24q: Warm the summary model
+
+Run with TestFlight builds of both apps made after step 24q was merged,
+against the Spark (earmark 1.4). Console open on the Mac with a filter on
+subsystem `earshot` and category `summary-warm` (for the iPhone, select the
+phone in Console's sidebar). On the Spark, a terminal that lists the model
+server's loaded models (for Ollama, `ollama ps`). "Cold" below means no
+summary or warm call for 11 minutes, so the list shows no model.
+
+- [ ] **Q1. iPhone, submit.** Cold. Record 1 minute on the iPhone and stop.
+      → Within seconds of the row showing Uploading, Console shows one line
+      `summary warm submit: accepted`, and the Spark's list shows the model
+      within about 90 seconds. The row goes Uploading, Waiting or
+      Transcribing, Done as before; no new text, no alert, only the usual
+      "Transcript ready" notification.
+- [ ] **Q2. iPhone, Summarize does not wait.** As soon as Q1's row is Done
+      and at least 90 seconds after stopping, open it, Summary, tap
+      Summarize. → The summary appears in about 10 seconds, not about 90.
+- [ ] **Q3. iPhone, opened.** At least 2 minutes after the last
+      `summary warm` line, open a meeting that has a transcript and no
+      summary. → One line `summary warm opened: accepted`. Go back and open
+      it again at once → no new line. Open a meeting that has a summary →
+      no line.
+- [ ] **Q4. iPhone, limit across a relaunch.** Within 2 minutes of Q3's
+      line, swipe earshot away in the app switcher, open it again and open
+      an unsummarized meeting → no new line. Once 2 minutes have passed
+      since Q3's line, open it again → one `summary warm opened` line.
+- [ ] **Q5. iPhone, a transcript that arrives later, and a failed call.**
+      Turn on Airplane Mode. Record 30 seconds and stop. → The row shows
+      the usual Uploading status, nothing else; Console shows one line
+      `summary warm submit: ` followed by `no-response` or
+      `version-unknown`. Keep earshot open for 3 minutes, then turn Airplane
+      Mode off. → The upload finishes and the row turns Done as before, and
+      at about that moment Console shows `summary warm transcript: accepted`.
+- [ ] **Q6. Mac, submit and Summarize.** Cold. Record a 1-minute call on
+      the Mac and stop. → One line `summary warm submit: accepted`. When the
+      row is Done (and at least 90 seconds after stopping), select it and
+      click Summarize → the summary appears in about 10 seconds.
+- [ ] **Q7. Mac, opened and the limit.** At least 2 minutes after the last
+      line, select a meeting with a transcript and no summary → one line
+      `summary warm opened: accepted`. Select another such meeting at once
+      → no line. Quit earshot from the menu bar, open it again within the
+      2 minutes, select one → no line.
+- [ ] **Q8. Mac, Transcribe Again.** At least 2 minutes after the last
+      line, Transcribe Again… an older call (step 24p) → one line
+      `summary warm submit: accepted` when its row shows Uploading.
+- [ ] **Q9. Nothing about the meeting in the log.** Read every
+      `summary-warm` line of Q1 to Q8. → Each is exactly
+      `summary warm <submit|opened|transcript>: <word>`, with no title,
+      folder name, length or earmark text.
+- [ ] **Q10. A rejected token is only logged.** Set a device up with a
+      spare token made for this check, then revoke that token on the Spark
+      (`FAMILY-SETUP.md` section 9). At least 2 minutes after the last
+      line, open a meeting with a transcript and no summary. → One line
+      `summary warm opened: token-rejected`, and the token screen does not
+      appear. Tap Summarize → the token screen appears, as it did before
+      this step. Set the device up again with its own token afterwards.

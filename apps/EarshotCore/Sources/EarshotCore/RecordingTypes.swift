@@ -163,6 +163,13 @@ public enum PhoneMeetingsLocation {
         root.appendingPathComponent(uploadSentLogFileName)
     }
 
+    public static let summaryWarmStampFileName = ".earshot-summary-warm.json"
+
+    /// root/.earshot-summary-warm.json. Hidden, so the library never sees it.
+    public static func summaryWarmStamp(root: URL) -> URL {
+        root.appendingPathComponent(summaryWarmStampFileName)
+    }
+
     /// root/name as a MeetingFolder, or nil when `name` is empty, holds "/" or
     /// NUL, starts with "." (so ".", ".." and hidden names), or is not an
     /// existing directory. Folder names that come from the screen go through here.

@@ -85,4 +85,9 @@ public enum MacTranscriptionLocation {
     public static func deletionQueue(applicationSupport: URL) -> URL {
         folder(applicationSupport: applicationSupport).appendingPathComponent("earmark-deletions.json")
     }
+
+    /// applicationSupport/Transcription/summary-warm.json
+    public static func summaryWarmStamp(applicationSupport: URL) -> URL {
+        folder(applicationSupport: applicationSupport).appendingPathComponent("summary-warm.json")
+    }
 }

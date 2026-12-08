@@ -114,13 +114,16 @@ final class TranscriptionModel {
     private let transcriber: PhoneTranscriber
     private let root: URL
     private let uploads: UploadsProxy
+    /// Asks earmark to load the summary model ahead of a summary (step 24q).
+    let warmer: SummaryWarmer
     /// Earmark jobs of deleted meetings and superseded uploads that still need their DELETE.
     let deletions: EarmarkDeletionQueue
     @ObservationIgnored private weak var app: AppModel?
     @ObservationIgnored fileprivate weak var recorder: RecorderModel?
 
     private init(transcriber: PhoneTranscriber, root: URL, uploads: UploadsProxy,
-                 deletions: EarmarkDeletionQueue) {
+                 deletions: EarmarkDeletionQueue, warmer: SummaryWarmer) {
+        self.warmer = warmer
         self.transcriber = transcriber
         self.root = root
         self.uploads = uploads
@@ -149,6 +152,13 @@ final class TranscriptionModel {
         let transport = TokenRejectionWatch(wrapping: URLSessionTransport()) {
             await relay.tokenRejected()
         }
+        // The warm call is not news for the user: a plain transport, never
+        // TokenRejectionWatch, so a 401 to it does not open the token screen.
+        let plain = URLSessionTransport()
+        let warmer = SummaryWarmer(environment: SummaryWarmerEnvironment(
+            clock: SystemClock(), logger: AppLogger.app("summary-warm"),
+            stampFile: PhoneMeetingsLocation.summaryWarmStamp(root: root),
+            makeClient: { PhoneEarmarkAccess.makeClient(transport: plain) }))
         let environment = PhoneTranscriberEnvironment(
             root: root, stagingDirectory: staging, clock: SystemClock(), timeZone: .current,
             logger: logger, uploads: proxy,
@@ -158,7 +168,8 @@ final class TranscriptionModel {
             tokenRejected: { await relay.tokenRejected() },
             statusChanged: { folderName, status in await relay.statusChanged(folderName, status) },
             deletions: deletions,
-            filesChanged: { folderName in await relay.filesChanged(folderName) })
+            filesChanged: { folderName in await relay.filesChanged(folderName) },
+            warmSummaryModel: { trigger in _ = warmer.fire(trigger) })
         let transcriber = PhoneTranscriber(environment: environment)
 
         let (progress, continuation) = AsyncStream.makeStream(of: UploadProgressEvent.self)
@@ -177,7 +188,8 @@ final class TranscriptionModel {
             })
         proxy.set(session)
 
-        let model = TranscriptionModel(transcriber: transcriber, root: root, uploads: proxy, deletions: deletions)
+        let model = TranscriptionModel(transcriber: transcriber, root: root, uploads: proxy, deletions: deletions,
+                                       warmer: warmer)
         relay.set(model)
         return model
     }

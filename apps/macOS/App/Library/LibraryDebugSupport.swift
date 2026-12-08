@@ -8,13 +8,15 @@ extension MacLibraryModel {
     /// https://<host> through URLSessionTransport(protocolClasses:) with a
     /// fixed token, a named pasteboard, no folder watcher, and always ready.
     /// It has its own transcription model. The app tests cannot name
-    /// EarshotCore types, so every parameter is a Foundation type.
+    /// EarshotCore types, so every parameter is a Foundation type. `warms`
+    /// gives the transcription model a summary warmer (step 24q).
     static func forTesting(meetingsRoot: URL, applicationSupport: URL, host: String,
                            protocolClasses: [AnyClass], token: String,
-                           pasteboardName: String) -> MacLibraryModel {
+                           pasteboardName: String, warms: Bool = false) -> MacLibraryModel {
         let transcription = MacTranscriptionModel.forTesting(
             meetingsRoot: meetingsRoot, applicationSupport: applicationSupport, host: host,
-            protocolClasses: protocolClasses, token: token, userName: "Alex", glossary: "", language: nil)
+            protocolClasses: protocolClasses, token: token, userName: "Alex", glossary: "", language: nil,
+            warms: warms)
         let endpoint = EarmarkEndpoint(string: "https://\(host)")
         let earmarkToken = EarmarkToken(token)
         let transport = URLSessionTransport(protocolClasses: protocolClasses)
@@ -49,6 +51,20 @@ extension MacLibraryModel {
     func selectAndWaitForTesting(_ key: String) async {
         select(key)
         await openDetailTask?.value
+    }
+
+    /// Selects a meeting, waits for its detail to load, then for the warm call it caused.
+    func selectAndWaitForWarmForTesting(_ key: String) async {
+        select(key)
+        await openDetailTask?.value
+        await transcription.waitForWarmForTesting()
+    }
+
+    /// selectMany, then waits for the detail task and the warmer.
+    func selectManyAndWaitForWarmForTesting(_ keys: Set<String>) async {
+        selectMany(keys)
+        await openDetailTask?.value
+        await transcription.waitForWarmForTesting()
     }
 
     /// Waits for every summary task, the rescan and the detail reload they cause.

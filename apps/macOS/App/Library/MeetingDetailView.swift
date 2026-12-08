@@ -10,6 +10,8 @@ struct MeetingDetailView: View {
     /// The window owns the rename sheet and the delete confirmation.
     let requestRename: () -> Void
     let requestDelete: () -> Void
+    /// Opens the Transcribe Again confirmation for this meeting (DESIGN 4.16).
+    var requestTranscribeAgain: () -> Void = {}
     @Environment(PlaybackModel.self) private var playback
 
     private enum Page: Hashable { case transcript, notes }
@@ -104,6 +106,20 @@ struct MeetingDetailView: View {
                     .truncationMode(.tail)
                     .help(Text(verbatim: notice))
             }
+            switch detail.transcribeAgain {
+            case .offered:
+                HStack {
+                    noteLine(MacTranscribeAgain.offeredText)
+                    Button(MacTranscribeAgain.menuTitle) { requestTranscribeAgain() }
+                }
+            case .requested:
+                noteLine(MacTranscribeAgain.requestedText)
+            case .notOffered:
+                EmptyView()
+            }
+            if detail.summaryIsFromEarlierTranscript {
+                noteLine(MacTranscribeAgain.earlierSummaryText)
+            }
             if let status = panel.statusText {
                 Text(verbatim: status)
                     .lineLimit(Self.statusLineLimit)
@@ -119,6 +135,16 @@ struct MeetingDetailView: View {
             }
         }
         .padding([.horizontal, .top])
+    }
+
+    /// A secondary line of fixed text, at most `statusLineLimit` lines.
+    private func noteLine(_ text: String) -> some View {
+        Text(verbatim: text)
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .lineLimit(Self.statusLineLimit)
+            .truncationMode(.tail)
+            .help(Text(verbatim: text))
     }
 
     /// Date, duration and context on one line.

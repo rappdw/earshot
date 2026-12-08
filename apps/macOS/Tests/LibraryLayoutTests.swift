@@ -163,3 +163,25 @@ import Testing
         for value in heights { #expect(abs(value - heights[0]) <= 0.5) }
     }
 }
+
+extension LibraryLayoutTests {
+    /// A call with both channels, so the offer line and its button show, still fits.
+    @Test func detailWithTranscribeAgainLineFitsTheMinimumWindow() async throws {
+        let folders = try Folders()
+        defer { folders.cleanUp() }
+        let host = "layout-again.earmark.example.invalid"
+        _ = StubURLProtocol.register(host: host, handler: LibraryEarmark.summaries())
+        defer { StubURLProtocol.unregister(host: host) }
+        let name = "2026-11-20_140000_layout"
+        try meeting(folders, name: name, title: words(400), reason: words(300))
+        try wav(seconds: 90).write(to: folders.root.appendingPathComponent("business", isDirectory: true)
+            .appendingPathComponent(name, isDirectory: true).appendingPathComponent("near_me.wav"))
+        let (controller, library) = try await pane(folders, host: host, name: name)
+        defer { library.releasePasteboardForTesting() }
+        #expect(library.detailLinesForTesting().contains(
+            "This transcript was made before earshot transcribed calls from the mix, so some words may appear twice."))
+        for width: CGFloat in [0, 200, 320, 600] {
+            #expect(minimumHeight(controller, width: width) <= Self.detailBudget)
+        }
+    }
+}

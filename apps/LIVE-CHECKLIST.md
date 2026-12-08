@@ -1743,3 +1743,75 @@ afterwards.
 - [ ] **O9.** Release build (the TestFlight or archived Mac app): open the
       Debug menus' usual place. → There is no debug menu, as in step 22a;
       the DEBUG-only `mixForTesting` seam is not in the build.
+
+## Step 24p: Transcribe a call again
+
+Run with a TestFlight Mac build made after step 24p was merged, against the
+Spark, on the Mac that holds calls transcribed before step 24o. Before you
+start, copy one such meeting folder to the Desktop as a reference
+(Finder, Option-drag). Console open with a filter on subsystem `earshot`.
+
+- [ ] **P1.** Open an older call (before step 24o) in the library. → The
+      meeting shows "This transcript was made before earshot transcribed
+      calls from the mix, so some words may appear twice." with a
+      Transcribe Again… button, and its row's context menu has Transcribe
+      Again… after Summarize. A call recorded after step 24o, an in-person
+      recording and an iPhone meeting show neither.
+- [ ] **P2.** Click Transcribe Again… then Cancel. → Nothing in the folder
+      changes (Reveal in Finder: no `earlier-transcript` files).
+- [ ] **P3.** Click Transcribe Again… and read the dialog. → It names the
+      meeting, says the current transcript.json and transcript.md are kept
+      as earlier-transcript copies and replaced when the new one is ready,
+      that nothing is deleted, and (when it has a summary) that the summary
+      was written from the earlier transcript. Click Transcribe Again.
+      → The row shows Uploading, then Waiting or Transcribing; the meeting
+      still shows the old transcript and "Transcribing again from the mix.";
+      Summarize is greyed out and the row menu has no Delete Recording.
+- [ ] **P4.** Wait for Done. → The transcript reads once (no repeated
+      sentences), your words under your name, the others under REMOTE.
+      In Finder the folder has `earlier-transcript.json` and
+      `earlier-transcript.md`; in Terminal `cmp` each against
+      `transcript.json` / `transcript.md` of the Desktop reference → no
+      output (identical). `notes.md` is unchanged (`cmp` again). No
+      notification was shown.
+- [ ] **P5.** The same meeting, Notes. → "This summary was written from
+      the earlier transcript. Click Summarize again to update it." Click
+      Summarize again and wait. → The line is gone.
+- [ ] **P6.** The library ignores the copies: the sidebar counts and the
+      Pending count are the same as before P3; a search for a word of the
+      meeting finds it once, in that meeting; `earshot list` and
+      `earshot grep <word>` in Terminal show the meeting once.
+- [ ] **P7.** Several: in All meetings select three older calls
+      (Command-click) and one in-person meeting, right-click, Transcribe
+      Again…. → The dialog says "Transcribe 3 meetings again?". After
+      confirming, one row is Uploading or Transcribing and the other two say
+      Waiting; they finish one after another. Activity Monitor shows earshot
+      under 500 MB throughout.
+- [ ] **P8.** Quit mid-way: start Transcribe Again on an older call of at
+      least 10 minutes; when the row says Transcribing, quit (Cmd-Q) and
+      open earshot again. → The old transcript is still shown, the row
+      goes on to Done without Uploading again, and the folder has one
+      `earlier-transcript.json` (no `-2`).
+- [ ] **P9.** Failure: turn Wi-Fi off, then Transcribe Again an older call.
+      → The row says "Waiting for earmark…"; the meeting still shows the
+      old transcript and it can be read and searched. Turn Wi-Fi on and
+      click the meeting (or wait five minutes). → It reaches Done.
+- [ ] **P10.** Move while waiting: with two meetings queued (P7), move a
+      Waiting one to Personal. → It moves; later it reaches Done in
+      Personal, and its `earlier-transcript` files are in its new folder.
+- [ ] **P11.** A command-line call from the archive (48 kHz WAVs). → Offered;
+      Transcribe Again reaches Done; the WAVs' modification dates in Finder
+      are unchanged.
+- [ ] **P12.** Export a redone meeting as a bundle (or AirDrop it to the
+      iPhone) and list it (`unzip -l`). → No `earlier-transcript` or
+      `.earshot-` entries.
+- [ ] **P13.** Console, over the whole sitting. → The new lines are only
+      "meeting marked to transcribe again", "transcript replaced from the
+      mix" and their fixed siblings; no title, name or transcript words.
+- [ ] **P14.** Right-click one older call, then several selected rows that
+      include an in-person recording. → "Transcribe Again…" comes right
+      after Summarize for one row and after Move to for several. The dialog
+      shows the title, the message, and the buttons Transcribe Again and
+      Cancel. The in-person recording is left out of what is transcribed.
+
+Afterwards you may delete the Desktop reference copy.

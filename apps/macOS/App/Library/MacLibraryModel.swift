@@ -66,6 +66,12 @@ final class MacLibraryModel {
         let hasNotes: Bool
         /// Delete Recording is offered (DESIGN 4.14).
         let canDeleteRecording: Bool
+        /// Transcribe Again is offered (DESIGN 4.16).
+        var canTranscribeAgain = false
+        /// The meeting waits to be transcribed again.
+        var isTranscribingAgain = false
+        /// Summarize is possible: a transcript, and no Transcribe Again waiting.
+        var canSummarize = true
     }
 
     struct SearchRow: Identifiable, Equatable {
@@ -94,6 +100,10 @@ final class MacLibraryModel {
         let playbackFiles: [URL]
         /// Where each transcript line's timestamp is in `transcriptText`.
         let seekMap: TranscriptSeekMap
+        /// Transcribe Again is offered or waiting (DESIGN 4.16).
+        let transcribeAgain: MacTranscribeAgainState
+        /// notes.md is still the summary of the transcript Transcribe Again replaced.
+        let summaryIsFromEarlierTranscript: Bool
     }
 
     /// One entry of the Move to submenu. Foundation types only.
@@ -133,6 +143,8 @@ final class MacLibraryModel {
     var message: String?
 
     private var libraryRows: [MacLibraryRow] = []
+    /// Which meetings offer or wait for Transcribe Again, from the last scan.
+    @ObservationIgnored private var survey = MacTranscribeAgainSurvey.empty
     @ObservationIgnored private var scan: LibraryScan?
     /// Called with each successful scan, after the rows are rebuilt.
     @ObservationIgnored var onScan: (@MainActor (LibraryScan) -> Void)?
@@ -304,10 +316,10 @@ final class MacLibraryModel {
                        statusText: row.statusText(transcription: transcriptionStatus, summary: summary),
                        isFailure: row.statusIsFailure(transcription: transcriptionStatus, summary: summary),
                        hasTranscript: row.hasTranscript, hasNotes: row.hasNotes,
-                       canDeleteRecording: MeetingAudioRemoval.isOffered(
-                           hasTranscript: row.hasTranscript, hasAudio: row.hasAudio,
-                           hasTranscriptionJob: row.hasTranscriptionJob,
-                           transcriptionInFlight: transcriptionStatus?.isInFlight ?? false))
+                       canDeleteRecording: row.offersDeleteRecording(
+                           transcriptionInFlight: transcriptionStatus?.isInFlight ?? false),
+                       canTranscribeAgain: row.canTranscribeAgain, isTranscribingAgain: row.isTranscribingAgain,
+                       canSummarize: row.canSummarize)
         }
     }
 
@@ -327,7 +339,8 @@ final class MacLibraryModel {
             libraryRows = []
             return
         }
-        libraryRows = MacLibraryRow.rows(from: scan, section: MacLibrarySection(rawValue: section) ?? .all)
+        libraryRows = MacLibraryRow.rows(from: scan, section: MacLibrarySection(rawValue: section) ?? .all,
+                                         survey: survey)
     }
 
     private static func dateText(_ date: Date?) -> String {
@@ -370,13 +383,16 @@ final class MacLibraryModel {
             return
         }
         let zone = timeZone
-        let result = await Task.detached { () -> LibraryScan? in
+        let scanned = await Task.detached { () -> (scan: LibraryScan, survey: MacTranscribeAgainSurvey)? in
             MacMeetingsLocation.sweepDeletionLeftovers(in: root)
-            return try? MeetingLibrary(roots: [MeetingsRoot(url: root)], timeZone: zone)
-                .scan(isCancelled: { Task.isCancelled })
+            guard let found = try? MeetingLibrary(roots: [MeetingsRoot(url: root)], timeZone: zone)
+                .scan(isCancelled: { Task.isCancelled }) else { return nil }
+            return (found, MacTranscribeAgainSurvey.make(from: found))
         }.value
         // A scan error leaves the rows as they were.
-        guard let result else { return }
+        guard let scanned else { return }
+        let result = scanned.scan
+        survey = scanned.survey
         scan = result
         logger.info("library scan found \(result.entries.count) meetings")
         sidebar = MacLibrarySidebarItem.items(for: result).map {
@@ -546,7 +562,9 @@ final class MacLibraryModel {
             dateText: Self.dateText(loaded.startedAt), durationText: loaded.durationText,
             transcriptText: loaded.transcript.displayText, notesText: loaded.notes.displayText,
             hasTranscript: loaded.transcript.hasTranscript, hasNotes: loaded.notes.hasNotes,
-            notices: loaded.notices, playbackFiles: loaded.playbackFiles, seekMap: loaded.transcript.seekMap)
+            notices: loaded.notices, playbackFiles: loaded.playbackFiles, seekMap: loaded.transcript.seekMap,
+            transcribeAgain: loaded.transcribeAgain,
+            summaryIsFromEarlierTranscript: loaded.summaryIsFromEarlierTranscript)
     }
 
     /// The playback time of the timestamp at a UTF-16 index of the open
@@ -610,14 +628,25 @@ final class MacLibraryModel {
 
     /// Summarize is offered when the meeting has a transcript and no summary is working.
     func canSummarize(_ detail: Detail) -> Bool {
-        detail.hasTranscript && summaryPanel(key: detail.key, hasNotes: detail.hasNotes).showsSummarize
+        detail.hasTranscript && detail.transcribeAgain.allowsSummarize
+            && summaryPanel(key: detail.key, hasNotes: detail.hasNotes).showsSummarize
+    }
+
+    /// The meeting waits to be transcribed again, by the last scan or the open meeting.
+    private func isTranscribingAgain(key: String) -> Bool {
+        if let row = libraryRows.first(where: { $0.id == key }) { return row.isTranscribingAgain }
+        return detail?.key == key && detail?.transcribeAgain == .requested
     }
 
     func transcriptionLine(key: String) -> TranscriptionLine? {
-        guard let row = transcription.row(id: key) else { return nil }
-        switch row.status {
+        let shown = MacTranscribeAgain.displayedStatus(transcription.row(id: key)?.status,
+                                                       isRequested: isTranscribingAgain(key: key))
+        guard let status = shown else { return nil }
+        switch status {
         case .notNeeded, .done: return nil
-        default: return TranscriptionLine(text: row.statusText, isFailure: row.canRetry, canRetry: row.canRetry)
+        default:
+            return TranscriptionLine(text: status.text(for: .mac), isFailure: status.canRetry,
+                                     canRetry: status.canRetry)
         }
     }
 
@@ -806,6 +835,52 @@ final class MacLibraryModel {
         return report.refused.isEmpty && report.moved.allSatisfy { $0.recordUpdated }
     }
 
+    // MARK: Transcribe Again
+
+    /// The qualifying meetings among `keys`, in the list's order.
+    func transcribeAgainKeys(for keys: Set<String>) -> [String] {
+        survey.offeredKeys(inListOrder(keys))
+    }
+
+    /// The confirmation's title and message for these meetings; nil for none.
+    func transcribeAgainPrompt(for keys: [String]) -> (title: String, message: String)? {
+        guard !keys.isEmpty else { return nil }
+        let titles = keys.map { key in
+            libraryRows.first(where: { $0.id == key })?.title ?? (detail?.key == key ? detail?.title : nil) ?? key
+        }
+        let anyNotes = keys.contains { key in
+            libraryRows.first(where: { $0.id == key })?.hasNotes ?? (detail?.key == key && detail?.hasNotes == true)
+        }
+        return (MacTranscribeAgain.confirmationTitle(titles: titles),
+                MacTranscribeAgain.confirmationMessage(count: keys.count, anyNotes: anyNotes))
+    }
+
+    /// Keeps each transcript, marks the meetings and starts the transcriber.
+    /// True when none was refused; a refusal is shown in `message`.
+    func transcribeAgain(keys: [String]) async -> Bool {
+        if keys.contains(where: { busyKeys.contains($0) }) {
+            message = MacMeetingMoveError.beingChanged.message
+            return false
+        }
+        guard let root = rootProvider() else {
+            message = MacTranscribeAgainError.notFound.message
+            return false
+        }
+        busyKeys.formUnion(keys)
+        let actions = MacTranscribeAgainActions(
+            root: root, staging: MacRecordingStaging(applicationSupport: support), timeZone: timeZone,
+            clock: SystemClock(), transcriber: transcription.transcriber, summarizer: summarizer)
+        let report = await Task.detached { await actions.request(keys: keys) }.value
+        for _ in report.requested { logger.info("meeting marked to transcribe again") }
+        for _ in report.refused { logger.info("transcribe again refused") }
+        message = report.message
+        if !report.requested.isEmpty { transcription.noteWorkStarted() }
+        refresh()
+        if let key = selection, keys.contains(key) { reloadDetail() }
+        busyKeys.subtract(keys)
+        return report.refused.isEmpty
+    }
+
     // MARK: Finder and pasteboard
 
     func revealInFinder(key: String) {
@@ -823,6 +898,7 @@ final class MacLibraryModel {
 
     var openDetailTask: Task<Void, Never>? { detailTask }
     var openRefreshTask: Task<Void, Never>? { refreshTask }
+    func waitForTranscriberIdle() async { await transcription.transcriber.waitForIdle() }
     var pasteboardString: String? { pasteboard.string(forType: .string) }
     func releasePasteboard() { pasteboard.releaseGlobally() }
 }

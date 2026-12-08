@@ -205,6 +205,9 @@ skills keep working:
 | `notes.md` | The summary, with the generated-by footer. |
 | `.earmark.json`, `.earmark-summary.json` | Job state, so an interrupted run resumes. |
 | `.earshot-ignore` | Marks a recording the user chose to leave untranscribed. |
+| `earlier-transcript.json`, `earlier-transcript.md` | Mac only (step 24p, 4.16): byte-for-byte copies of `transcript.json` and `transcript.md` kept by Transcribe Again; a later copy is `earlier-transcript-2.json` and so on, never overwritten. Not meeting content: nothing reads them. |
+| `.earshot-transcribe-again` | Mac only (4.16): empty; the user asked for this call to be transcribed again from the mix. Removed when the new transcript is in place. |
+| `.earshot-earlier-notes` | Mac only (4.16): the SHA-256 (lowercase hex, then a newline) of `notes.md` as it was when Transcribe Again replaced the transcript. |
 | `.earshot-recording` | Only in the app's own container (the iPhone's meetings folder, the Mac's recording staging folder): the recording in this folder is not finished (still recording, or cut short and not yet recovered). Removed last when the recording is finished (steps 13 and 19). Never in the Mac meetings folder. |
 
 The job state files keep the CLI's shape: `.earmark.json` is
@@ -506,7 +509,9 @@ Pinned by step 07:
   `notes.md`, and with audio at most one file per channel (`near_me`,
   `far_remote`, `.wav` or `.flac`, chosen as `find_audio` does). Nothing else:
   never `.earmark.json`, `.earmark-summary.json`, `.earshot-ignore`,
-  `monitor_stereo`, temporary files or anything unknown.
+  `monitor_stereo`, temporary files or anything unknown (so never the
+  `earlier-transcript` copies, `.earshot-transcribe-again` or
+  `.earshot-earlier-notes` of 4.16).
 - **Entries.** Method 0 (stored), general-purpose flags `0x0800` (UTF-8 names)
   only, no data descriptor, no ZIP64, no encryption, a fixed DOS time of
   1980-01-01 00:00, Unix mode 0644. Written and read in 1 MiB chunks.
@@ -1015,7 +1020,10 @@ Pinned by step 20. EarshotCore's `MacTranscriber` decides; the app wires it.
   recording into (4.6). It is routed by the rule below with `mode` read from
   `meeting.json` (a missing or unreadable record counts as a call, as the CLI
   does), and its audio is converted for upload (4.3, step 22; a call's mix,
-  step 24o, is always made).
+  step 24o, is always made). A call with `.earshot-transcribe-again` (4.16)
+  is also taken, whoever recorded it, and is treated as having no
+  transcript while that file is there and its `transcript.json` is not
+  made from the mix.
 - **When.** A pass runs after every delivery pass of the recorder (so after
   each stop, after launch recovery and after a folder is chosen), on Retry,
   when the app becomes active, when the Mac wakes, and every 300 seconds while
@@ -1046,7 +1054,9 @@ Pinned by step 20. EarshotCore's `MacTranscriber` decides; the app wires it.
   the job ran (the CLI wrote it), it is kept, not overwritten, the app's job
   is still deleted, and no notification is shown. Every transcript write
   (a result or a skipped single channel) goes through one path that never
-  replaces a file: transcript.json and then transcript.md are each published
+  replaces a file, except the result of Transcribe Again (4.16), which
+  replaces `transcript.json` and `transcript.md` only once a kept copy
+  holds their exact bytes: transcript.json and then transcript.md are each published
   by linking a temporary file into place, and an existing file at either name
   means someone else wrote it, so both files are kept and the job still ends
   with no notification. If transcript.md cannot be written after the app's
@@ -1159,7 +1169,9 @@ Pinned by step 21. EarshotCore decides (`MacMeetingsLocation`,
   context, and one status line: the transcription status (4.11, Mac wording)
   while one is shown and not Done; else the summary status (Mac wording);
   else "Not transcribed" without `transcript.json`; else "Summarized" with
-  `notes.md`; else nothing. The status line is always one line (blank
+  `notes.md`; else nothing. A meeting waiting to be transcribed again
+  (4.16) whose transcription status is none or Done shows "Waiting" as its
+  transcription status. The status line is always one line (blank
   when empty), truncated with the full text as a tooltip, so a row's height
   never changes with its status (step 24i).
 - **Detail.** The transcript is `transcript.json` as `TranscriptPage` lines
@@ -1167,6 +1179,8 @@ Pinned by step 21. EarshotCore decides (`MacMeetingsLocation`,
   there is more than one speaker); when `transcript.json` is missing or
   cannot be read, `transcript.md` verbatim; the notes are `notes.md` verbatim,
   as its Markdown source. A done meeting shows its skip notices (step 08).
+  Under them the detail shows 4.16's lines: the offer with its Transcribe
+  Again… button, the waiting line, or the earlier-summary line.
   Transcript and notes are shown in a read-only plain-text `NSTextView`: not
   rich text, no link detection, no data detection, no text checking, set
   through `string`; every other user or earmark string is `Text(verbatim:)`.
@@ -1217,7 +1231,9 @@ Pinned by step 21. EarshotCore decides (`MacMeetingsLocation`,
 - **Toolbar** (step 24i). The open meeting's toolbar holds Summarize and a
   More ("…") menu: Rename…, Move to (a submenu, 4.15), Copy Recording
   Pointer, Reveal in Finder, a divider, Delete…. The row's context menu is
-  separate; since step 24k it also has Move to (4.15).
+  separate; since step 24k it also has Move to (4.15), and since step 24p
+  Transcribe Again… (4.16). Summarize is disabled while a meeting waits to
+  be transcribed again.
 - **Reveal in Finder** selects the meeting folder in Finder.
 - **Copy recording pointer** puts exactly `earshot rec`'s line on the
   pasteboard: `**Recording**: ` then the meeting folder's absolute path as the
@@ -1281,12 +1297,13 @@ Pinned by step 24e. EarshotCore decides (`MeetingAudioRemoval`,
   and keeps `meeting.json` (unchanged), `transcript.json`, `transcript.md`,
   `notes.md` and `.earmark-summary.json`. It is offered only when the
   meeting has `transcript.json`, has channel audio, has no `.earmark.json`
-  and its transcription status is not uploading, waiting or transcribing.
+  and its transcription status is not uploading, waiting or transcribing
+  (Mac: and it has no `.earshot-transcribe-again`, 4.16).
   At the time of the delete the same facts are read again from disk and a
   failed one refuses, in this order: gone, unfinished recording,
   (Mac: the CLI recording, being delivered,) no transcript, being
-  transcribed (`.earmark.json`, an in-flight status, or the Mac
-  transcriber's task), no audio; on the iPhone also while a share holds the
+  transcribed (`.earmark.json`, `.earshot-transcribe-again`, an in-flight
+  status, or the Mac transcriber's task), no audio; on the iPhone also while a share holds the
   meeting. A file that cannot be removed does not stop the others; the
   delete then reports that some audio may be left. The confirmation says
   what is removed and what is kept.
@@ -1363,7 +1380,10 @@ it. The iPhone has one folder and no move.
   refused the alert says "Moved M of N meetings to <destination>." and one
   line per refused meeting (its title, verbatim, and the reason). Those
   already in the destination are left as they are and counted as moved.
-- **What follows the move.** The job state files move with the folder, and
+- **What follows the move.** The job state files move with the folder (as
+  do 4.16's kept copies, `.earshot-transcribe-again` and
+  `.earshot-earlier-notes`, so a waiting Transcribe Again continues under
+  the new key), and
   request keys read only file names, sizes and mtimes, which a rename does
   not change, so a saved transcription or summary job resumes (the CLI's
   too). The transcriber moves its in-process request (4.13's Transcribe) and
@@ -1380,6 +1400,102 @@ it. The iPhone has one folder and no move.
   moves loses its path: its next write fails and it stops; the job stays on
   earmark and is collected by running the command again on the new path.
   The app cannot see such a run, so it cannot refuse it.
+
+### 4.16 Transcribe Again (Mac)
+
+Pinned by step 24p. EarshotCore decides (`TranscriptOrigin`,
+`MacTranscribeAgain`, `MacTranscribeAgainSurvey`,
+`MacTranscribeAgainActions`, the transcribe-again files of `MeetingFolder`,
+and `MacTranscriber`); the app wires it. A call transcribed before step 24o
+(by the Mac or the CLI) has duplicated words; this makes its transcript
+again from the mix, from the audio the Mac kept. The iPhone is unchanged.
+
+- **Which meetings.** A meeting of the Mac library that is not in person (a
+  missing or unreadable `meeting.json` counts as a call, as in 4.11), whose
+  4.11 route is a call (both channel files, 1024 bytes or more each), with
+  a `transcript.json` that can be read and is not made from the mix
+  (`channels.near_audio` is not `"mix"`, 4.2), no `.earmark.json` and no
+  `.earshot-transcribe-again`. `.earshot-ignore` does not matter. To list
+  the offer, the library reads only the head of `transcript.json` (to the
+  top-level `"segments"` line, at most 64 KiB, as earshot and the CLI
+  write it) and parses the whole file only when the head does not decide.
+- **Where.** "Transcribe Again…" in a row's context menu after Summarize
+  when the row qualifies; with several rows selected, after Move to, when
+  at least one qualifies, and then it acts on the qualifying ones only. The
+  open meeting shows "This transcript was made before earshot transcribed
+  calls from the mix, so some words may appear twice." with a Transcribe
+  Again… button. Search and Pending have no such item.
+- **Confirmation** (`MacTranscribeAgain.confirmationTitle` and
+  `confirmationMessage`): "Transcribe “<title>” again?" or "Transcribe N
+  meetings again?", a message saying that the audio goes to earmark again,
+  that the current `transcript.json` and `transcript.md` are kept as
+  `earlier-transcript` copies and replaced when the new transcript is ready,
+  that nothing is deleted, that hand edits to the transcript files stay
+  only in the copies, and, when a meeting has `notes.md`, that the summary
+  is kept but was written from the earlier transcript. Buttons Transcribe
+  Again and Cancel.
+- **On confirm**, per meeting in the list's order: refused when the folder
+  is gone, the recording is unfinished or the CLI is recording into it,
+  it is being delivered, a transcription task runs for it (the
+  transcriber's reservation), a summary task runs for it (the
+  summarizer's reservation), or, read again from disk with both
+  reservations held, it no longer qualifies (each with its message, as 4.15
+  reports several). Otherwise the transcript is kept (below), then
+  `.earshot-transcribe-again` is written, and the reservations end. One
+  transcriber pass follows. The old transcript stays at `transcript.json`
+  and `transcript.md`, so a quit at any point leaves a readable meeting.
+- **Kept copies.** `earlier-transcript.json` and `earlier-transcript.md`,
+  then `earlier-transcript-2.*` up to `-99`, numbered after the highest
+  present, each published without replacing a file (4.11's link). When the
+  highest-numbered pair already holds exactly the current `transcript.json`
+  and `transcript.md` (both absent counting as equal), it is used and
+  nothing is copied. The library, search, Pending, bundles, Delete
+  Recording, the CLI and the skills read only the exact names, so the
+  copies are never meeting content; they move with the folder (4.15) and
+  go with Delete.
+- **The job.** The transcriber treats the meeting as a pending call (4.11,
+  step 24o's mix and labels) while `.earshot-transcribe-again` is there and
+  `transcript.json` is not made from the mix; a request on a meeting whose
+  route is no longer a call is dropped (the file is removed). At most one
+  Transcribe Again job runs at a time; the others show "Waiting", and a
+  pass follows each such job's end (unless it ended waiting for earmark).
+  A transcribe-again result posts no notification.
+- **Meanwhile** the old transcript is shown; the row and the detail show the
+  transcription status, or "Waiting" when there is none; the detail says
+  "Transcribing again from the mix. The earlier transcript is shown until
+  the new one is ready."; Summarize is disabled; Delete Recording is not
+  offered and is refused. Rename, Move and Delete work as usual (Move and
+  Delete are refused only while a task runs).
+- **Replacing.** When earmark answers: if `transcript.json` is already made
+  from the mix it is kept (4.11's "written meanwhile"). Otherwise the
+  transcript is kept again (usually the pair made at confirm is reused);
+  `.earshot-earlier-notes` is written with the SHA-256 of `notes.md`, or
+  removed when there is none; `transcript.json` is read again and, only if
+  it still holds the kept bytes, replaced (atomic rename), then
+  `transcript.md`. Any failure before `transcript.json` is replaced leaves
+  the folder's transcript as it was and shows "earshot could not save the
+  transcript." with Retry. Then `.earshot-transcribe-again` is removed and
+  the job is deleted on earmark.
+- **Finishing after a quit.** A pass that finds `.earshot-transcribe-again`
+  with a `transcript.json` made from the mix rewrites `transcript.md` from
+  it, only when `transcript.md` is missing or holds exactly the
+  highest-numbered kept `transcript.md`, then removes the file.
+- **Failure.** A failed job leaves `transcript.json` and `transcript.md`
+  untouched and readable, shows the failure with Retry, and keeps
+  `.earshot-transcribe-again`.
+- **The summary.** `notes.md` is never touched. The detail says "This
+  summary was written from the earlier transcript. Click Summarize again
+  to update it." while `.earshot-earlier-notes` holds the SHA-256 of the
+  current `notes.md`, `transcript.json` is made from the mix and no request
+  is waiting; a new summary changes `notes.md`, so the line goes.
+- **What else changes.** The new transcript takes the title from
+  `meeting.json` now and the user's name, glossary and language from
+  Settings now. Search reads `transcript.json` each time (there is no
+  index), so it finds the new words at once. Nothing else is derived from
+  the transcript.
+- **Privacy.** The audio goes only to the configured earmark, as in every
+  transcription. The new log lines are fixed text with no title, name or
+  words.
 
 ## 5. Privacy and security rules
 
@@ -1494,3 +1610,8 @@ These are not the operator's. A planner may change one with a reason.
   EarshotCore writes it with Foundation and a Linux test pins its bytes.
   It is twice the size of FLAC (about 115 MB per hour), well inside
   earmark's per-file cap.
+- Transcribe Again (step 24p, 4.16) runs one job at a time, so a backlog
+  selected at once never stages more than one mix or decodes more than one
+  call, and it posts no notification, so a backlog does not raise one per
+  meeting. The old transcript is copied, not moved, at confirm, so the
+  meeting always has a readable transcript.

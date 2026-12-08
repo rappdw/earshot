@@ -75,6 +75,13 @@ public struct MacMeetingDetail: Sendable, Equatable {
     public let folderURL: URL
     /// MeetingPlaybackFiles.files(in: folderURL): the local audio the player opens.
     public let playbackFiles: [URL]
+    /// Whether the meeting offers Transcribe Again or waits for it (DESIGN 4.16).
+    public let transcribeAgain: MacTranscribeAgainState
+    /// notes.md is still the summary of the transcript Transcribe Again replaced.
+    public let summaryIsFromEarlierTranscript: Bool
+
+    /// Summarize is possible: there is a transcript and no Transcribe Again waits.
+    public var canSummarize: Bool { transcript.hasTranscript && transcribeAgain.allowsSummarize }
 
     /// nil when the key does not parse or the folder is not a meeting directory.
     public static func load(key: String, root: URL, timeZone: TimeZone) -> MacMeetingDetail? {
@@ -87,13 +94,18 @@ public struct MacMeetingDetail: Sendable, Equatable {
         var transcript = TranscriptContent.none
         var notices: [String] = []
         var jsonUnreadable = false
+        var origin = TranscriptOrigin.none
+        var readDocument: TranscriptDocument?
         do {
             if let document = try folder.readTranscript() {
+                readDocument = document
+                origin = TranscriptOrigin(document)
                 transcript = .page(TranscriptPage(document: document, folderName: folder.name))
                 notices = document.channelSkipNotices.map(\.message)
             }
         } catch {
             jsonUnreadable = true
+            origin = .unreadable
         }
         if !transcript.hasTranscript {
             let markdownURL = folder.fileURL(MeetingFolder.transcriptMarkdownFileName)
@@ -123,6 +135,8 @@ public struct MacMeetingDetail: Sendable, Equatable {
             durationText: entry.durationSeconds.map { RecordingTimeText.elapsed($0) } ?? "",
             transcript: transcript, notes: notes, notices: notices,
             recordingPointer: RecordingPointer.line(for: folder.url), folderURL: folder.url,
-            playbackFiles: MeetingPlaybackFiles.files(in: folder.url))
+            playbackFiles: MeetingPlaybackFiles.files(in: folder.url),
+            transcribeAgain: MacTranscribeAgain.state(of: entry, origin: { origin }),
+            summaryIsFromEarlierTranscript: folder.summaryIsFromEarlierTranscript(readDocument))
     }
 }

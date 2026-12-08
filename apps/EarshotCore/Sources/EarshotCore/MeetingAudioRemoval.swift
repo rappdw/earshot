@@ -39,7 +39,7 @@ public enum MeetingAudioRemoval {
     }
 
     /// Read from disk, first failure wins: notFound, stillRecording, noTranscript,
-    /// beingTranscribed, noAudio.
+    /// beingTranscribed (.earmark.json, then a Transcribe Again request), noAudio.
     public static func refusal(for folder: MeetingFolder) -> AudioRemovalError? {
         var isDirectory: ObjCBool = false
         guard FileManager.default.fileExists(atPath: folder.url.path, isDirectory: &isDirectory),
@@ -47,6 +47,7 @@ public enum MeetingAudioRemoval {
         if RecordingFinisher.isUnfinished(folder) { return .stillRecording }
         if !isFile(folder.fileURL(MeetingFolder.transcriptJSONFileName)) { return .noTranscript }
         if isFile(folder.fileURL(MeetingJobStateFile.transcriptionFileName)) { return .beingTranscribed }
+        if isFile(folder.fileURL(MeetingFolder.transcribeAgainMarkerFileName)) { return .beingTranscribed }
         if MeetingAudio.find(.far, in: folder.url) == nil, MeetingAudio.find(.near, in: folder.url) == nil {
             return .noAudio
         }

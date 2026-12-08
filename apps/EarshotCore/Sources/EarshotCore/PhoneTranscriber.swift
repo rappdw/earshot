@@ -480,7 +480,7 @@ public actor PhoneTranscriber {
                 do { try await clock.sleep(seconds: seconds) } catch { break }
                 wait = await self.answerTimerFired(id, key: key)
             }
-            await self.answerTimerEnded(id, token)
+            self.answerTimerEnded(id, token)
         }
         answerTimers[id] = AnswerTimer(key: key, token: token, task: task)
     }

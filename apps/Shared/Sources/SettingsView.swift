@@ -67,7 +67,13 @@ struct SettingsView: View {
             if model.showsMeetingsFolder {
                 Section("Folders") {
                     MeetingsFolderRow(path: model.meetingsFolderPath) { model.changeMeetingsFolder() }
+                        .disabled(model.isMovingEarlierMeetings)
                     ContextFoldersSection(model: model)
+                }
+                .sheet(item: $model.earlierMoveSheet) { item in
+                    EarlierMoveSheetView(
+                        sheet: item, onMove: { model.confirmEarlierMove() },
+                        onDismiss: { model.dismissEarlierMoveSheet() })
                 }
             }
             #endif

@@ -32,6 +32,11 @@ final class AppModel {
     @ObservationIgnored var onMeetingsFolderAvailable: (@MainActor () -> Void)?
     /// Called after a context folder is chosen or removed in Settings.
     @ObservationIgnored var onContextFoldersChanged: (@MainActor () -> Void)?
+    /// Moves a context's earlier meetings into its current folder and returns
+    /// the text to show; set by the app delegate to the library's. Progress is
+    /// reported on the main actor as (done, total).
+    @ObservationIgnored var moveEarlierMeetings:
+        (@MainActor (MeetingContext, @escaping @MainActor (Int, Int) -> Void) async -> String)?
     #endif
     /// iPhone: called when the Settings sheet closes (the record panel's
     /// selector reads the default context again).
@@ -160,7 +165,10 @@ final class AppModel {
         #if os(macOS)
         let model = SettingsViewModel(
             services: services, earmarkTransport: earmarkTransport,
-            onContextFoldersChanged: { [weak self] in self?.onContextFoldersChanged?() })
+            onContextFoldersChanged: { [weak self] in self?.onContextFoldersChanged?() },
+            moveEarlierMeetings: { [weak self] context, progress in
+                await self?.moveEarlierMeetings?(context, progress)
+            })
         #else
         let model = SettingsViewModel(services: services, earmarkTransport: earmarkTransport)
         #endif

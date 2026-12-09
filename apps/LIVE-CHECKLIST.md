@@ -2033,3 +2033,57 @@ Messages). Delete the meetings these make afterwards.
 - [ ] **W10. In person unchanged.** Lid closed, a call on the webcam, In
       person, Record 45 s. → No line, no warning, no switch, and the near
       fields are null.
+
+## Step 24s: Move a context's earlier meetings
+
+Run with a TestFlight Mac build made after step 24s was merged, on the
+existing library. Console open with a filter on subsystem `earshot`.
+
+- [ ] **S1. The sheet after a choice.** Business holds meetings in
+      `~/Notes/meetings/business`. In Settings choose a new empty folder
+      `~/Work/Meetings` for Business. → A sheet: "Move N existing Business
+      meetings to Meetings?" with Move and Not Now, saying meetings not
+      moved stay in the library where they are. Click Not Now. → Nothing
+      moves, and the Business row shows "N meetings in earlier folders" and
+      Move Meetings Here….
+- [ ] **S2. Move.** Click Move Meetings Here…, then Move. → The row shows
+      "Moving k of N meetings…", and Choose… and Remove are disabled. Then a
+      sheet: "Moved N of N meetings to Meetings." Finder shows the folders in
+      `~/Work/Meetings`, and `~/Notes/meetings/business` exists and is
+      empty. The line and button are gone, the library lists every meeting
+      once under Business, and an open meeting stays open.
+- [ ] **S3. A large library, and quit.** With at least 200 meetings in an
+      earlier folder, start Move. While it runs, scroll and search the
+      library window. → The window keeps responding. Press Command-Q part
+      way. → earshot quits. Relaunch. → The old and new folders together hold
+      every meeting folder exactly once, the library lists each once, and the
+      button shows what is left. Move again. → "Moved r of r meetings to …".
+- [ ] **S4. A clash.** Copy one meeting folder from the earlier folder into
+      the current one in Finder, then Move. → The result names that
+      meeting's title with "A folder with the same name is already there.
+      Neither folder was changed.", and both copies are untouched.
+- [ ] **S5. Another disk.** Choose a Personal folder on an external drive, so
+      `~/Notes/meetings/personal` becomes earlier. Move. → One line:
+      "Earlier Personal folder ~/Notes/meetings/personal is on another disk,
+      so earshot cannot move its meetings. Move them in Finder." There is no
+      line per meeting, and nothing moved.
+- [ ] **S6. Import.** Start importing a large bundle, and while it is writing
+      click Move. → "earshot is importing a meeting. Try again when the
+      import is finished." Nothing moved.
+- [ ] **S7. A busy meeting.** Start a Transcribe Again or a Summarize on an
+      earlier meeting, then Move. → It is listed as being transcribed or
+      summarized and stays. Move again after it finishes. → It moves.
+- [ ] **S8. An emptied chosen earlier folder.** After S2 with a chosen folder
+      as the earlier one, Settings no longer counts it, and Finder shows it
+      is still there.
+- [ ] **S9. Logs.** In Console, over S2 to S5. → Only "earlier meetings moved
+      M of N, refused R, other disk F" lines. No path, folder name or title.
+      - [ ] **S9b.** Read S9 as being about this step's own lines: earshot's
+            other lines (library scans, the recorder) may also appear and
+            are not a failure. What must not appear anywhere is a path, a
+            folder name or a meeting title.
+- [ ] **S10. A result while another sheet is open.** Start a move of
+      several meetings, and while it runs open the Setup sheet from
+      Settings. → When the move ends, its result is still shown, at the
+      latest when the Setup sheet is closed, and the Folders buttons are
+      enabled again.

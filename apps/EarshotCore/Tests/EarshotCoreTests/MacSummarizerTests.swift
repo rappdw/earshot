@@ -189,13 +189,13 @@ struct MacSummarizerTests {
                 == ["The summary was cut off before the model finished.", "earmark said: text <b>x</b>",
                     SummaryFailureReason.cutOff.hint(for: .mac)])
         #expect(SummaryStatus.waitingForEarmark(.unreachable).text(for: .mac)
-                == "Summary waiting for earmark. earshot tries again every few minutes.")
+                == "Summary waiting for earmark. SoundMargin tries again every few minutes.")
         #expect(SummaryStatus.waitingForEarmark(.tokenRejected).text(for: .mac)
                 == "Summary waiting for earmark. It did not accept the token.")
         #expect(SummaryStatus.waitingForEarmark(.unreachable).rowText(hasNotes: true, platform: .mac)
-                == "Summary waiting for earmark. earshot tries again every few minutes.")
+                == "Summary waiting for earmark. SoundMargin tries again every few minutes.")
         let panel = SummaryPanel(status: .waitingForEarmark(.unreachable), hasNotes: false, platform: .mac)
-        #expect(panel.statusText == "Summary waiting for earmark. earshot tries again every few minutes.")
+        #expect(panel.statusText == "Summary waiting for earmark. SoundMargin tries again every few minutes.")
         let failed = SummaryPanel(status: .failed(.unexpected), hasNotes: true, platform: .mac)
         #expect(failed.failureLines == ["Something went wrong.", "Click Summarize to try again."])
         #expect(failed.summarizeTitle == "Summarize again")
@@ -239,6 +239,6 @@ struct MacSummarizerTests {
             #expect(SummaryPanel(status: status, hasNotes: true) == SummaryPanel(status: status, hasNotes: true, platform: .iPhone))
         }
         #expect(SummaryStatus.waitingForEarmark(.unreachable).text
-                == "Summary waiting for earmark. earshot tries again when you open it.")
+                == "Summary waiting for earmark. SoundMargin tries again when you open it.")
     }
 }

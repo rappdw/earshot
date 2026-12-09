@@ -189,6 +189,6 @@ struct CallMicrophoneTests {
         #expect(CallMicrophoneNotice.moved(deviceName: "USB Camera").message
                 == "The recording moved to USB Camera, the microphone the call is using.")
         #expect(CallMicrophoneNotice.couldNotSwitch(deviceName: "USB Camera", keptName: "Built-in Microphone").message
-                == "earshot could not switch to USB Camera; still recording Built-in Microphone.")
+                == "SoundMargin could not switch to USB Camera; still recording Built-in Microphone.")
     }
 }

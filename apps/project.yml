@@ -15,7 +15,7 @@ settings:
     CURRENT_PROJECT_VERSION: "1"
     CODE_SIGN_STYLE: Automatic
     GENERATE_INFOPLIST_FILE: YES
-    INFOPLIST_KEY_CFBundleDisplayName: earshot
+    INFOPLIST_KEY_CFBundleDisplayName: SoundMargin
 packages:
   EarshotCore:
     path: EarshotCore
@@ -71,11 +71,14 @@ targets:
   EarshotMac:
     type: application
     platform: macOS
+    productName: SoundMargin
     sources: [macOS/App, Shared/Sources]
     dependencies:
       - package: EarshotCore
     settings:
       base:
+        PRODUCT_NAME: SoundMargin
+        PRODUCT_MODULE_NAME: EarshotMac
         PRODUCT_BUNDLE_IDENTIFIER: $(EARSHOT_BUNDLE_ID_PREFIX).earshot.mac
         CODE_SIGN_ENTITLEMENTS: macOS/Support/EarshotMac.entitlements
         INFOPLIST_FILE: macOS/Support/Info.plist
@@ -91,4 +94,5 @@ targets:
       - target: EarshotMac
     settings:
       base:
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/SoundMargin.app/Contents/MacOS/SoundMargin
         PRODUCT_BUNDLE_IDENTIFIER: $(EARSHOT_BUNDLE_ID_PREFIX).earshot.mac.tests

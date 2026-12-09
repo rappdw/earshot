@@ -206,12 +206,12 @@ enum LinkEarmark {
 
         let links = LinkModel.forTesting(root: root, host: host, protocolClasses: [StubURLProtocol.self],
                                          token: Self.tokenText)
-        #expect(await links.add("youtu.be/x") == .refused("earshot sends links that start with https:// or http://."))
+        #expect(await links.add("youtu.be/x") == .refused("SoundMargin sends links that start with https:// or http://."))
         #expect(StubURLProtocol.requests(host: host).isEmpty)
         #expect(links.ledgerTextForTesting() == nil)
         #expect(links.canAdd("youtu.be/x") == false && links.canAdd(Self.linkText))
         #expect(links.inputMessage("") == nil)
-        #expect(links.inputMessage("youtu.be/x") == "earshot sends links that start with https:// or http://.")
+        #expect(links.inputMessage("youtu.be/x") == "SoundMargin sends links that start with https:// or http://.")
 
         // the same link twice, while the first is still in the list (a refusal stays there)
         #expect(await links.add(Self.linkText) == .added)

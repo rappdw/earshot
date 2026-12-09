@@ -11,7 +11,7 @@ struct TranscriptionStatusTests {
         #expect(TranscriptionStatus.transcribing.text == "Transcribing")
         #expect(TranscriptionStatus.done.text == "Done")
         #expect(TranscriptionStatus.waitingForEarmark(.unreachable).text
-            == "Waiting for earmark. earshot tries again when you open it.")
+            == "Waiting for earmark. SoundMargin tries again when you open it.")
         #expect(TranscriptionStatus.waitingForEarmark(.tokenRejected).text
             == "Waiting for earmark. It did not accept the token.")
         let messages: [(TranscriptionProblem, String)] = [
@@ -21,9 +21,9 @@ struct TranscriptionStatusTests {
             (.lost, "earmark lost the job several times."),
             (.unreadableAudio, "The recording's audio could not be read."),
             (.unknownLanguage, "The language in Settings is not one earmark knows."),
-            (.couldNotStage, "earshot could not prepare the upload. Free some space and tap Retry."),
+            (.couldNotStage, "SoundMargin could not prepare the upload. Free some space and tap Retry."),
             (.earmarkError(status: 500, detail: "oops"), "earmark answered with an error (HTTP 500): oops"),
-            (.couldNotSave, "earshot could not save the transcript."),
+            (.couldNotSave, "SoundMargin could not save the transcript."),
             (.unexpected, "Something went wrong. Tap Retry."),
         ]
         for (problem, message) in messages {

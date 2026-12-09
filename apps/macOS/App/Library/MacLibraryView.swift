@@ -92,7 +92,7 @@ struct MacLibraryView: View {
             Text(verbatim: target.message)
         }
         .task(id: model.searchText) { await model.search() }
-        .alert("earshot", isPresented: Binding(
+        .alert(AppInfo.displayName, isPresented: Binding(
             get: { model.message != nil },
             set: { if !$0 { model.message = nil } })
         ) {

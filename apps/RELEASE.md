@@ -1,6 +1,7 @@
 # Release runbook
 
-earshot is installed through TestFlight (design decision 6). This file covers
+The apps (called SoundMargin since step 24x; the project keeps the name
+earshot) are installed through TestFlight (design decision 6). This file covers
 both apps. Before you start, finish
 `APPLE-SETUP.md` sections 1 to 4 and the one-time config in [`README.md`](README.md).
 
@@ -39,10 +40,10 @@ what is written here, look for the nearest equivalent.
   feedback screenshot sends whatever is on screen; do not send one of a
   meeting.
 - **Never**: audio, transcripts, notes, summaries, titles, the glossary, the
-  earmark address, the token or the meetings folder's path. earshot contacts
+  earmark address, the token or the meetings folder's path. SoundMargin contacts
   no host but earmark; checklist item 47 proves it on your phone, and the Mac
   sitting's item 60 (`nettop`) shows it on your Mac.
-- Backups: earshot keeps its meetings and settings out of iCloud and Finder
+- Backups: SoundMargin keeps its meetings and settings out of iCloud and Finder
   backups and the token in a device-only Keychain item (checklist item 41);
   see `APPLE-SETUP.md` section 7.
 
@@ -52,9 +53,9 @@ what is written here, look for the nearest equivalent.
   (`CFBundleShortVersionString`), three integers `major.minor.patch`, digits
   and periods only. Both apps share it. It changes only by a pull request to
   `apps`, when the operator decides; it stays `0.1.0` until then.
-- **Build number:** `CFBundleVersion`. earshot uses one integer. App Store
+- **Build number:** `CFBundleVersion`. SoundMargin uses one integer. App Store
   Connect refuses a version and build pair it has seen (iOS), and a Mac build
-  number must keep increasing even across versions. earshot's rule for both
+  number must keep increasing even across versions. SoundMargin's rule for both
   apps: the build number only goes up and is never reused.
 - **Xcode sets it at upload.** Leave **Manage version and build number**
   ticked and Xcode takes the next free number. The repo's
@@ -71,14 +72,31 @@ what is written here, look for the nearest equivalent.
    section 4), so the bundle ID `<prefix>.earshot.ios` is registered. Skip
    this if it is already registered. In the checklist sitting, do it after
    item 5, since it installs the current build over any old one.
-3. Apps > + > New App: platform iOS; name `earshot` (names are unique per
-   account and across the store; if refused, use for example `earshot (Alex)`;
+3. Apps > + > New App: platform iOS; name `SoundMargin` (names are unique per
+   account and across the store; if refused, use for example
+   `SoundMargin (Alex)`;
    the name under the icon comes from the app, not from this record); primary
    language; bundle ID `<prefix>.earshot.ios`; SKU `earshot-ios`; user access
    Full. Create. Creating a record publishes nothing.
-4. Apps > earshot > TestFlight > + next to Internal Testing; name the group
+4. Apps > SoundMargin > TestFlight > + next to Internal Testing; name the group
    (for example `Me`); tick **Enable automatic distribution**; Create; Invite
    Testers; tick yourself; Add.
+
+## 3a. Once, after step 24x: rename the app records
+
+The apps are called SoundMargin, but the App Store Connect records are still
+named `earshot` and `earshot for Mac`, and TestFlight shows those names. Rename
+them by hand:
+
+1. App Store Connect > Apps > earshot > App Information > Name:
+   `SoundMargin` > Save.
+2. Apps > earshot for Mac > App Information > Name: `SoundMargin for Mac` >
+   Save.
+
+Names are unique across the store. If `SoundMargin` is refused, use for
+example `SoundMargin (Alex)`. The bundle IDs and SKUs stay as they are. If
+Apple's screens differ, look for the nearest equivalent (see the start of this
+file).
 
 ## 4. Each release: archive and upload
 
@@ -99,9 +117,9 @@ what is written here, look for the nearest equivalent.
    Review, then **Upload**. (The preset **TestFlight Internal Only** is an
    alternative, but Custom shows each box, so symbols can be left out.)
 6. Wait for the email that processing is complete (minutes to an hour). App
-   Store Connect > earshot > TestFlight lists the build. No export compliance
+   Store Connect > SoundMargin > TestFlight lists the build. No export compliance
    question appears, because `Info.plist` declares
-   `ITSAppUsesNonExemptEncryption` NO (earshot uses only HTTPS from the
+   `ITSAppUsesNonExemptEncryption` NO (SoundMargin uses only HTTPS from the
    system).
 7. With automatic distribution, the build goes to your group. Otherwise add
    it to the group by hand.
@@ -115,7 +133,7 @@ not in it, which is why part A of the checklist uses the Xcode build.
 1. On the iPhone install **TestFlight** from the App Store and sign in with
    the same Apple Account.
 2. Open TestFlight (or the invitation email's View in TestFlight). Accept
-   earshot, then tap **Install**. A later build shows **Update**; meetings
+   SoundMargin, then tap **Install**. A later build shows **Update**; meetings
    and settings are kept across updates.
 3. A build stops opening 90 days after upload. TestFlight shows the days
    left. Upload a new build before then.
@@ -138,7 +156,7 @@ not in it, which is why part A of the checklist uses the Xcode build.
 - The archive appears under Other Items or is a generic archive:
   `EarshotShare` must have `SKIP_INSTALL: YES` in `apps/project.yml`; report
   it.
-- earshot is not in the share sheet: see `APPLE-SETUP.md` section 10 step 7.
+- SoundMargin is not in the share sheet: see `APPLE-SETUP.md` section 10 step 7.
 - No team, or "no accounts": Xcode > Settings > Apple Accounts.
 - Build number refused: see section 2.
 - App name refused: see section 3 step 3.
@@ -148,7 +166,10 @@ not in it, which is why part A of the checklist uses the Xcode build.
   ITMS-90717 or ITMS-90236): both apps carry an icon since step 22a, so the
   archive should have one. Run `make check-apple`, which checks the icons in
   the built bundles, and report the message. Do not edit the icon files by
-  hand; `apps/ci/app_icon.py` draws them (`apps/README.md`).
+  hand; `apps/ci/app_icon.py` makes them from `apps/art/SoundMargin.png`,
+  a copy of the operator's picture with the same pixels and without its
+  metadata record
+  (`apps/README.md`).
 - Mac upload or Validate App refused with ITMS-90889 ("missing a
   provisioning profile"): since step 24a the Mac app carries Keychain
   Sharing (`keychain-access-groups`, its own group only), so Xcode embeds a
@@ -169,8 +190,8 @@ not in it, which is why part A of the checklist uses the Xcode build.
 
 ### 7.1 Once: the Mac app record and its tester group
 
-As section 3, with these values: platform macOS; name `earshot for Mac` (one
-name per app; `earshot` is the iPhone record's); bundle ID
+As section 3, with these values: platform macOS; name `SoundMargin for Mac` (one
+name per app; `SoundMargin` is the iPhone record's); bundle ID
 `<prefix>.earshot.mac`; SKU `earshot-mac`; user access Full. If the bundle ID
 is not in the New App list, either register it at developer.apple.com >
 Certificates, Identifiers & Profiles > Identifiers > + > App IDs > App,
@@ -185,7 +206,8 @@ distribution** and yourself as tester, as section 3 step 4.
 3. Choose the scheme `EarshotMac` and the run destination **Any Mac** (Apple
    silicon and Intel).
 4. **Product > Archive**. The Organizer opens on the new archive (or
-   **Window > Organizer**).
+   **Window > Organizer**). The archive holds
+   `SoundMargin.app`; the Organizer may list it as SoundMargin.
 5. **Validate App** first. It reports a missing or bad icon, a missing
    provisioning profile or a sandbox problem before anything is uploaded
    (section 6).
@@ -204,20 +226,25 @@ Spike from the Xcode build.
 
 ### 7.3 Install on the Mac
 
-TestFlight for Mac needs macOS 13 or later (earshot itself needs macOS 26).
+TestFlight for Mac needs macOS 13 or later (SoundMargin itself needs macOS 26).
 
 1. Install **TestFlight** from the Mac App Store and sign in with the same
    Apple Account.
-2. Open the invitation's **View in TestFlight**, or TestFlight > earshot for
+2. Open the invitation's **View in TestFlight**, or TestFlight > SoundMargin for
    Mac. **Accept**, then **Install**. A later build shows **Update**.
 3. Apple says: "The build you choose will replace what's currently
    installed." The meetings folder, settings and token are kept across
-   updates (same bundle ID).
+   updates (same bundle ID). After the first SoundMargin update,
+   `/Applications` holds `SoundMargin.app`. If the old `EarshotMac` app is also
+   there, quit both and move the old `EarshotMac` app to the Trash; the container,
+   settings, token and meetings are kept (same bundle ID).
 4. A build stops opening 90 days after upload, as in section 5 step 3.
-5. Do not run an Xcode build of earshot alongside the TestFlight one. They
+5. Do not run an Xcode build of SoundMargin alongside the TestFlight one. They
    share the bundle ID, container, settings, permissions and the token in the
    Keychain, and Finder may open `.earshotmeeting` files with the Xcode copy.
    After running from Xcode, quit it and use Product > Clean Build Folder.
+   Run Product > Clean Build Folder once after updating to step 24x too, so
+   an old `EarshotMac` Debug build is not left registered.
 6. Removing the app (drag it from Applications to the Trash) leaves its
    settings in `~/Library/Containers/<prefix>.earshot.mac`, the token in the
    Keychain, and your meetings folder untouched.

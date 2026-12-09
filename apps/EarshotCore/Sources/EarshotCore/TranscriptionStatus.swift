@@ -39,11 +39,11 @@ public enum TranscriptionProblem: Error, Sendable, Equatable {
         case .unknownLanguage:
             return "The language in Settings is not one earmark knows."
         case .couldNotStage:
-            return "earshot could not prepare the upload. Free some space and tap Retry."
+            return "\(AppName.display) could not prepare the upload. Free some space and tap Retry."
         case .earmarkError(let status, let detail):
             return "earmark answered with an error" + Self.httpPart(status) + Self.detailPart(detail)
         case .couldNotSave:
-            return "earshot could not save the transcript."
+            return "\(AppName.display) could not save the transcript."
         case .unexpected:
             return "Something went wrong. Tap Retry."
         case .callsUnsupported(let serverVersion):
@@ -55,7 +55,7 @@ public enum TranscriptionProblem: Error, Sendable, Equatable {
     public func message(for platform: AppPlatform) -> String {
         switch (platform, self) {
         case (.mac, .couldNotStage):
-            return "earshot could not prepare the upload. Free some space and click Retry."
+            return "\(AppName.display) could not prepare the upload. Free some space and click Retry."
         case (.mac, .unexpected):
             return "Something went wrong. Click Retry."
         default:
@@ -96,12 +96,12 @@ public enum TranscriptionStatus: Sendable, Equatable {
         case .transcribing: return "Transcribing"
         case .done: return "Done"
         case .waitingForEarmark(.unreachable):
-            return "Waiting for earmark. earshot tries again when you open it."
+            return "Waiting for earmark. \(AppName.display) tries again when you open it."
         case .waitingForEarmark(.tokenRejected):
             return "Waiting for earmark. It did not accept the token."
         case .failed(let problem): return "Failed: " + problem.message
         case .awaitingAnswer:
-            return "Uploading, waiting for earmark's answer. Nothing is lost; earshot keeps trying."
+            return "Uploading, waiting for earmark's answer. Nothing is lost; \(AppName.display) keeps trying."
         }
     }
 
@@ -110,7 +110,7 @@ public enum TranscriptionStatus: Sendable, Equatable {
         guard platform == .mac else { return text }
         switch self {
         case .waitingForEarmark(.unreachable):
-            return "Waiting for earmark. earshot tries again every few minutes."
+            return "Waiting for earmark. \(AppName.display) tries again every few minutes."
         case .failed(let problem):
             return "Failed: " + problem.message(for: .mac)
         default:

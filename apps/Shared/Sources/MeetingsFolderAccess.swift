@@ -83,7 +83,7 @@ final class MeetingsFolderAccess {
         panel.allowsMultipleSelection = false
         panel.canCreateDirectories = true
         panel.prompt = "Choose"
-        panel.message = "Choose the folder where earshot keeps your meetings. The command-line tool uses ~/Notes/meetings."
+        panel.message = "Choose the folder where \(AppInfo.displayName) keeps your meetings. The command-line tool uses ~/Notes/meetings."
         panel.directoryURL = MeetingsFolderLocation.panelStartDirectory(home: home) { url in
             var isDirectory: ObjCBool = false
             return FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) && isDirectory.boolValue

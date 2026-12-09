@@ -6,7 +6,7 @@ struct PlaceholderView: View {
             Text(AppInfo.displayName)
                 .font(.largeTitle)
             Text("Version \(AppInfo.version())")
-            Text("earshot is set up.")
+            Text("\(AppInfo.displayName) is set up.")
             Text("Contexts: " + AppInfo.contextNames.joined(separator: ", "))
         }
         .padding()

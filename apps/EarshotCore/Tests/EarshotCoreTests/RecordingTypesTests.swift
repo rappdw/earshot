@@ -49,18 +49,18 @@ struct RecordingTypesTests {
         let expected: [RecordingNotice: String] = [
             .waitingForInterruption: "Recording is paused while another app uses the microphone. It continues when that ends.",
             .tapResumeAfterInterruption: "Recording is paused because another app used the microphone. Tap Resume to continue.",
-            .couldNotResume: "earshot could not restart the microphone. It tries again when you open earshot, or tap Resume.",
-            .storageLow: "Storage is almost full. earshot stops the recording before it runs out.",
+            .couldNotResume: "SoundMargin could not restart the microphone. It tries again when you open SoundMargin, or tap Resume.",
+            .storageLow: "Storage is almost full. SoundMargin stops the recording before it runs out.",
             .stoppedLowStorage: "The recording stopped because storage is almost full. What was recorded is saved.",
             .stoppedRecorderFailed: "The recording stopped because the microphone or the file failed. What was recorded is saved.",
-            .recoveredAfterClose: "A recording that was cut short when earshot closed has been saved.",
+            .recoveredAfterClose: "A recording that was cut short when SoundMargin closed has been saved.",
         ]
         let startErrors: [RecordingStartError: String] = [
             .alreadyRecording: "A recording is already running.",
-            .microphoneDenied: "earshot is not allowed to use the microphone. Tap Open Settings and turn on Microphone.",
+            .microphoneDenied: "SoundMargin is not allowed to use the microphone. Tap Open Settings and turn on Microphone.",
             .notEnoughSpace: "There is not enough free space to record. Free at least 200 MB and try again.",
-            .couldNotStartMicrophone: "earshot could not start the microphone. If a call is active, end it and try again.",
-            .couldNotCreateFolder: "earshot could not create the meeting folder.",
+            .couldNotStartMicrophone: "SoundMargin could not start the microphone. If a call is active, end it and try again.",
+            .couldNotCreateFolder: "SoundMargin could not create the meeting folder.",
         ]
         var all: [String] = []
         for notice in RecordingNotice.allCases {

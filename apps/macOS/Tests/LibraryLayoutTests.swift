@@ -179,7 +179,7 @@ extension LibraryLayoutTests {
         let (controller, library) = try await pane(folders, host: host, name: name)
         defer { library.releasePasteboardForTesting() }
         #expect(library.detailLinesForTesting().contains(
-            "This transcript was made before earshot transcribed calls from the mix, so some words may appear twice."))
+            "This transcript was made before SoundMargin transcribed calls from the mix, so some words may appear twice."))
         for width: CGFloat in [0, 200, 320, 600] {
             #expect(minimumHeight(controller, width: width) <= Self.detailBudget)
         }

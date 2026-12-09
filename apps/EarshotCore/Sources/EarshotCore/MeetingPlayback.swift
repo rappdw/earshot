@@ -31,7 +31,7 @@ public enum PlaybackRefusal: Error, Sendable, Equatable, CaseIterable {
     public var message: String {
         switch self {
         case .recordingInProgress: return "Playback is off while a recording is in progress."
-        case .couldNotStart: return "earshot could not play this recording."
+        case .couldNotStart: return "\(AppName.display) could not play this recording."
         }
     }
 }

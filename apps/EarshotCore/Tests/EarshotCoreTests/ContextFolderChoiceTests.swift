@@ -267,8 +267,8 @@ struct ContextFolderChoiceTests {
 
     @Test func refusalMessagesNameTheContexts() {
         let cases: [(ContextFolderRefusal, MeetingContext?, String)] = [
-            (.notWritable, .business, "earshot cannot write to this folder. Choose another folder."),
-            (.notKept, .business, "earshot could not keep access to this folder. Choose it again."),
+            (.notWritable, .business, "SoundMargin cannot write to this folder. Choose another folder."),
+            (.notKept, .business, "SoundMargin could not keep access to this folder. Choose it again."),
             (.inTrash, .business, "This folder is in the Trash. Choose another folder."),
             (.meetingsFolder, .business, "This is the meetings folder. Choose a folder of its own for Business meetings."),
             (.meetingsFolder, .personal, "This is the meetings folder. Choose a folder of its own for Personal meetings."),
@@ -286,7 +286,7 @@ struct ContextFolderChoiceTests {
             (.insideContextFolder(.business), .business,
              "This folder is inside the folder for Business meetings. Choose a folder outside it."),
             (.holdsOtherFolders, .business,
-             "This folder holds the meetings folder or another folder earshot uses. Choose another folder."),
+             "This folder holds the meetings folder or another folder SoundMargin uses. Choose another folder."),
             (.meetingsFolderOverlapsContext(.business), nil,
              "This folder overlaps the folder for Business meetings. Choose another meetings folder."),
         ]

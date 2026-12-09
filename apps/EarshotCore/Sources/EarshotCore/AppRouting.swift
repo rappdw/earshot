@@ -18,9 +18,9 @@ public enum SetupNotice: Sendable, Equatable {
         case .keychainUnavailable(let error):
             return error.messageWithHint
         case .meetingsFolderMissing:
-            return "Choose the folder where earshot keeps your meetings."
+            return "Choose the folder where \(AppName.display) keeps your meetings."
         case .meetingsFolderUnavailable:
-            return "earshot can no longer open the meetings folder. It may have been moved or deleted. Choose it again."
+            return "\(AppName.display) can no longer open the meetings folder. It may have been moved or deleted. Choose it again."
         }
     }
 }

@@ -13,9 +13,9 @@ import Testing
         #expect(!id.contains("$"))
     }
 
-    @Test func displayNameIsEarshot() {
+    @Test func displayNameIsSoundMargin() {
         let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String
-        #expect(name == "earshot")
+        #expect(name == "SoundMargin")
     }
 
     @Test func minimumOSIs26() {

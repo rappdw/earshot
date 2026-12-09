@@ -2,6 +2,11 @@
 
 ## What is here
 
+The apps are called SoundMargin since step 24x; the project, the repository and
+the command-line tool keep the name earshot. The Mac bundle is
+`SoundMargin.app`; targets, schemes, modules and bundle identifiers keep their
+names.
+
 Two SwiftUI apps: `EarshotiOS` (iPhone, iOS 26) and `EarshotMac` (macOS 26).
 Both link the local Swift package `EarshotCore` and compile the shared code in
 `Shared/Sources`. `project.yml` describes them for XcodeGen. The generated
@@ -79,9 +84,11 @@ a signed build by item 7 of the Mac section of `LIVE-CHECKLIST.md`.
 - App test code does not `import EarshotCore` or name its types. The test
   bundles reach it only through the host app, so app-layer types expose
   Foundation-typed seams for tests.
-- App icons are regenerated with `python3 -I apps/ci/app_icon.py --write`
-  after changing the script, never edited by hand. `make check` fails if a
-  set is incomplete or its images differ from the script.
+- App icons are made by `python3 -I apps/ci/app_icon.py --write` from
+  `apps/art/SoundMargin.png`, a copy of the operator's picture with the same
+  pixels and without its metadata record, which must not be edited, and never
+  edited by hand. `make check` fails if a set is incomplete or its images differ from what the
+  script makes from the picture.
 - Developer-only UI goes under `#if DEBUG`. `make check` refuses the Capture
   Spike names outside it.
 - Do not put a bundle id or team in `project.yml`. They come from the xcconfig

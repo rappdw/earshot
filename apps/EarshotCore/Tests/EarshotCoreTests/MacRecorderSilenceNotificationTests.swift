@@ -83,7 +83,7 @@ struct MacRecorderSilenceNotificationTests {
         h.recorder.followCallMicrophone()
         let warning = try #require(h.recorder.takeSilenceNotification())
         #expect(warning == .silentMicrophoneOtherInUse(deviceName: "Test Microphone", otherName: "USB Camera"))
-        #expect(warning.notificationBody == "Test Microphone has sent no sound for 30 seconds. Another app is using USB Camera. Open earshot in the menu bar to switch to it.")
+        #expect(warning.notificationBody == "Test Microphone has sent no sound for 30 seconds. Another app is using USB Camera. Open SoundMargin in the menu bar to switch to it.")
     }
 
     @Test func resetsForNextRecording() throws {

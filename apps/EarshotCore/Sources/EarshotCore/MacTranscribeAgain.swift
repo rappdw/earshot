@@ -13,7 +13,7 @@ public enum MacTranscribeAgain {
     public static let menuTitle = "Transcribe Again\u{2026}"
     public static let buttonTitle = "Transcribe Again"
     public static let offeredText =
-        "This transcript was made before earshot transcribed calls from the mix, so some words may appear twice."
+        "This transcript was made before \(AppName.display) transcribed calls from the mix, so some words may appear twice."
     public static let requestedText =
         "Transcribing again from the mix. The earlier transcript is shown until the new one is ready."
     public static let earlierSummaryText =
@@ -61,7 +61,7 @@ public enum MacTranscribeAgain {
 
     public static func confirmationMessage(count: Int, anyNotes: Bool) -> String {
         if count <= 1 {
-            let base = "earshot sends this call's two recordings to earmark again and makes a new transcript "
+            let base = "\(AppName.display) sends this call's two recordings to earmark again and makes a new transcript "
                 + "from them mixed together, so words both recordings caught appear once. The current "
                 + "transcript.json and transcript.md are kept in the meeting folder as earlier-transcript "
                 + "copies, and the new transcript replaces them when it is ready. Until then the current "
@@ -71,7 +71,7 @@ public enum MacTranscribeAgain {
                 + "transcript, so click Summarize again afterwards."
             return anyNotes ? base + notes : base
         }
-        let base = "earshot sends each call's two recordings to earmark again, one call at a time, and makes "
+        let base = "\(AppName.display) sends each call's two recordings to earmark again, one call at a time, and makes "
             + "new transcripts from them mixed together, so words both recordings caught appear once. Each "
             + "meeting's current transcript.json and transcript.md are kept in its folder as "
             + "earlier-transcript copies, and the new transcript replaces them when it is ready. Until then "
@@ -133,18 +133,18 @@ public enum MacTranscribeAgainError: Error, Sendable, Equatable, CaseIterable {
         case .notFound: return "This meeting is no longer in the meetings folder."
         case .stillRecording: return "This meeting is still being recorded. Try again when the recording has stopped."
         case .beingDelivered:
-            return "earshot is still moving this recording into the meetings folder. Try again in a moment."
+            return "\(AppName.display) is still moving this recording into the meetings folder. Try again in a moment."
         case .alreadyRequested: return "This meeting is already waiting to be transcribed again."
         case .noTranscript: return "This meeting has no transcript yet. Transcribe it from Pending."
         case .notACall: return "Only a call with both of its recordings can be transcribed again."
         case .alreadyFromMix: return "This meeting's transcript is already made from the mix."
         case .unreadableTranscript:
-            return "This meeting's transcript could not be read, so earshot did not change it."
+            return "This meeting's transcript could not be read, so \(AppName.display) did not change it."
         case .beingTranscribed: return "This meeting is being transcribed. Try again when it is finished."
         case .beingSummarized: return "This meeting is being summarized. Try again when it is finished."
-        case .couldNotKeep: return "earshot could not keep a copy of the transcript, so nothing was changed."
+        case .couldNotKeep: return "\(AppName.display) could not keep a copy of the transcript, so nothing was changed."
         case .couldNotStart:
-            return "earshot could not mark this meeting to be transcribed again. Its transcript was not changed."
+            return "\(AppName.display) could not mark this meeting to be transcribed again. Its transcript was not changed."
         }
     }
 }

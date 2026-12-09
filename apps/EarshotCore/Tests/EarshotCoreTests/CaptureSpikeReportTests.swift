@@ -30,7 +30,7 @@ struct CaptureSpikeReportTests {
         let r = goodCall()
         #expect(r.passed)
         #expect(r.render().split(separator: "\n").map(String.init) == [
-            "earshot capture spike",
+            "SoundMargin capture spike",
             "app: 0.1.0 (1)",
             "macOS: Version 26.0",
             "mode: call",

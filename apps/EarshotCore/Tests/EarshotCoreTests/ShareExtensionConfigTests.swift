@@ -74,7 +74,7 @@ struct ShareExtensionConfigTests {
         let hits = lines.enumerated().filter { $0.element.contains("INFOPLIST_KEY_CFBundleDisplayName") }
         #expect(hits.count == 1, "no target sets its own name")
         let hit = try #require(hits.first)
-        #expect(hit.element == "    INFOPLIST_KEY_CFBundleDisplayName: \(ShareText.appName)", "project level, the app's name")
+        #expect(hit.element == "    INFOPLIST_KEY_CFBundleDisplayName: \(AppName.display)", "project level, the app's name")
         let targets = try #require(lines.firstIndex { $0 == "targets:" })
         #expect(hit.offset < targets)
         for file in ["iOS/Support/Info.plist", "iOS/Support/EarshotShare-Info.plist"] {

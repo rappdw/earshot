@@ -10,7 +10,7 @@ import Testing
     private static let tokenText = "test-token-not-real-0024"
     private static let first = "000000000001"
     private static let moveBusy = "This meeting is being changed. Try again in a moment."
-    private static let importBusy = "earshot is importing a meeting. Try again when the import is finished."
+    private static let importBusy = "SoundMargin is importing a meeting. Try again when the import is finished."
 
     private struct Folders {
         let base: URL

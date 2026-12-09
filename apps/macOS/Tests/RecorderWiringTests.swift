@@ -144,7 +144,7 @@ import Testing
         model.failNextStartForTesting(microphoneName: "USB Camera")
         await model.startTapped()
         #expect(model.activityName == "idle")
-        #expect(model.startErrorText == "The microphone \"USB Camera\" is not connected. Connect it, or choose another one in earshot's Settings. Nothing was recorded.")
+        #expect(model.startErrorText == "The microphone \"USB Camera\" is not connected. Connect it, or choose another one in SoundMargin's Settings. Nothing was recorded.")
         #expect(folders.stagedFolders().isEmpty)
         // The next start works and clears the message.
         await model.startTapped()
@@ -190,7 +190,7 @@ import Testing
         let second = MacRecorderModel.forTesting(staging: folders.staging, meetingsRoot: folders.root,
                                                  defaultContext: "business")
         await second.launch()
-        #expect(second.noticeText == "A recording that was cut short when earshot closed has been saved.")
+        #expect(second.noticeText == "A recording that was cut short when SoundMargin closed has been saved.")
         let folder = try folders.delivered(in: "business")
         #expect(folders.names(folder) == ["far_remote.flac", "meeting.json", "near_me.flac"])
         let record = try folders.record(in: folder)
@@ -221,7 +221,7 @@ import Testing
         }
         #expect(model.waitingCount == 1)
         #expect(model.folderUnavailable)
-        #expect(model.noticeText == "earshot cannot find the meetings folder. Your recording is kept in earshot until you choose the folder again.")
+        #expect(model.noticeText == "SoundMargin cannot find the meetings folder. Your recording is kept in SoundMargin until you choose the folder again.")
         #expect(folders.names(folders.root).isEmpty)
     }
 

@@ -12,19 +12,19 @@ public enum MacMeetingMoveError: Error, Sendable, Equatable, CaseIterable {
         case .alreadyThere: return "This meeting is already there."
         case .stillRecording: return "This meeting is still being recorded. Try again when the recording has stopped."
         case .beingDelivered:
-            return "earshot is still moving this recording into the meetings folder. Try again in a moment."
+            return "\(AppName.display) is still moving this recording into the meetings folder. Try again in a moment."
         case .reservedName:
             return "A meeting folder named business or personal cannot go directly in the meetings folder."
         case .nameTaken: return "A folder with the same name is already there. Neither folder was changed."
         case .beingTranscribed: return "This meeting is being transcribed. Try again when it is finished."
         case .beingSummarized: return "This meeting is being summarized. Try again when it is finished."
         case .otherVolume:
-            return "That folder is on another disk, so earshot cannot move the meeting there safely. Nothing was changed."
-        case .couldNotMove: return "earshot could not move the meeting. Nothing was changed."
-        case .beingImported: return "earshot is importing a meeting. Try again when the import is finished."
+            return "That folder is on another disk, so \(AppName.display) cannot move the meeting there safely. Nothing was changed."
+        case .couldNotMove: return "\(AppName.display) could not move the meeting. Nothing was changed."
+        case .beingImported: return "\(AppName.display) is importing a meeting. Try again when the import is finished."
         case .beingChanged: return "This meeting is being changed. Try again in a moment."
         case .destinationUnavailable:
-            return "The folder for that context cannot be found. Reconnect its disk, or choose the folder again in earshot's Settings. Nothing was changed."
+            return "The folder for that context cannot be found. Reconnect its disk, or choose the folder again in \(AppName.display)'s Settings. Nothing was changed."
         }
     }
 }

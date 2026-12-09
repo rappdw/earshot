@@ -13,6 +13,7 @@ import Testing
         #expect(!text.isEmpty)
         #expect(text.lowercased().contains("microphone"))
         #expect(!text.contains("\u{2014}"))
+        #expect(text.hasPrefix("SoundMargin "))
     }
 
     @Test func manifestDeclaresDiskSpace() throws {

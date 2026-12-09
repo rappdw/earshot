@@ -32,7 +32,7 @@ struct ShareOptionsSheet: View {
             choices = found
             includeAudio = found.hasAudio
         }
-        .alert("earshot could not share this meeting", isPresented: alertShown) {
+        .alert("\(AppInfo.displayName) could not share this meeting", isPresented: alertShown) {
             Button("OK") {}
         } message: {
             Text(verbatim: alertText ?? "")
@@ -117,7 +117,7 @@ struct ShareOptionsSheet: View {
                 let controller = ShareSheet.makeController(items: urls) { shareCompleted() }
                 if !ShareSheet.present(controller) {
                     await share.finished()
-                    alertText = "earshot could not open the share sheet."
+                    alertText = "\(AppInfo.displayName) could not open the share sheet."
                 }
             }
         }

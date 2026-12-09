@@ -220,7 +220,7 @@ struct PhoneTranscriberResultTests {
         #expect(!FileManager.default.fileExists(atPath: folder.fileURL(".earmark.json").path))
         #expect(h.notices.map(\.identifier) == ["earshot.transcript." + key])
         #expect(TranscriptReadyNotice.title == "Transcript ready")
-        #expect(TranscriptReadyNotice.body == "A recording has been transcribed. Open earshot to read it.")
+        #expect(TranscriptReadyNotice.body == "A recording has been transcribed. Open SoundMargin to read it.")
     }
 
     @Test func roomEvenWhenRecordIsUnreadable() async throws {

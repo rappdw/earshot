@@ -43,17 +43,17 @@ public enum EarlierMeetingsText {
         "There are no meetings in earlier \(context.title) folders to move."
     }
 
-    /// "Earlier Business folder ~/Old is on another disk, so earshot cannot move its meetings.
+    /// "Earlier Business folder ~/Old is on another disk, so SoundMargin cannot move its meetings.
     /// Move them in Finder."
     public static func otherVolumeLine(context: MeetingContext, displayPath: String) -> String {
-        "Earlier \(context.title) folder \(displayPath) is on another disk, so earshot cannot move "
+        "Earlier \(context.title) folder \(displayPath) is on another disk, so \(AppName.display) cannot move "
             + "its meetings. Move them in Finder."
     }
 
-    public static let stoppedForImport = "earshot started importing a meeting, so the rest were not moved. "
+    public static let stoppedForImport = "\(AppName.display) started importing a meeting, so the rest were not moved. "
         + "Choose Move Meetings Here\u{2026} again when the import is finished."
 
     public static let stoppedCancelled = "The rest were not moved."
 
-    public static let couldNotRead = "earshot could not read the earlier folders. Nothing was changed."
+    public static let couldNotRead = "\(AppName.display) could not read the earlier folders. Nothing was changed."
 }

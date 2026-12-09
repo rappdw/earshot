@@ -11,7 +11,7 @@ public protocol BackgroundUploading: Sendable {
 /// shows on the lock screen.
 public struct TranscriptReadyNotice: Sendable, Equatable {
     public static let title = "Transcript ready"
-    public static let body = "A recording has been transcribed. Open earshot to read it."
+    public static let body = "A recording has been transcribed. Open \(AppName.display) to read it."
     public static let identifierPrefix = "earshot.transcript."
 
     /// identifierPrefix + the job's request key.

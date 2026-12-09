@@ -228,6 +228,6 @@ import EarshotCore
 
     @Test func refusalMessages() {
         #expect(PlaybackRefusal.recordingInProgress.message == "Playback is off while a recording is in progress.")
-        #expect(PlaybackRefusal.couldNotStart.message == "earshot could not play this recording.")
+        #expect(PlaybackRefusal.couldNotStart.message == "SoundMargin could not play this recording.")
     }
 }

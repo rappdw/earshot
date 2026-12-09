@@ -10,6 +10,12 @@ older items), so each can be traced to its plan in `apps/steps/`.
 Sub-bullets and code blocks inside an item are indented under its `- [ ]`
 line, so only item lines start at the left margin.
 
+Since step 24x the apps are called SoundMargin. In sections written before it,
+an expected result that quotes earshot as a name, a label or a message on
+screen reads as SoundMargin, and the icon is the SoundMargin picture (green
+bars and three light lines on dark blue-green). Identifiers (bundle IDs, the
+`earshot` log subsystem, `.earshotmeeting`) keep their names.
+
 ## iPhone (gate G4)
 
 One sitting of about 8.5 hours on one day, including a 2-hour recording (part
@@ -556,7 +562,7 @@ device gets its own earmark token; never use or revoke the operator token.
       Covers: step 08, step 09.
 - [ ] **4.** Clean start. Quit any earshot (menu-bar item > Quit earshot). In
       Finder, Go > Go to Folder… `~/Library/Containers`, move the folder named
-      earshot (Finder may show `EarshotMac` or `<prefix>.earshot.mac`) to the
+      earshot (Finder shows `SoundMargin` or `<prefix>.earshot.mac`) to the
       Trash, allowing it if macOS asks. In Terminal: `tccutil reset All
       <prefix>.earshot.mac`. Do `RELEASE.md` section 7.1 if not done. → no
       earshot container; `tccutil` reports the reset (if it refuses the form,
@@ -595,8 +601,8 @@ arguments, earmark up.
       `roundTripSaveReadReplaceDelete`, `storedItemIsDeviceOnly` and
       `storedItemUsesTheAppIDGroup` run (not skipped) and pass. Product >
       Show Build Folder in Finder, then
-      `codesign -d --entitlements - --xml <Products/Debug/EarshotMac.app> | plutil -p -`
-      and `ls <Products/Debug/EarshotMac.app>/Contents/embedded.provisionprofile`.
+      `codesign -d --entitlements - --xml <Products/Debug/SoundMargin.app> | plutil -p -`
+      and `ls <Products/Debug/SoundMargin.app>/Contents/embedded.provisionprofile`.
       → `com.apple.application-identifier` is `<team ID>.<prefix>.earshot.mac`;
       `keychain-access-groups` lists exactly that one value; the profile file
       is listed. If the Keychain tests are skipped or fail, stop and report
@@ -607,7 +613,7 @@ arguments, earmark up.
       folder" with "Not chosen" and "Choose…", Check and Save; the menu bar,
       with that window frontmost, has a Debug menu that lists "Capture Spike…"
       (this Debug build only); Activity Monitor (View > Columns > Sandbox)
-      shows Yes for EarshotMac.
+      shows Yes for SoundMargin.
       Covers: step 10, M1, A3.
 - [ ] **9.** Turn Wi-Fi off (unplug Ethernet if used). Enter the earmark URL
       and the item 3 token, Check. → "Could not reach earmark at this address.
@@ -647,12 +653,13 @@ in the Keychain (replaced in item 15), earmark up.
       inside item 5's `.xcarchive`.
       Covers: RELEASE.
 - [ ] **14.** In a Terminal window you leave open until item 60: `nettop -L 0
-      -s 1 -n -p EarshotMac > ~/earshot-nettop.csv`. → it runs with no output.
+      -s 1 -n -p SoundMargin > ~/earshot-nettop.csv`. → it runs with no output.
       Covers: brief (no host but earmark), L15.
 - [ ] **15.** Open earshot. → the setup window as in item 8; menu-bar
       waveform; Activity Monitor Sandbox Yes; the Dock (while it runs), Finder
-      (Applications) and Launchpad show the dot-and-arcs icon in the system's
-      rounded shape, not a blank or generic one; with the earshot window
+      (Applications) and Launchpad show the SoundMargin icon (green bars and three
+      light lines on dark blue-green) in the system's rounded shape, not a
+      blank or generic one; with the earshot window
       frontmost the menu bar has no Debug menu, and Option-Command-R opens
       nothing. Choose… → the panel opens in `~/Notes/meetings` with New
       Folder; choose `~/Notes/meetings`. Enter the URL and the item 3 token
@@ -1005,9 +1012,8 @@ network.
       `printf hello > ~/Downloads/x.earshotmeeting; open
       ~/Downloads/x.earshotmeeting` → the same kind of message, nothing added.
       Covers: I6.
-- [ ] **57.** Finder > Get Info on the `.earshotmeeting`. → Kind "earshot
-      meeting"; Open with shows earshot as the default (report the name Finder
-      shows, earshot or EarshotMac).
+- [ ] **57.** Finder > Get Info on the `.earshotmeeting`. → Kind "SoundMargin
+      meeting"; Open with shows SoundMargin as the default.
       Covers: I7.
 
 ### I. The long recording (about 2.5 hours)
@@ -1058,12 +1064,12 @@ Starts with: `alex-mac-2` stored; nettop still logging.
           f = line.rstrip("\n").split(",")
           if len(f) < 2 or not f[1]: continue
           if re.match(r"(tcp|udp)[46] ", f[1]):
-              if cur and cur.startswith("EarshotMac."):
+              if cur and cur.startswith("SoundMargin."):
                   peer = f[1].split("<->")[-1]
                   if "*" not in peer: seen.add(peer)
           else:
               cur = f[1]; procs.add(cur)
-      print("launches:", len([p for p in procs if p.startswith("EarshotMac.")]))
+      print("launches:", len([p for p in procs if p.startswith("SoundMargin.")]))
       print("\n".join(sorted(seen)) or "no connections recorded")' ~/earshot-nettop.csv
       dscacheutil -q host -a name <earmark-host>
       ```
@@ -2279,3 +2285,72 @@ set-up earshot from a build before step 24v. `APPLE-SETUP.md` section 10
       open earshot and wait until it is done. → One item for the video,
       not two. Open earshot between the two shares on a second try (so the
       first is already a meeting). → Still one item.
+
+## Step 24x: SoundMargin name and icon
+
+Run with TestFlight builds from the step 24x commit, installed over builds
+from before it, against the Spark. Console filter: subsystem `earshot`
+(unchanged). Do `RELEASE.md` section 3a first (it renames the App Store
+Connect records).
+
+iPhone:
+
+- [ ] **X-I1. Update in place.** Install the 24x build over the old one from
+  TestFlight. → The Home screen shows the new icon (green bars and three
+  light lines on dark blue-green, rounded by the system) labelled
+  "SoundMargin". Open it. → The library with every meeting, no setup screen;
+  Settings shows the same earmark address and "A token is stored on this
+  device." Record ten seconds, stop. → No microphone prompt; it uploads and
+  transcribes.
+- [ ] **X-I2. Settings app.** Settings > Privacy & Security > Microphone. →
+  "SoundMargin", on. Settings > Notifications. → "SoundMargin" with the new
+  icon. Report any place that shows "earshot" or "EarshotiOS".
+- [ ] **X-I3. Share sheet.** In Safari share a YouTube video. → The share
+  sheet offers "SoundMargin" with the new icon. Send. → "Sent to earmark.
+  Open SoundMargin to see the transcript when it is ready."
+- [ ] **X-I4. Notification.** Lock the phone while that link transcribes. →
+  The notification shows the new icon and "A link has been transcribed.
+  Open SoundMargin to read it."
+- [ ] **X-I5. TestFlight.** After RELEASE section 3a. → TestFlight lists the
+  app as "SoundMargin" (or the name you had to use).
+
+Mac:
+
+- [ ] **X-M1. Update in place.** Quit the running app. TestFlight > the Mac
+  app > Update. → In Finder > Applications there is "SoundMargin" and no
+  "EarshotMac" or "earshot". Report what you saw. If the old one is still
+  there, quit both, move the old `EarshotMac` app to the Trash, then continue. If
+  you ever ran an Xcode build, Product > Clean Build Folder once. Open
+  SoundMargin. → The menu-bar waveform; the library window titled
+  "SoundMargin" with every meeting; Cmd-, shows the same meetings folder and
+  "A token is stored on this device."
+- [ ] **X-M2. Names.** → The bold app menu says "SoundMargin"; it has "About
+  SoundMargin" and "Quit SoundMargin"; About shows the new icon and version
+  0.1.0. The menu-bar window's buttons say "Open SoundMargin" and "Quit
+  SoundMargin". Cmd-Tab and Activity Monitor show "SoundMargin" (Activity
+  Monitor's Sandbox column Yes).
+- [ ] **X-M3. The icon's look.** Look at the Dock (while it runs), Finder >
+  Applications in icon view and in list view, Launchpad or Apps, Cmd-Tab and
+  Get Info. → The picture fills Apple's rounded shape like Apple's own
+  apps, with no grey plate behind a smaller picture and no hard square
+  corners. In list view (16 points) report whether the bars and lines can be
+  told apart. Report the display (Retina or not).
+- [ ] **X-M4. Permissions kept.** Start a Call recording with a call playing,
+  speak, stop after 30 s. → No microphone or system audio prompt; both
+  channels recorded; the transcript arrives and its notification shows the
+  new icon and "SoundMargin". System Settings > Privacy & Security >
+  Microphone, and Screen & System Audio Recording. → "SoundMargin" listed
+  and on. System Settings > Notifications. → "SoundMargin".
+- [ ] **X-M5. The meeting file type.** Finder > Get Info on a
+  `.earshotmeeting` file. → Kind "SoundMargin meeting"; Open with
+  "SoundMargin (default)". Double-click it. → The Import sheet in
+  SoundMargin; Cancel.
+- [ ] **X-M6. The menu bar item** is the waveform symbol as before (not the
+  new picture). With VoiceOver on (Cmd-F5), move to it. → It reads
+  "SoundMargin". Cmd-F5 off.
+- [ ] **X-M7. The prompts' new words (last; resets permissions).**
+  `tccutil reset All <prefix>.earshot.mac`. Start a Call recording. → The
+  microphone prompt reads "SoundMargin records your microphone so what you
+  say in a meeting can be transcribed." and the system audio prompt reads
+  "SoundMargin records the call audio playing on this Mac so the other side
+  of a meeting can be transcribed." Allow both; stop.

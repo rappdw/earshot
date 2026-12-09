@@ -15,7 +15,7 @@ public enum AudioRemovalError: Error, Sendable, Equatable, CaseIterable {
                 ? "This meeting is still being recorded. Try again when the recording has stopped."
                 : "This recording is still being saved. Try again when it is finished."
         case .beingDelivered:
-            return "earshot is still moving this recording into the meetings folder. Try again in a moment."
+            return "\(AppName.display) is still moving this recording into the meetings folder. Try again in a moment."
         case .beingTranscribed:
             return "This meeting is being transcribed. Try again when it is finished."
         case .beingShared:
@@ -25,7 +25,7 @@ public enum AudioRemovalError: Error, Sendable, Equatable, CaseIterable {
         case .noAudio:
             return "This meeting's audio was already removed."
         case .couldNotRemove:
-            return "earshot could not remove all of the recording's audio. Some of it may be left."
+            return "\(AppName.display) could not remove all of the recording's audio. Some of it may be left."
         }
     }
 }

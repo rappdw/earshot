@@ -17,7 +17,7 @@ struct SummaryStatusTests {
         #expect(SummaryStatus.queued.text == "Summary waiting")
         #expect(SummaryStatus.summarizing.text == "Summarizing")
         #expect(SummaryStatus.waitingForEarmark(.unreachable).text
-                == "Summary waiting for earmark. earshot tries again when you open it.")
+                == "Summary waiting for earmark. SoundMargin tries again when you open it.")
         #expect(SummaryStatus.waitingForEarmark(.tokenRejected).text
                 == "Summary waiting for earmark. It did not accept the token.")
         #expect(SummaryStatus.failed(.transcriptEmpty).text
@@ -55,7 +55,7 @@ struct SummaryStatusTests {
             return Expected(showsSummarize: false, isWorking: true, statusText: "Summarizing", failureLines: [])
         case .waitingForEarmark(.unreachable):
             return Expected(showsSummarize: true, isWorking: false,
-                            statusText: "Summary waiting for earmark. earshot tries again when you open it.",
+                            statusText: "Summary waiting for earmark. SoundMargin tries again when you open it.",
                             failureLines: [])
         case .waitingForEarmark(.tokenRejected):
             return Expected(showsSummarize: true, isWorking: false,
@@ -77,7 +77,7 @@ struct SummaryStatusTests {
                                            "There is nothing to summarize in this recording."])
         case .failed(.couldNotSave):
             return Expected(showsSummarize: true, isWorking: false, statusText: nil,
-                            failureLines: ["earshot could not save the summary.",
+                            failureLines: ["SoundMargin could not save the summary.",
                                            "Free some space and tap Summarize again."])
         case .failed(.unexpected):
             return Expected(showsSummarize: true, isWorking: false, statusText: nil,
@@ -112,7 +112,7 @@ struct SummaryStatusTests {
             (.transcriptUnreadable, "The transcript could not be read.", "Tap Summarize to try again."),
             (.transcriptEmpty, "The transcript has no text to summarize.",
              "There is nothing to summarize in this recording."),
-            (.couldNotSave, "earshot could not save the summary.", "Free some space and tap Summarize again."),
+            (.couldNotSave, "SoundMargin could not save the summary.", "Free some space and tap Summarize again."),
             (.unexpected, "Something went wrong.", "Tap Summarize to try again."),
         ]
         for (problem, message, hint) in local {

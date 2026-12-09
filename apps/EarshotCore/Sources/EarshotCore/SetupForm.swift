@@ -33,8 +33,8 @@ public enum SetupIssue: Error, Sendable, Equatable {
         case .token(let problem): return problem.message
         case .connection(let failure): return failure.message
         case .keychain(let error): return error.messageWithHint
-        case .meetingsFolderNotWritable: return "earshot cannot write to this folder. Choose another one."
-        case .meetingsFolderNotKept: return "earshot could not keep access to this folder. Choose it again."
+        case .meetingsFolderNotWritable: return "\(AppName.display) cannot write to this folder. Choose another one."
+        case .meetingsFolderNotKept: return "\(AppName.display) could not keep access to this folder. Choose it again."
         }
     }
 }

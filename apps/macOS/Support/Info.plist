@@ -5,16 +5,16 @@
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>earshot records your microphone so what you say in a meeting can be transcribed.</string>
+	<string>SoundMargin records your microphone so what you say in a meeting can be transcribed.</string>
 	<key>NSAudioCaptureUsageDescription</key>
-	<string>earshot records the call audio playing on this Mac so the other side of a meeting can be transcribed.</string>
+	<string>SoundMargin records the call audio playing on this Mac so the other side of a meeting can be transcribed.</string>
 	<key>UTExportedTypeDeclarations</key>
 	<array>
 		<dict>
 			<key>UTTypeIdentifier</key>
 			<string>$(EARSHOT_BUNDLE_ID_PREFIX).earshot.meeting-bundle</string>
 			<key>UTTypeDescription</key>
-			<string>earshot meeting</string>
+			<string>SoundMargin meeting</string>
 			<key>UTTypeConformsTo</key>
 			<array>
 				<string>public.data</string>
@@ -32,7 +32,7 @@
 	<array>
 		<dict>
 			<key>CFBundleTypeName</key>
-			<string>earshot meeting</string>
+			<string>SoundMargin meeting</string>
 			<key>CFBundleTypeRole</key>
 			<string>Viewer</string>
 			<key>LSHandlerRank</key>

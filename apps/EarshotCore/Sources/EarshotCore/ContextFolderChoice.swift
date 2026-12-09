@@ -18,9 +18,9 @@ public enum ContextFolderRefusal: Sendable, Equatable {
     public func message(for context: MeetingContext?) -> String {
         switch self {
         case .notWritable:
-            return "earshot cannot write to this folder. Choose another folder."
+            return "\(AppName.display) cannot write to this folder. Choose another folder."
         case .notKept:
-            return "earshot could not keep access to this folder. Choose it again."
+            return "\(AppName.display) could not keep access to this folder. Choose it again."
         case .inTrash:
             return "This folder is in the Trash. Choose another folder."
         case .meetingsFolder:
@@ -37,7 +37,7 @@ public enum ContextFolderRefusal: Sendable, Equatable {
         case .insideContextFolder(let inner):
             return "This folder is inside the folder for \(inner.title) meetings. Choose a folder outside it."
         case .holdsOtherFolders:
-            return "This folder holds the meetings folder or another folder earshot uses. Choose another folder."
+            return "This folder holds the meetings folder or another folder \(AppName.display) uses. Choose another folder."
         case .meetingsFolderOverlapsContext(let other):
             return "This folder overlaps the folder for \(other.title) meetings. Choose another meetings folder."
         }

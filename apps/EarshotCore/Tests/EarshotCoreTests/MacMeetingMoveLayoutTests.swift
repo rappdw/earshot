@@ -111,7 +111,7 @@ struct MacMeetingMoveLayoutTests {
         let m = mover(h, layout, script: script)
         await #expect(throws: MacMeetingMoveError.otherVolume) { try await m.move(key: name, to: .context(.business)) }
         #expect(MacMeetingMoveError.otherVolume.message
-                == "That folder is on another disk, so earshot cannot move the meeting there safely. Nothing was changed.")
+                == "That folder is on another disk, so SoundMargin cannot move the meeting there safely. Nothing was changed.")
         #expect(script.calls.count == 1)
         #expect(exists(folder.url))
         #expect(h.tree() == before)

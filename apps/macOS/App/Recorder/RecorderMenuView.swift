@@ -144,9 +144,9 @@ struct RecorderMenuView: View {
 
     private var footer: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Button("Open earshot") { showLibrary() }
+            Button("Open \(AppInfo.displayName)") { showLibrary() }
             SettingsLink { Text("Settings\u{2026}") }
-            Button("Quit earshot") { NSApp.terminate(nil) }
+            Button("Quit \(AppInfo.displayName)") { NSApp.terminate(nil) }
         }
     }
 

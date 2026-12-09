@@ -122,13 +122,13 @@ public enum MacPendingError: Error, Sendable, Equatable, CaseIterable {
         case .notFound: return "This meeting is no longer in the meetings folder."
         case .stillRecording: return "This meeting is still being recorded. Try again when the recording has stopped."
         case .beingDelivered:
-            return "earshot is still moving this recording into the meetings folder. Try again in a moment."
+            return "\(AppName.display) is still moving this recording into the meetings folder. Try again in a moment."
         case .beingTranscribed: return "This meeting is being transcribed. Try again when it is finished."
         case .alreadyTranscribed: return "This meeting already has a transcript."
         case .noAudio: return "This meeting has no recording to transcribe."
         case .ignored: return "This meeting is ignored. Click Stop Ignoring first."
-        case .couldNotIgnore: return "earshot could not mark this meeting as ignored."
-        case .couldNotStopIgnoring: return "earshot could not stop ignoring this meeting."
+        case .couldNotIgnore: return "\(AppName.display) could not mark this meeting as ignored."
+        case .couldNotStopIgnoring: return "\(AppName.display) could not stop ignoring this meeting."
         }
     }
 }

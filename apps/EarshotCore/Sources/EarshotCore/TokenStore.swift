@@ -26,9 +26,9 @@ public struct TokenStoreError: Error, Sendable, Equatable, CustomStringConvertib
 
     public var message: String {
         switch operation {
-        case .read: return "earshot could not read the token from the Keychain (error \(status))."
-        case .save: return "earshot could not save the token in the Keychain (error \(status))."
-        case .delete: return "earshot could not remove the token from the Keychain (error \(status))."
+        case .read: return "\(AppName.display) could not read the token from the Keychain (error \(status))."
+        case .save: return "\(AppName.display) could not save the token in the Keychain (error \(status))."
+        case .delete: return "\(AppName.display) could not remove the token from the Keychain (error \(status))."
         }
     }
 
@@ -46,7 +46,7 @@ extension TokenStoreError {
     public var hint: String? {
         switch status {
         case Self.missingEntitlement:
-            return "This copy of earshot is not allowed to use the Keychain. Install earshot through TestFlight."
+            return "This copy of \(AppName.display) is not allowed to use the Keychain. Install \(AppName.display) through TestFlight."
         case Self.interactionNotAllowed:
             return "Unlock this device, then try again."
         default:

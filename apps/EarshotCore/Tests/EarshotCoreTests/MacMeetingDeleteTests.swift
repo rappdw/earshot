@@ -208,12 +208,12 @@ struct MacMeetingDeleteTests {
         let expected: [MacMeetingEditError: String] = [
             .notFound: "This meeting is no longer in the meetings folder.",
             .stillRecording: "This meeting is still being recorded. Try again when the recording has stopped.",
-            .beingDelivered: "earshot is still moving this recording into the meetings folder. Try again in a moment.",
+            .beingDelivered: "SoundMargin is still moving this recording into the meetings folder. Try again in a moment.",
             .beingTranscribed: "This meeting is being transcribed. Try again when it is finished.",
             .noRecord: "This meeting's details could not be read, so it cannot be renamed.",
             .emptyTitle: "Enter a title.",
-            .couldNotSave: "earshot could not save the new title.",
-            .couldNotDelete: "earshot could not delete the meeting.",
+            .couldNotSave: "SoundMargin could not save the new title.",
+            .couldNotDelete: "SoundMargin could not delete the meeting.",
         ]
         #expect(expected.count == 8)
         for error in MacMeetingEditError.allCases {

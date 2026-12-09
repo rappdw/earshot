@@ -68,7 +68,7 @@ struct LinkPlanTests {
         #expect(LinkStatus.failed(.earmarkError(status: 500, detail: "boom")).text
                 == TranscriptionProblem.earmarkError(status: 500, detail: "boom").message)
         #expect(LinkStatus.failed(.unknownLanguage).text == TranscriptionProblem.unknownLanguage.message)
-        #expect(LinkStatus.failed(.couldNotSave).text == "earshot could not save the transcript.")
+        #expect(LinkStatus.failed(.couldNotSave).text == "SoundMargin could not save the transcript.")
         #expect(LinkStatus.failed(.unexpected).text == "Something went wrong. Tap Retry.")
         #expect(LinkStatus.failed(.lost).canRetry && LinkStatus.failed(.lost).isFailure)
         #expect(!LinkStatus.waiting.canRetry && !LinkStatus.waitingForEarmark(.unreachable).isFailure)
@@ -84,9 +84,9 @@ struct LinkPlanTests {
     @Test func addRefusalTexts() {
         #expect(LinkAddRefusal.invalid(.notHTTP).message == LinkInputProblem.notHTTP.message)
         #expect(LinkAddRefusal.alreadyListed.message == "This link is already in the list.")
-        #expect(LinkAddRefusal.notSetUp.message == "earshot is not connected to earmark yet. Open Settings first.")
+        #expect(LinkAddRefusal.notSetUp.message == "SoundMargin is not connected to earmark yet. Open Settings first.")
         #expect(LinkAddRefusal.unknownLanguage.message == TranscriptionProblem.unknownLanguage.message)
         #expect(LinkAddRefusal.couldNotSave.message
-                == "earshot could not save the link. Unlock the iPhone or free some space, then try again.")
+                == "SoundMargin could not save the link. Unlock the iPhone or free some space, then try again.")
     }
 }

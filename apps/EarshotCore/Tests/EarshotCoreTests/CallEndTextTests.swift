@@ -8,7 +8,7 @@ struct CallEndTextTests {
         #expect(CallEndText.stopButton == "Stop")
         #expect(CallEndText.keepButton == "Keep Recording")
         #expect(CallEndText.notificationTitle == "The call seems to have ended")
-        #expect(CallEndText.notificationBody == "earshot is still recording. Stop the recording, or keep recording?")
+        #expect(CallEndText.notificationBody == "SoundMargin is still recording. Stop the recording, or keep recording?")
         #expect(CallEndText.notificationID == "earshot-call-ended")
         #expect(CallEndText.categoryID == "earshot-call-ended")
         #expect(CallEndText.stopActionID == "earshot-call-end-stop")

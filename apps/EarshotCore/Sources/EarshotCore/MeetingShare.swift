@@ -1,7 +1,7 @@
 import Foundation
 
 public enum ShareFormat: String, Sendable, CaseIterable {
-    /// "Send to earshot on a Mac"
+    /// "Send to SoundMargin on a Mac"
     case bundle
     /// "Share as text"
     case text
@@ -41,7 +41,7 @@ public enum MeetingShareError: String, Error, Sendable, Equatable, CaseIterable 
         case .audioRemoved: return "The audio of this meeting has been removed. Turn off Include audio to send the rest."
         case .nothingToShare: return "There is no transcript or summary to share yet."
         case .tooLarge: return "This meeting is too large to send. Turn off Include audio and try again."
-        case .couldNotPrepare: return "earshot could not prepare the file. Free some space and try again."
+        case .couldNotPrepare: return "\(AppName.display) could not prepare the file. Free some space and try again."
         }
     }
 }
@@ -61,8 +61,8 @@ public struct SharePackage: Sendable, Equatable {
 
 /// Fixed texts of the options sheet.
 public enum MeetingShareText {
-    public static let bundleTitle = "Send to earshot on a Mac"
-    public static let bundleDetail = "One file that earshot on a Mac imports, with the transcript and the summary."
+    public static let bundleTitle = "Send to \(AppName.display) on a Mac"
+    public static let bundleDetail = "One file that \(AppName.display) on a Mac imports, with the transcript and the summary."
     public static let includeAudio = "Include audio"
     public static let textTitle = "Share as text"
     public static let textDetail = "The transcript and the summary as Markdown files."

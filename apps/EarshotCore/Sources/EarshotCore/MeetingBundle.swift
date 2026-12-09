@@ -97,18 +97,18 @@ public enum MeetingBundleError: Error, Sendable, Equatable, CustomStringConverti
 
     public var description: String {
         switch self {
-        case .notABundle(let r): return "this file is not an earshot meeting bundle (\(r))"
-        case .unsupported(let r): return "this bundle uses a ZIP feature earshot does not read (\(r))"
+        case .notABundle(let r): return "this file is not a \(AppName.display) meeting bundle (\(r))"
+        case .unsupported(let r): return "this bundle uses a ZIP feature \(AppName.display) does not read (\(r))"
         case .unsafePath: return "this bundle has a file outside its meeting folder"
         case .invalidFolderName: return "this bundle's folder name is not a meeting name"
-        case .unknownFile: return "this bundle holds a file earshot does not import"
+        case .unknownFile: return "this bundle holds a file \(AppName.display) does not import"
         case .duplicateEntry(let f): return "this bundle holds \(f.rawValue) twice"
         case .conflictingAudio(let c): return "this bundle holds two audio files for the \(c.rawValue) channel"
         case .compressed(let f): return "\(f.rawValue) in this bundle is compressed"
         case .encrypted(let f): return "\(f.rawValue) in this bundle is encrypted"
         case .crcMismatch(let f): return "\(f.rawValue) in this bundle is damaged"
         case .entryTooLarge(let f): return "\(f.rawValue) is larger than a bundle allows"
-        case .totalTooLarge: return "this bundle is larger than earshot allows"
+        case .totalTooLarge: return "this bundle is larger than \(AppName.display) allows"
         case .tooManyEntries: return "this bundle holds too many files"
         case .missingRecord: return "this bundle has no meeting.json"
         case .unreadableRecord(let r): return "this bundle's meeting.json cannot be read (\(r))"

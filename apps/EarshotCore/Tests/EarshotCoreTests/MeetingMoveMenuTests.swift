@@ -47,16 +47,16 @@ struct MeetingMoveMenuTests {
             .notFound: "This meeting is no longer in the meetings folder.",
             .alreadyThere: "This meeting is already there.",
             .stillRecording: "This meeting is still being recorded. Try again when the recording has stopped.",
-            .beingDelivered: "earshot is still moving this recording into the meetings folder. Try again in a moment.",
+            .beingDelivered: "SoundMargin is still moving this recording into the meetings folder. Try again in a moment.",
             .reservedName: "A meeting folder named business or personal cannot go directly in the meetings folder.",
             .nameTaken: "A folder with the same name is already there. Neither folder was changed.",
             .beingTranscribed: "This meeting is being transcribed. Try again when it is finished.",
             .beingSummarized: "This meeting is being summarized. Try again when it is finished.",
-            .otherVolume: "That folder is on another disk, so earshot cannot move the meeting there safely. Nothing was changed.",
-            .couldNotMove: "earshot could not move the meeting. Nothing was changed.",
-            .beingImported: "earshot is importing a meeting. Try again when the import is finished.",
+            .otherVolume: "That folder is on another disk, so SoundMargin cannot move the meeting there safely. Nothing was changed.",
+            .couldNotMove: "SoundMargin could not move the meeting. Nothing was changed.",
+            .beingImported: "SoundMargin is importing a meeting. Try again when the import is finished.",
             .beingChanged: "This meeting is being changed. Try again in a moment.",
-            .destinationUnavailable: "The folder for that context cannot be found. Reconnect its disk, or choose the folder again in earshot's Settings. Nothing was changed.",
+            .destinationUnavailable: "The folder for that context cannot be found. Reconnect its disk, or choose the folder again in SoundMargin's Settings. Nothing was changed.",
         ]
         #expect(Set(MacMeetingMoveError.allCases) == Set(expected.keys))
         for (error, text) in expected { #expect(error.message == text) }

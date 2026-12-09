@@ -316,7 +316,7 @@ import Testing
         await library.refreshAndWaitForTesting()
         let moved = await library.moveAndWaitForTesting(["personal/" + name], to: "business")
         #expect(!moved)
-        #expect(library.message == "The folder for that context cannot be found. Reconnect its disk, or choose the folder again in earshot's Settings. Nothing was changed.")
+        #expect(library.message == "The folder for that context cannot be found. Reconnect its disk, or choose the folder again in SoundMargin's Settings. Nothing was changed.")
         #expect(FileManager.default.fileExists(atPath: url.path))
     }
 
@@ -576,8 +576,8 @@ import Testing
             ("personal", insideWork,
              "This folder is inside the folder for Business meetings. Choose a folder outside it."),
             ("business", folders.base,
-             "This folder holds the meetings folder or another folder earshot uses. Choose another folder."),
-            ("business", readOnly, "earshot cannot write to this folder. Choose another folder."),
+             "This folder holds the meetings folder or another folder SoundMargin uses. Choose another folder."),
+            ("business", readOnly, "SoundMargin cannot write to this folder. Choose another folder."),
         ]
         for (context, folder, message) in cases {
             #expect(choose(access, context, folder, folders) == message)
@@ -638,7 +638,7 @@ import Testing
         let model = await makeRecorder(folders, access: access)
         #expect(model.chooseDestinationForTesting("business"))
         await model.startTapped()
-        #expect(model.startErrorText == "The Business folder cannot be found. Reconnect its disk, or choose another folder for Business in earshot's Settings. Nothing was recorded.")
+        #expect(model.startErrorText == "The Business folder cannot be found. Reconnect its disk, or choose another folder for Business in SoundMargin's Settings. Nothing was recorded.")
         #expect(model.activityName == "idle")
         #expect(folders.names(folders.staging).isEmpty)
         await record(model, to: "personal", title: "P")
@@ -674,7 +674,7 @@ import Testing
         model.pushForTesting(seconds: 1)
         try FileManager.default.removeItem(at: folders.work)
         await model.stopTapped()
-        let waiting = "A recording is kept in earshot because its folder cannot be found. earshot moves it there when the folder is back, or after you choose the folder again in Settings."
+        let waiting = "A recording is kept in SoundMargin because its folder cannot be found. SoundMargin moves it there when the folder is back, or after you choose the folder again in Settings."
         #expect(model.noticeText?.contains(waiting) == true)
         #expect(model.waitingCount == 1)
 

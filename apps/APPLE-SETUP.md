@@ -1,6 +1,6 @@
 # Apple setup runbook
 
-One-time setup to build the earshot Mac and iPhone apps from Xcode and run
+One-time setup to build the SoundMargin Mac and iPhone apps from Xcode and run
 them on your own devices. Nothing here sends meeting data anywhere. Apple sees
 your Apple Account, your devices' identifiers when you register them, and the
 app binary you upload to TestFlight. It never sees audio, transcripts or
@@ -57,7 +57,7 @@ a development install last a year.
    the same network. Wireless pairing without a cable needs iOS 27 or later
    (Device Hub > + > Pair Nearby Device…).
 
-## 4. Signing the earshot apps
+## 4. Signing the SoundMargin apps
 
 When the Xcode projects land in `apps/`:
 
@@ -78,7 +78,7 @@ expires a year later. Rebuild from Xcode once a year to renew it.
 
 ## 5. TestFlight
 
-earshot is installed through TestFlight on both the Mac and the iPhone
+SoundMargin is installed through TestFlight on both the Mac and the iPhone
 (design decision 6). [`RELEASE.md`](RELEASE.md) sections 4 and 7 have the
 steps. Archiving and uploading sends only
 the app binary (not your data) to App Store Connect, and you install it
@@ -114,14 +114,14 @@ and it uses no iCloud Drive or CloudKit. Two settings are still yours:
   (Finder > the phone > Back up all of the data on your iPhone to this Mac,
   with Encrypt local backup ticked).
 - When sharing from the app, use **AirDrop** or **Save to Files > On My
-  iPhone**. The share sheet offers AirDrop and Save to Files only (earshot
+  iPhone**. The share sheet offers AirDrop and Save to Files only (SoundMargin
   hides the rest it can). In Save to Files choose On My iPhone, not iCloud
   Drive. Other apps' share extensions may still appear and can send a file
   off the phone.
 
-earshot keeps its meetings and its settings (the earmark address, your name,
+SoundMargin keeps its meetings and its settings (the earmark address, your name,
 the glossary) in folders marked to stay out of iCloud and Finder backups, and
-the token in a device-only Keychain item. Links shared to earshot from the
+the token in a device-only Keychain item. Links shared to SoundMargin from the
 share sheet wait in a folder of the App Group that is also excluded from
 backup; the share setup the extension needs sits in a device-only Keychain
 item, like the token. Checklist item 41 checks the backup. A file saved to
@@ -146,21 +146,21 @@ The meetings folder is yours to choose; the default is `~/Notes/meetings`, the
 command-line tool's folder. Do not choose a folder inside iCloud Drive, or
 inside Desktop or Documents while System Settings > [your name] > iCloud >
 Drive > Desktop & Documents Folders is on. Meetings in those places would go
-to iCloud. earshot does not check. Time Machine to your own disk is fine.
+to iCloud. SoundMargin does not check. Time Machine to your own disk is fine.
 
 The same applies to a folder you choose for Business or Personal in
-earshot's Settings. It can be anywhere on the Mac, but not in iCloud Drive,
-and not in Desktop or Documents with that setting on. earshot does not
+SoundMargin's Settings. It can be anywhere on the Mac, but not in iCloud Drive,
+and not in Desktop or Documents with that setting on. SoundMargin does not
 check. A folder on another disk works, but Move to cannot move a meeting
 onto it from this disk. Use Finder for that.
 
-earshot's settings, unfinished recordings and upload copies are in
+SoundMargin's settings, unfinished recordings and upload copies are in
 `~/Library/Containers/<prefix>.earshot.mac`. The token is a device-only
 Keychain item.
 
 ## 10. App Group and share extension (gate G8)
 
-The iPhone app now has a share extension (step 24v), so that earshot appears
+The iPhone app now has a share extension (step 24v), so that SoundMargin appears
 in the share sheet for a link. The extension and the app share a small
 folder (an App Group) and the earmark token (a Keychain group). Register
 them once, before you build or archive the iPhone app from step 24v on.
@@ -176,6 +176,9 @@ Membership.
 | The Keychain group (no registration) | `<Team ID>.<prefix>.earshot.ios`, the app's own app ID |
 
 You need the Account Holder or Admin role.
+
+The descriptions below (`earshot iPhone`, `earshot share`) are labels in your
+portal. New records may say SoundMargin; existing ones need no change.
 
 1. **Register the App Group.** developer.apple.com > Account >
    Certificates, Identifiers & Profiles > Identifiers > + > **App Groups** >
@@ -194,7 +197,7 @@ You need the Account Holder or Admin role.
 4. **Keychain group.** Nothing to register. The group is the iPhone app's own
    app ID, the same idea as the Mac app's group (section 4), so the token
    stays where it is stored now.
-5. **Provisioning.** earshot uses automatic signing, and Xcode-managed
+5. **Provisioning.** SoundMargin uses automatic signing, and Xcode-managed
    profiles do not appear in the portal: Xcode makes new ones the first
    time it builds step 24v's targets. If you ever made a profile by hand
    for `<prefix>.earshot.ios`, Profiles will show it as Invalid after step
@@ -206,9 +209,9 @@ You need the Account Holder or Admin role.
    `group.<prefix>.earshot.ios` assigned, and the App Groups list shows the
    group. Then tell the main session "G8 done".
 
-7. **earshot in the share sheet.** In Safari tap Share. If earshot is not in
+7. **SoundMargin in the share sheet.** In Safari tap Share. If SoundMargin is not in
    the row of apps, scroll to More and turn it on (or add it to Favorites).
-   Open earshot once after installing the update: until it has been opened,
-   the extension says "Open earshot first, then share the link again."
+   Open SoundMargin once after installing the update: until it has been opened,
+   the extension says "Open SoundMargin first, then share the link again."
 
 Do not add iCloud, Push Notifications or any other capability to either ID.

@@ -87,6 +87,6 @@ public enum ContextFolderNotice {
     /// Shown while a finished recording waits for a chosen folder that cannot
     /// be reached. MacRecordingNotice.waitingForContextFolder shows it.
     public static let waitingForContextFolder =
-        "A recording is kept in earshot because its folder cannot be found. "
-        + "earshot moves it there when the folder is back, or after you choose the folder again in Settings."
+        "A recording is kept in \(AppName.display) because its folder cannot be found. "
+        + "\(AppName.display) moves it there when the folder is back, or after you choose the folder again in Settings."
 }

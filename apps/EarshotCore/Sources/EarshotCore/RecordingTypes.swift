@@ -39,15 +39,15 @@ public enum RecordingNotice: String, Sendable, CaseIterable {
         case .tapResumeAfterInterruption:
             return "Recording is paused because another app used the microphone. Tap Resume to continue."
         case .couldNotResume:
-            return "earshot could not restart the microphone. It tries again when you open earshot, or tap Resume."
+            return "\(AppName.display) could not restart the microphone. It tries again when you open \(AppName.display), or tap Resume."
         case .storageLow:
-            return "Storage is almost full. earshot stops the recording before it runs out."
+            return "Storage is almost full. \(AppName.display) stops the recording before it runs out."
         case .stoppedLowStorage:
             return "The recording stopped because storage is almost full. What was recorded is saved."
         case .stoppedRecorderFailed:
             return "The recording stopped because the microphone or the file failed. What was recorded is saved."
         case .recoveredAfterClose:
-            return "A recording that was cut short when earshot closed has been saved."
+            return "A recording that was cut short when \(AppName.display) closed has been saved."
         }
     }
 }
@@ -60,13 +60,13 @@ public enum RecordingStartError: Error, Sendable, Equatable, CustomStringConvert
         case .alreadyRecording:
             return "A recording is already running."
         case .microphoneDenied:
-            return "earshot is not allowed to use the microphone. Tap Open Settings and turn on Microphone."
+            return "\(AppName.display) is not allowed to use the microphone. Tap Open Settings and turn on Microphone."
         case .notEnoughSpace:
             return "There is not enough free space to record. Free at least 200 MB and try again."
         case .couldNotStartMicrophone:
-            return "earshot could not start the microphone. If a call is active, end it and try again."
+            return "\(AppName.display) could not start the microphone. If a call is active, end it and try again."
         case .couldNotCreateFolder:
-            return "earshot could not create the meeting folder."
+            return "\(AppName.display) could not create the meeting folder."
         }
     }
 

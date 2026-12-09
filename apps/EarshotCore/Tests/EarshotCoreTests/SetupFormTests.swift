@@ -195,7 +195,7 @@ struct SetupFormTests {
     @Test func folderFailureShowsMessageAndFolderChoiceClearsIt() throws {
         var f = filled(.firstRun, platform: .mac)
         f.meetingsFolderFailed(.meetingsFolderNotWritable)
-        #expect(f.message == "earshot cannot write to this folder. Choose another one.")
+        #expect(f.message == "SoundMargin cannot write to this folder. Choose another one.")
         f.chooseMeetingsFolder(path: "~/x", bookmark: Data([1]))
         #expect(f.message == nil)
     }

@@ -156,7 +156,7 @@ struct CallMixTranscriptTests {
         let doc = build(answer(mix: talk, far: remote, warnings: ["earmark said so"]), analysis: text)
         #expect(doc.warnings == ["earmark said so", TranscriptDocument.textOnlyWarning])
         #expect(TranscriptDocument.textOnlyWarning
-                == "earshot could not analyse the audio, so speakers were labelled from the text alone.")
+                == "SoundMargin could not analyse the audio, so speakers were labelled from the text alone.")
         #expect(build(answer(mix: talk, far: remote), analysis: yesEverywhere).warnings.isEmpty)
     }
 

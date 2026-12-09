@@ -79,7 +79,7 @@ struct LinkAddressTests {
         #expect(LinkInputProblem.empty.message == "Paste or type a link.")
         #expect(LinkInputProblem.tooLong.message
                 == "That link is too long. earmark takes links of up to 2048 characters.")
-        #expect(LinkInputProblem.notHTTP.message == "earshot sends links that start with https:// or http://.")
+        #expect(LinkInputProblem.notHTTP.message == "SoundMargin sends links that start with https:// or http://.")
         #expect(LinkInputProblem.notALink.message
                 == "That is not a whole link. Copy the link again and paste it here.")
     }

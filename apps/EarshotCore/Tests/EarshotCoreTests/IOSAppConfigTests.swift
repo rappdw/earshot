@@ -45,7 +45,7 @@ struct IOSAppConfigTests {
         #expect(!text.isEmpty)
         #expect(text.lowercased().contains("microphone"))
         #expect(!text.contains("\u{2014}"))
-        #expect(text == "earshot records the room through the microphone so your meeting can be transcribed.")
+        #expect(text == "SoundMargin records the room through the microphone so your meeting can be transcribed.")
     }
 
     @Test func privacyManifestDeclaresDiskSpace() throws {

@@ -56,6 +56,7 @@ the planner's job, written to `apps/steps/NN-<slug>.md`.
 | 24q | Warm the summary model | 24p, G6 | done |
 | 24r | Context folders: layout and keys | 24q | done |
 | 24r2 | Context folders: the Mac app | 24r | done |
+| 24w | Call microphone after Start | 24r2 | done |
 | 24s | Move a context's earlier meetings | 24r2 | todo |
 | 24u | Links: earmark client and iPhone library item | 24q, G7 | todo |
 | 24v | iPhone share extension | 24u, G8 | todo |
@@ -81,7 +82,7 @@ never as part of a step.
 | G4a | The iPhone checks deferred or failed in the 2026-12-04 G4 sitting (listed in "G4 sitting record") pass on a TestFlight build, after issues #48 to #53 are dealt with | operator | waiting |
 | G5 | The Mac section of `apps/LIVE-CHECKLIST.md` passes on a TestFlight build | operator | waiting |
 | G6 | earmark's `POST /v1/summaries/warm` (contract 1.4, earmark step 42, `e0ca8be`) is live on the Spark: `GET /v1/whoami` says `"1.4"` and the route answers 202. The 1.4 text is already in `apps/contract/api-v1.md`. The operator ran both requests on 2026-12-08 after rebuilding the image: `"1.4"` and 202. Step 24q (issue #54) depends on it | operator | done |
-| G7 | earmark ships `POST /v1/links` (contract 1.5, agreed with earmark on 2026-12-08): on the Spark `GET /v1/whoami` says `"1.5"` and the route answers 202; `apps/contract/api-v1.md` is replaced with the 1.5 text. Steps 24u and 24v wait on it | earmark, then operator and main session | waiting |
+| G7 | earmark ships `POST /v1/links` (contract 1.5, agreed with earmark on 2026-12-08): on the Spark `GET /v1/whoami` says `"1.5"` and the route answers 202; `apps/contract/api-v1.md` is replaced with the 1.5 text. earmark shipped it as its step 43 (`ef8aecd`) and the text was vendored by #69. The operator redeployed the Spark and ran earmark's link check on 2026-12-08 (a YouTube video and an Apple Podcasts episode both transcribed) and said "flip G7". Steps 24u and 24v depend on it | earmark, then operator and main session | done |
 | G8 | The App Group and the share extension's App ID are registered in the Apple developer portal and the provisioning covers them, following the section step 24u adds to `apps/APPLE-SETUP.md`. Step 24v waits on it | operator | waiting |
 
 Status is `waiting` or `done`.
@@ -1846,6 +1847,72 @@ and the "Step 24r" section of `apps/LIVE-CHECKLIST.md`.
 under step 24r holds. The planner writes
 `apps/steps/24r2-context-folders-app.md` from Part B, corrected for what
 step 24r actually built, and says where it differs.
+
+## Step 24w: Call microphone after Start
+
+Added by the main session on 2026-12-09. The operator said "go fix the wrong
+mic selection issue" on 2026-12-08 and asked for it ahead of step 24s.
+
+**Finding.** The operator recorded a 31-minute Zoom call on 2026-12-08 while
+using an external webcam microphone in Zoom. `meeting.json` names the Mac's
+built-in microphone as the near device, the near file is digital silence
+from start to end, and the transcript holds the remote side only. earshot
+picks the microphone once, at Start (`resolveAtStart`, step 24n). On
+Automatic, when no call app holds a microphone at that moment, it falls back
+to the default input, and nothing looks again. The silent-microphone warning
+(step 24n) is shown only in the menu window, which was closed. The files do
+not say whether the setting was Automatic or an explicit choice, so both
+cases are covered below.
+
+**Goal.** A call recorded on Automatic ends up on the microphone the call
+app is using, even when the call app opens it after Start. Whatever the
+setting, the user is told where they will see it when their side of the call
+is not being heard, and can switch in one action.
+
+**Build.** EarshotCore (the rule for looking again and for switching, the
+texts), the Mac capture and recorder (`apps/macOS/App/Capture`, the recorder
+model, the menu window, notifications), tests, `apps/DESIGN.md` (section 4)
+and `apps/LIVE-CHECKLIST.md`.
+
+**Acceptance.**
+- Call mode, microphone setting Automatic, and Start found no call
+  microphone: earshot keeps looking while it records. When another app
+  starts using a pickable microphone, the recording switches to it, chosen
+  by step 24n's ordering.
+- Call mode, Automatic, and the microphone in use has been silent since
+  Start for the warning's 30 seconds while a call app is using a different
+  microphone: the recording switches to that one.
+- An explicit microphone choice is never switched by earshot on its own.
+  When it has been silent for 30 seconds and a call app is using a different
+  microphone, the warning names that microphone and offers one action that
+  switches this recording to it. The setting itself is not changed.
+- After a switch the recording stays on that microphone; it does not go
+  back and forth. A microphone that disappears is handled as now.
+- The near file stays one file whose timeline matches the far file sample
+  for sample, as now. Time before the switch is kept as recorded or filled
+  with silence; the planner says which and why. Nothing recorded on the far
+  channel is lost or shifted by a switch.
+- `meeting.json` names the microphone the recording ended on. Whether an
+  earlier microphone is also recorded is the planner's choice; any new field
+  is additive.
+- The menu window's line says what happened in plain words: which
+  microphone the recording moved to, in place of "No call microphone
+  found".
+- The silent-microphone warning is also posted as a notification, once per
+  recording, with the same meaning as the line in the menu window. When
+  notifications are not allowed, the line still shows, as now.
+- What other apps are doing is held in memory for the choice only, as step
+  24n says: never stored, never logged, never shown beyond a microphone's
+  name.
+- The planner says how earshot looks again (a Core Audio listener or a
+  timer), what it costs, and that it stops when the recording stops.
+- In-person recordings and the iPhone are unchanged.
+- No new entitlement, no new dependency.
+- App test code does not import EarshotCore (DEBUG seams only).
+- `make check` passes. `apps/LIVE-CHECKLIST.md` gains a "Step 24w" section
+  with the device checks, including: press Record before joining a call
+  with the lid closed and an external microphone; and an explicit choice of
+  a microphone that is silent.
 
 ## Step 24s: Move a context's earlier meetings
 

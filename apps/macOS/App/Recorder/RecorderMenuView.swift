@@ -70,6 +70,11 @@ struct RecorderMenuView: View {
                         .foregroundStyle(.orange)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                if let name = recorder.microphoneOfferName {
+                    Button(MacRecordingWarning.switchButtonTitle(deviceName: name)) {
+                        Task { await recorder.useOfferedMicrophone() }
+                    }
+                }
                 Button("Stop") { Task { await recorder.stopTapped() } }
                     .disabled(!recorder.canStop)
             }

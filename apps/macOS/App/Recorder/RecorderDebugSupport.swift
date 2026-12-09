@@ -21,6 +21,15 @@ final class MeetingsRootBox {
     init(_ url: URL?) { self.url = url }
 }
 
+/// The silence notifications a test model recorded (bodies only).
+final class SilenceNotificationBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: [String] = []
+
+    func add(_ body: String) { lock.withLock { stored.append(body) } }
+    var bodies: [String] { lock.withLock { stored } }
+}
+
 /// A MacCaptureInput that feeds 48 kHz sine waves through the real
 /// RecorderChannelOutput and resampler, so a test exercises the whole path from
 /// the capture's samples to the files without a microphone.
@@ -32,8 +41,45 @@ final class SyntheticCaptureInput: MacCaptureInput, @unchecked Sendable {
     private var positions: [MeetingChannel: Int] = [:]
     private var scripted: MacRecordingStartError?
     private var scriptedNotice: CallMicrophoneNotice?
+    private var sink: (any MacCaptureSink)?
+    private var otherAppMicrophone: String?
+    private var switchScripted = false
 
     init() {}
+
+    /// While a name is set, another app is using a microphone of that name.
+    func setOtherAppMicrophone(_ name: String?) { lock.withLock { otherAppMicrophone = name } }
+
+    /// The next switchMicrophone returns false without touching the sink.
+    func failNextSwitch() { lock.withLock { switchScripted = true } }
+
+    func audioActivity() -> AudioActivitySnapshot {
+        guard let name = lock.withLock({ otherAppMicrophone }) else { return .empty }
+        let devices = [
+            AudioDeviceInfo(objectID: 1, uid: "test-microphone", name: "Test Microphone", inputStreamCount: 1),
+            AudioDeviceInfo(objectID: 2, uid: name, name: name, inputStreamCount: 1),
+        ]
+        let process = AudioProcessInputUse(pid: 2, isRunningInput: true, isRunningOutput: true,
+                                           inputDevices: [ReportedAudioDevice(uid: name)])
+        return AudioActivitySnapshot(processes: [process], devices: devices, defaultUID: "test-microphone",
+                                     ownPID: 1)
+    }
+
+    func switchMicrophone(to device: AudioDeviceInfo) -> Bool {
+        let step = lock.withLock { () -> (fail: Bool, old: RecorderChannelOutput?, sink: (any MacCaptureSink)?) in
+            let fail = switchScripted
+            switchScripted = false
+            return (fail, outputs[.near], sink)
+        }
+        guard !step.fail, let old = step.old, let sink = step.sink,
+              let fresh = try? RecorderChannelOutput(channel: .near, inputRate: Self.rate, sink: sink) else {
+            return false
+        }
+        try? old.finish()
+        lock.withLock { outputs[.near] = fresh }
+        sink.nearSourceChanged(gapFrames: 0)
+        return true
+    }
 
     /// The next startCapture throws `error`.
     func failNextStart(with error: MacRecordingStartError) { lock.withLock { scripted = error } }
@@ -64,11 +110,13 @@ final class SyntheticCaptureInput: MacCaptureInput, @unchecked Sendable {
         let notice = lock.withLock { () -> CallMicrophoneNotice? in
             outputs = made
             positions = [:]
+            self.sink = sink
             let current = scriptedNotice
             scriptedNotice = nil
             return current
         }
-        return MacCaptureDevices(microphone: "Test Microphone", microphoneNotice: notice)
+        return MacCaptureDevices(microphone: "Test Microphone", microphoneNotice: notice,
+                                 microphoneUID: "test-microphone")
     }
 
     /// A sine for each track: near about 300 Hz, far about 1 kHz, amplitude 0.5.
@@ -125,6 +173,7 @@ extension MacRecorderModel {
         let context = defaultContext.flatMap { MeetingContext(rawValue: $0) }
         preferences.set(EarshotSettings(defaultContext: context).encoded(), forKey: PreferenceKey.settings)
         let input = SyntheticCaptureInput()
+        let silenceBox = SilenceNotificationBox()
         let logger = AppLogger.app("recording-test")
         let stagingFolder = MacRecordingStaging(url: staging)
         let recorder = MacRecorder(
@@ -149,8 +198,11 @@ extension MacRecorderModel {
             onFolderLost: {},
             microphonePermission: { .granted },
             requestMicrophone: {},
-            devices: { MicrophoneDevices(devices: [], defaultUID: nil) })
+            devices: { MicrophoneDevices(devices: [], defaultUID: nil) },
+            notifySilence: { silenceBox.add($0.notificationBody) })
         model.syntheticInput = input
+        model.silenceBox = silenceBox
+        model.followTicksEnabled = false
         model.meetingsRootBox = box
         model.testPreferences = preferences
         return model
@@ -207,6 +259,39 @@ extension MacRecorderModel {
     func setNextMicrophoneNoticeForTesting(severalInUse name: String) {
         syntheticInput?.noticeOnNextStart(severalInUse: name)
     }
+
+    /// Another app is using a microphone called `name` (nil: none is).
+    func setOtherAppMicrophoneForTesting(_ name: String?) {
+        syntheticInput?.setOtherAppMicrophone(name)
+    }
+
+    /// The next switch of microphone fails.
+    func failNextSwitchForTesting() { syntheticInput?.failNextSwitch() }
+
+    /// Runs one follow as a poll tick does and waits for it.
+    func followForTesting() async {
+        startFollowIfIdle()
+        await followTask?.value
+    }
+
+    /// Saves an explicit choice of the microphone `name`, as Settings does.
+    func setMicrophoneChoiceForTesting(deviceName name: String) {
+        guard let store = testPreferences else { return }
+        MicrophoneChoice.device(uid: name, name: name).save(to: store)
+    }
+
+    /// The stored explicit choice's device name, nil for Automatic.
+    var storedMicrophoneNameForTesting: String? {
+        guard let store = testPreferences else { return nil }
+        if case .device(_, let name) = MicrophoneChoice.load(from: store) { return name }
+        return nil
+    }
+
+    /// Waits for the silence notification a poll started, if any.
+    func settleSilenceNotificationForTesting() async { await silenceNotifyTask?.value }
+
+    /// The bodies of the silence notifications posted so far.
+    var silenceNotificationsForTesting: [String] { silenceBox?.bodies ?? [] }
 
     /// Drops the recorder and its input without stopping, as a crash would.
     func abandonForTesting() {

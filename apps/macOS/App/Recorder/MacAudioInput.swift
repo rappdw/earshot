@@ -26,7 +26,22 @@ final class MacAudioInput: MacCaptureInput, @unchecked Sendable {
         }
         lock.withLock { capture = started }
         return MacCaptureDevices(microphone: started.microphoneName,
-                                   microphoneNotice: started.microphoneNotice)
+                                 microphoneNotice: started.microphoneNotice,
+                                 microphoneUID: started.microphoneUID)
+    }
+
+    /// Reads the HAL now. Held by the caller for one decision only; never logged.
+    func audioActivity() -> AudioActivitySnapshot {
+        AudioActivitySnapshot(
+            processes: CoreAudioHAL.processInputUses(), devices: CoreAudioHAL.allDevices(),
+            defaultUID: CoreAudioHAL.defaultInputDevice().flatMap { try? CoreAudioHAL.deviceUID($0) },
+            ownPID: Int32(getpid()))
+    }
+
+    /// Blocking (see AudioCapture.switchMicrophone). False when not recording.
+    func switchMicrophone(to device: AudioDeviceInfo) -> Bool {
+        let current = lock.withLock { capture }
+        return current?.switchMicrophone(toUID: device.uid) ?? false
     }
 
     /// Stops the devices; the resampler tails reach the sink before this returns.

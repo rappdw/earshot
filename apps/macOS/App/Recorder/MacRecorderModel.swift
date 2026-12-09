@@ -38,6 +38,9 @@ final class MacRecorderModel {
     private(set) var microphoneNoticeText: String?
     /// The silent-microphone warning of the running recording, nil when there is none.
     private(set) var silenceWarningText: String?
+    /// Explicit choice, near silent, another app on a different microphone: the
+    /// microphone the "Switch to" button names. nil when there is no offer.
+    private(set) var microphoneOfferName: String?
     private(set) var microphoneSnapshot = MicrophoneDevices(devices: [], defaultUID: nil)
     private(set) var microphoneChoice: MicrophoneChoice
     /// The menu's microphone line; follows the form's mode.
@@ -69,6 +72,7 @@ final class MacRecorderModel {
     private let microphonePermission: @MainActor () -> MicrophonePermission
     private let requestMicrophone: @MainActor () async -> Void
     private let devices: @MainActor () -> MicrophoneDevices
+    private let notifySilence: @Sendable (MacRecordingWarning) async -> Void
 
     private struct PendingStop {
         let reason: RecordingStopReason
@@ -78,6 +82,8 @@ final class MacRecorderModel {
     @ObservationIgnored private var pollTask: Task<Void, Never>?
     @ObservationIgnored private var startTask: Task<Void, Never>?
     @ObservationIgnored private var stopTask: Task<Void, Never>?
+    @ObservationIgnored private(set) var silenceNotifyTask: Task<Void, Never>?
+    @ObservationIgnored private(set) var followTask: Task<Void, Never>?
     @ObservationIgnored private var deliveryTask: Task<Void, Never>?
     @ObservationIgnored private var deliverAgain = false
     @ObservationIgnored private var orphanNoticeShown = false
@@ -98,6 +104,11 @@ final class MacRecorderModel {
     @ObservationIgnored var meetingsRootBox: MeetingsRootBox?
     /// The preference store of a test model, so a test can change the settings.
     @ObservationIgnored var testPreferences: MemoryPreferenceStore?
+    /// False in a test model: the poll loop does not follow on its own, so a
+    /// test drives every follow through followForTesting().
+    @ObservationIgnored var followTicksEnabled = true
+    /// The silence notifications a test model recorded instead of posting.
+    @ObservationIgnored var silenceBox: SilenceNotificationBox?
     #endif
 
     /// The record panel's line for the selected Save to destination, or nil.
@@ -131,7 +142,8 @@ final class MacRecorderModel {
          onFolderLost: @escaping @MainActor () -> Void,
          microphonePermission: @escaping @MainActor () -> MicrophonePermission,
          requestMicrophone: @escaping @MainActor () async -> Void,
-         devices: @escaping @MainActor () -> MicrophoneDevices) {
+         devices: @escaping @MainActor () -> MicrophoneDevices,
+         notifySilence: @escaping @Sendable (MacRecordingWarning) async -> Void = { _ in }) {
         self.recorder = recorder
         self.staging = staging
         self.encoder = encoder
@@ -145,6 +157,7 @@ final class MacRecorderModel {
         self.microphonePermission = microphonePermission
         self.requestMicrophone = requestMicrophone
         self.devices = devices
+        self.notifySilence = notifySilence
         self.form = RecorderForm.initial(settings: StoredConfiguration.settings(in: preferences))
         self.microphoneChoice = MicrophoneChoice.load(from: preferences)
     }
@@ -169,7 +182,8 @@ final class MacRecorderModel {
             devices: {
                 let defaultUID = CoreAudioHAL.defaultInputDevice().flatMap { try? CoreAudioHAL.deviceUID($0) }
                 return MicrophoneDevices(devices: CoreAudioHAL.allDevices(), defaultUID: defaultUID)
-            })
+            },
+            notifySilence: { await MacNotifications.post(silence: $0) })
         relay.set(model)
         app.onMeetingsFolderAvailable = { [weak model] in
             Task { await model?.deliverPass() }
@@ -274,6 +288,7 @@ final class MacRecorderModel {
         startErrorText = nil
         microphoneNoticeText = nil
         silenceWarningText = nil
+        microphoneOfferName = nil
         eventNotice = nil
         pendingStop = nil
         var permission = microphonePermission()
@@ -331,8 +346,42 @@ final class MacRecorderModel {
                 guard !Task.isCancelled, let self else { return }
                 ticks += 1
                 self.pollOnce(checkInputs: ticks % 2 == 0)
+                // Every 4th tick: about every MacRecorder.followIntervalSeconds.
+                if ticks % (MacRecorder.followIntervalSeconds * 2) == 0, self.followsOnTick {
+                    self.startFollowIfIdle()
+                }
             }
         }
+    }
+
+    private var followsOnTick: Bool {
+        #if DEBUG
+        return followTicksEnabled
+        #else
+        return true
+        #endif
+    }
+
+    /// Asks the recorder to look at other apps' microphones (and switch) off the
+    /// main actor. One look at a time; the recorder decides whether to read the HAL.
+    func startFollowIfIdle() {
+        guard followTask == nil, case .recording = activity else { return }
+        let recorder = self.recorder
+        followTask = Task { [weak self] in
+            await Task.detached { recorder.followCallMicrophone() }.value
+            guard !Task.isCancelled, let self else { return }
+            self.followTask = nil
+            self.pollOnce(checkInputs: false)
+        }
+    }
+
+    /// The "Switch to" button: moves this recording to the offered microphone.
+    /// The stored setting is not changed.
+    func useOfferedMicrophone() async {
+        guard case .recording = activity else { return }
+        let recorder = self.recorder
+        _ = await Task.detached { recorder.useOfferedMicrophone() }.value
+        pollOnce(checkInputs: false)
     }
 
     func pollOnce(checkInputs: Bool) {
@@ -342,6 +391,12 @@ final class MacRecorderModel {
             let warning = status.silenceWarning?.message
             if warning != nil, silenceWarningText == nil { logger.info("near channel silent for 30 s") }
             silenceWarningText = warning
+            microphoneNoticeText = status.microphoneNotice?.message
+            microphoneOfferName = status.microphoneOffer
+            if let silence = recorder.takeSilenceNotification() {
+                let notify = notifySilence
+                silenceNotifyTask = Task { await notify(silence) }
+            }
         }
         if checkInputs { recorder.checkInputs() }
     }
@@ -381,6 +436,8 @@ final class MacRecorderModel {
         activity = .saving
         pollTask?.cancel()
         pollTask = nil
+        followTask?.cancel()
+        followTask = nil
         let recorder = self.recorder
         let encoder = self.encoder
         let zone = self.timeZone
@@ -410,6 +467,7 @@ final class MacRecorderModel {
         form.recordingEnded()
         microphoneNoticeText = nil
         silenceWarningText = nil
+        microphoneOfferName = nil
         activity = .idle
         if case .saved = outcome.result { onRecordingSaved?() }
     }

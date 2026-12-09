@@ -1,0 +1,22 @@
+{
+  "title": "The roadmap, explained",
+  "profile": "iphone",
+  "mode": "link",
+  "far_device": null,
+  "near_device": null,
+  "sample_rate": null,
+  "far_channels": null,
+  "near_channels": null,
+  "started_at": "2026-12-08T10:00:00+0100",
+  "ended_at": "2026-12-08T10:10:07+0100",
+  "duration_sec": 9,
+  "stop_reason": null,
+  "files": {
+    "far_remote": null,
+    "near_me": null,
+    "monitor_stereo": null
+  },
+  "context": "business",
+  "source_url": "https://youtu.be/k3Jx9Qp2LmA",
+  "source": "youtube"
+}

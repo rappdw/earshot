@@ -15,7 +15,7 @@ public struct MeetingShareChoices: Sendable, Equatable {
     public let canSendBundle: Bool
     /// MeetingAudio.find(.far) or (.near) is non-nil.
     public let hasAudio: Bool
-    /// transcript.json is a file and hasAudio is false.
+    /// transcript.json is a file, hasAudio is false and the meeting is not a link item.
     public let audioRemoved: Bool
     /// transcript.md or notes.md is a file.
     public let canShareText: Bool
@@ -106,7 +106,8 @@ public enum MeetingShare {
             canSendBundle: isFile(folder.fileURL(MeetingFolder.recordFileName))
                 && MeetingBundle.isValidFolderName(folder.name),
             hasAudio: hasAudio,
-            audioRemoved: isFile(folder.fileURL(MeetingFolder.transcriptJSONFileName)) && !hasAudio,
+            audioRemoved: isFile(folder.fileURL(MeetingFolder.transcriptJSONFileName)) && !hasAudio
+                && !(((try? folder.readRecord()) ?? nil)?.isLink ?? false),
             canShareText: isFile(folder.fileURL(MeetingFolder.transcriptMarkdownFileName))
                 || isFile(folder.fileURL(MeetingFolder.notesFileName)))
     }

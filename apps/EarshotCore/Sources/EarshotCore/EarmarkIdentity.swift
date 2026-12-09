@@ -66,6 +66,11 @@ public struct EarmarkAPIVersion: Sendable, Hashable, Comparable, CustomStringCon
 
     public var supportsSummaryWarm: Bool { self >= .summaryWarm }
 
+    /// The first version with POST /v1/links.
+    public static let links = EarmarkAPIVersion(major: 1, minor: 5)
+
+    public var supportsLinks: Bool { self >= .links }
+
     public static func < (a: EarmarkAPIVersion, b: EarmarkAPIVersion) -> Bool {
         (a.major, a.minor, a.patch) < (b.major, b.minor, b.patch)
     }
@@ -93,4 +98,20 @@ public struct CallsUnsupportedError: Error, Sendable, Equatable, CustomStringCon
         }
         return "earmark at this address did not say which API version it speaks. \(tail)"
     }
+}
+
+/// earmark cannot take a link: whoami was 404 or unreadable, its api_version
+/// is missing, not a version, or below 1.5, or POST /v1/links answered 404.
+/// Nothing was sent to /v1/links.
+public struct LinksUnsupportedError: Error, Sendable, Equatable, CustomStringConvertible {
+    public static let message = "This earmark cannot transcribe links yet. Update earmark, then tap Retry."
+
+    /// Parsed; nil when unknown. Never raw server text.
+    public let serverVersion: EarmarkAPIVersion?
+
+    public init(serverVersion: EarmarkAPIVersion?) {
+        self.serverVersion = serverVersion
+    }
+
+    public var description: String { Self.message }
 }

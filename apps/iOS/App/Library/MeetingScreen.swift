@@ -18,6 +18,16 @@ struct MeetingScreen: View {
     @State private var page: TranscriptPageResult?
     @State private var notes: LibraryModel.NotesResult?
     @State private var sharing: ShareTarget?
+    @State private var source = Source.unknown
+
+    /// What the screen shows where a recording's player is.
+    private enum Source: Equatable {
+        /// Not read yet: nothing is shown.
+        case unknown
+        case recording
+        /// A link item: its link, as text.
+        case link(String)
+    }
 
     private enum Tab: Hashable {
         case transcript
@@ -32,9 +42,7 @@ struct MeetingScreen: View {
             }
             .pickerStyle(.segmented)
             .padding()
-            PlaybackControls(model: playback)
-                .padding(.horizontal)
-                .padding(.bottom, 8)
+            sourceView
             switch tab {
             case .transcript:
                 transcriptContent
@@ -56,12 +64,40 @@ struct MeetingScreen: View {
         .sheet(item: $sharing) { target in
             ShareOptionsSheet(target: target)
         }
-        .task { playback.loadPhoneMeeting(folderName: route.folderName) }
+        .task {
+            if let link = await library.linkSource(folderName: route.folderName) {
+                source = .link(link)
+            } else {
+                source = .recording
+                playback.loadPhoneMeeting(folderName: route.folderName)
+            }
+        }
         .task { library.meetingOpened(folderName: route.folderName) }
         .onDisappear { playback.close(key: route.folderName) }
         .task { page = await transcriptions.transcriptPage(folderName: route.folderName) }
         .task(id: library.notesRevision[route.folderName] ?? 0) {
             notes = await library.notesText(folderName: route.folderName)
+        }
+    }
+
+    /// The player of a recording, or the link of a link item. The link is plain,
+    /// selectable text: never a Link, never opened.
+    @ViewBuilder private var sourceView: some View {
+        switch source {
+        case .unknown:
+            EmptyView()
+        case .recording:
+            PlaybackControls(model: playback)
+                .padding(.horizontal)
+                .padding(.bottom, 8)
+        case .link(let url):
+            Text(verbatim: LinkText.sourcePrefix + url)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .textSelection(.enabled)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal)
+                .padding(.bottom, 8)
         }
     }
 

@@ -132,3 +132,45 @@ public struct SummaryJob: JobSpec {
         text.unicodeScalars.allSatisfy(InitialPrompt.isPythonWhitespace)
     }
 }
+
+/// A finished link job: its job view (title, source, duration) and its transcript.
+public struct LinkResult: Sendable, Equatable {
+    public let job: EarmarkJob
+    public let transcript: EarmarkTranscript
+
+    public init(job: EarmarkJob, transcript: EarmarkTranscript) {
+        self.job = job
+        self.transcript = transcript
+    }
+}
+
+/// A link sent to POST /v1/links (contract section 19).
+public struct LinkJob: JobSpec {
+    public typealias Output = LinkResult
+    public let link: LinkAddress
+    public let options: LinkOptions
+
+    public init(link: LinkAddress, options: LinkOptions = LinkOptions()) {
+        self.link = link
+        self.options = options
+    }
+
+    public func requestKey() throws -> String {
+        let language = try WhisperLanguage.normalize(options.language)
+        return RequestKey.link(url: link.text, prompt: InitialPrompt.trim(options.initialPrompt).text,
+                               language: language)
+    }
+
+    public func submit(using client: EarmarkClient) async throws -> AcceptedJob {
+        try await client.submitLink(link, options: options)
+    }
+
+    /// GET /v1/jobs/{id}, then GET /v1/jobs/{id}/transcript?format=json.
+    public func fetch(_ id: JobID, using client: EarmarkClient) async throws -> LinkResult {
+        let job = try await client.job(id)
+        let transcript = try await client.transcript(id)
+        return LinkResult(job: job, transcript: transcript)
+    }
+
+    public func failure(for output: LinkResult) -> JobFailure? { nil }
+}

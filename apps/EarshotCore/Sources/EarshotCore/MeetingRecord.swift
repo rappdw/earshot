@@ -2,12 +2,15 @@ import Foundation
 
 public enum MeetingMode: Sendable, Equatable {
     case call, inPerson
+    /// A transcribed link: no recording, no audio (DESIGN 4.17).
+    case link
     case other(String)
 
     public init(rawValue: String) {
         switch rawValue {
         case "call": self = .call
         case "in-person": self = .inPerson
+        case "link": self = .link
         default: self = .other(rawValue)
         }
     }
@@ -16,6 +19,7 @@ public enum MeetingMode: Sendable, Equatable {
         switch self {
         case .call: return "call"
         case .inPerson: return "in-person"
+        case .link: return "link"
         case .other(let s): return s
         }
     }
@@ -95,6 +99,50 @@ public struct MeetingRecord: Sendable, Equatable {
 
     /// "context"
     public static let contextKey = "context"
+    /// "source_url": the link a link item was made from.
+    public static let sourceURLKey = "source_url"
+    /// "source": earmark's name for the kind of link (checked, see LinkMeeting.safeSource).
+    public static let sourceKey = "source"
+
+    /// mode is exactly "link".
+    public var isLink: Bool { modeText == "link" }
+
+    /// source_url when isLink and it is a string; else nil.
+    public var sourceURL: String? { isLink ? string(Self.sourceURLKey) : nil }
+
+    /// A link item (DESIGN 4.17): the CLI's fields in the CLI's order, those that
+    /// do not apply as null, then context (when given), source_url and source.
+    /// started_at is when the link was added, ended_at when the meeting was made.
+    public static func newLink(title: String, link: LinkAddress, source: String?, context: MeetingContext?,
+                               addedAt: Date, madeAt: Date, durationSeconds: Double?,
+                               timeZone: TimeZone) -> MeetingRecord {
+        var filesObject = JSONObject()
+        filesObject["far_remote"] = .null
+        filesObject["near_me"] = .null
+        filesObject["monitor_stereo"] = .null
+        var whole: Int?
+        if let durationSeconds, durationSeconds.isFinite, durationSeconds >= 0, durationSeconds < 1e15 {
+            whole = Int(durationSeconds.rounded(.down))
+        }
+        var o = JSONObject()
+        o["title"] = .string(withoutControls(title))
+        o["profile"] = .string("iphone")
+        o["mode"] = .string(MeetingMode.link.rawValue)
+        o["far_device"] = .null
+        o["near_device"] = .null
+        o["sample_rate"] = .null
+        o["far_channels"] = .null
+        o["near_channels"] = .null
+        o["started_at"] = .string(MeetingTime.cliTimestamp(addedAt, timeZone: timeZone))
+        o["ended_at"] = .string(MeetingTime.cliTimestamp(madeAt, timeZone: timeZone))
+        o["duration_sec"] = .optional(whole)
+        o["stop_reason"] = .null
+        o["files"] = .object(filesObject)
+        if let context { o[contextKey] = .string(context.rawValue) }
+        o[sourceURLKey] = .string(link.text)
+        o[sourceKey] = .optional(source)
+        return MeetingRecord(json: o)
+    }
 
     /// .business or .personal when "context" is exactly "business" or
     /// "personal"; nil otherwise.

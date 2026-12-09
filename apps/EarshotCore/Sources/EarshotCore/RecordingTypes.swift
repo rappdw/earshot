@@ -163,6 +163,14 @@ public enum PhoneMeetingsLocation {
         root.appendingPathComponent(uploadSentLogFileName)
     }
 
+    public static let linkLedgerFileName = ".earshot-links.json"
+
+    /// root/.earshot-links.json: the links not yet made into meetings. Hidden,
+    /// so the library never sees it.
+    public static func linkLedger(root: URL) -> URL {
+        root.appendingPathComponent(linkLedgerFileName)
+    }
+
     public static let summaryWarmStampFileName = ".earshot-summary-warm.json"
 
     /// root/.earshot-summary-warm.json. Hidden, so the library never sees it.

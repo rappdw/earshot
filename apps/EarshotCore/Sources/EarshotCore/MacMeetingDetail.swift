@@ -79,6 +79,8 @@ public struct MacMeetingDetail: Sendable, Equatable {
     public let transcribeAgain: MacTranscribeAgainState
     /// notes.md is still the summary of the transcript Transcribe Again replaced.
     public let summaryIsFromEarlierTranscript: Bool
+    /// The link a link item was made from (meeting.json source_url); nil for every other meeting.
+    public let sourceURL: String?
 
     /// Summarize is possible: there is a transcript and no Transcribe Again waits.
     public var canSummarize: Bool { transcript.hasTranscript && transcribeAgain.allowsSummarize }
@@ -142,6 +144,7 @@ public struct MacMeetingDetail: Sendable, Equatable {
             recordingPointer: RecordingPointer.line(for: folder.url), folderURL: folder.url,
             playbackFiles: MeetingPlaybackFiles.files(in: folder.url),
             transcribeAgain: MacTranscribeAgain.state(of: entry, origin: { origin }),
-            summaryIsFromEarlierTranscript: folder.summaryIsFromEarlierTranscript(readDocument))
+            summaryIsFromEarlierTranscript: folder.summaryIsFromEarlierTranscript(readDocument),
+            sourceURL: folder.linkSource())
     }
 }

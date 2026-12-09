@@ -154,3 +154,51 @@ onto it from this disk. Use Finder for that.
 earshot's settings, unfinished recordings and upload copies are in
 `~/Library/Containers/<prefix>.earshot.mac`. The token is a device-only
 Keychain item.
+
+## 10. App Group and share extension (gate G8)
+
+Step 24v adds a share extension to the iPhone app, so that earshot appears
+in the share sheet for a link. The extension and the app share a small
+folder (an App Group) and the earmark token (a Keychain group). Register
+them once, before step 24v is built. Nothing here sends meeting data
+anywhere. `<prefix>` is your `EARSHOT_BUNDLE_ID_PREFIX` from
+`apps/local.xcconfig`; your Team ID is on developer.apple.com > Account >
+Membership.
+
+| What | Identifier |
+|---|---|
+| The iPhone app (exists) | `<prefix>.earshot.ios` |
+| The share extension (new App ID) | `<prefix>.earshot.ios.share` |
+| The App Group (new) | `group.<prefix>.earshot.ios` |
+| The Keychain group (no registration) | `<Team ID>.<prefix>.earshot.ios`, the app's own app ID |
+
+You need the Account Holder or Admin role.
+
+1. **Register the App Group.** developer.apple.com > Account >
+   Certificates, Identifiers & Profiles > Identifiers > + > **App Groups** >
+   Continue. Description `earshot iPhone`, identifier
+   `group.<prefix>.earshot.ios`. Continue, then Register.
+2. **Give the iPhone app the group.** Identifiers > select
+   `<prefix>.earshot.ios` > tick **App Groups** > **Configure** > select
+   `group.<prefix>.earshot.ios` > Continue > Assign > Save, and Confirm if
+   asked. If the app's ID is not listed yet, build the app once from Xcode
+   (section 4) so that Xcode registers it.
+3. **Register the share extension's App ID.** Identifiers > + > **App IDs** >
+   Continue > **App** > Continue. Description `earshot share`, **Explicit**
+   Bundle ID `<prefix>.earshot.ios.share`. Under Capabilities tick **App
+   Groups**, Continue, Register. Then select the new ID, **Configure** App
+   Groups, select `group.<prefix>.earshot.ios`, Assign, Save.
+4. **Keychain group.** Nothing to register. The group is the iPhone app's own
+   app ID, the same idea as the Mac app's group (section 4), so the token
+   stays where it is stored now.
+5. **Provisioning.** earshot uses automatic signing, and Xcode-managed
+   profiles do not appear in the portal: Xcode makes new ones the first
+   time it builds step 24v's targets. If you ever made a profile by hand
+   for `<prefix>.earshot.ios`, Profiles will show it as Invalid after step
+   2: select it, Edit, Save, and download it again in Xcode.
+6. **Check.** Identifiers lists `<prefix>.earshot.ios` and
+   `<prefix>.earshot.ios.share`, each with App Groups enabled and
+   `group.<prefix>.earshot.ios` assigned, and the App Groups list shows the
+   group. Then tell the main session "G8 done".
+
+Do not add iCloud, Push Notifications or any other capability to either ID.

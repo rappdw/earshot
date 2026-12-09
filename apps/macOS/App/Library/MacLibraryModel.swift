@@ -104,6 +104,8 @@ final class MacLibraryModel {
         let transcribeAgain: MacTranscribeAgainState
         /// notes.md is still the summary of the transcript Transcribe Again replaced.
         let summaryIsFromEarlierTranscript: Bool
+        /// The link of a link item (DESIGN 4.17); nil for every other meeting.
+        let sourceText: String?
     }
 
     /// One entry of the Move to submenu. Foundation types only.
@@ -636,7 +638,8 @@ final class MacLibraryModel {
             hasTranscript: loaded.transcript.hasTranscript, hasNotes: loaded.notes.hasNotes,
             notices: loaded.notices, playbackFiles: loaded.playbackFiles, seekMap: loaded.transcript.seekMap,
             transcribeAgain: loaded.transcribeAgain,
-            summaryIsFromEarlierTranscript: loaded.summaryIsFromEarlierTranscript)
+            summaryIsFromEarlierTranscript: loaded.summaryIsFromEarlierTranscript,
+            sourceText: loaded.sourceURL)
     }
 
     /// The playback time of the timestamp at a UTF-16 index of the open

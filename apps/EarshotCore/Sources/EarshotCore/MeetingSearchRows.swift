@@ -15,9 +15,13 @@ public struct MeetingSearchRow: Sendable, Equatable, Identifiable {
     public let key: String
     /// The meeting's context; nil for the meetings folder itself and on the iPhone.
     public let context: MeetingContext?
+    /// The meeting is a link item: its title is shown on one line.
+    public let isLink: Bool
 
     public init(folderName: String, title: String, startedAt: Date?, snippet: String,
-                matchCount: Int, hasTranscript: Bool, key: String? = nil, context: MeetingContext? = nil) {
+                matchCount: Int, hasTranscript: Bool, key: String? = nil, context: MeetingContext? = nil,
+                isLink: Bool = false) {
+        self.isLink = isLink
         self.key = key ?? folderName
         self.context = context
         self.id = folderName
@@ -63,7 +67,8 @@ public enum MeetingSearchRows {
             return MeetingSearchRow(folderName: entry.folder.name, title: entry.title ?? entry.folder.name,
                                     startedAt: entry.startedAt, snippet: snippet,
                                     matchCount: result.hits.count, hasTranscript: entry.hasTranscript,
-                                    key: MacMeetingsLocation.key(for: entry), context: entry.context)
+                                    key: MacMeetingsLocation.key(for: entry), context: entry.context,
+                                    isLink: entry.mode == .link)
         }
     }
 

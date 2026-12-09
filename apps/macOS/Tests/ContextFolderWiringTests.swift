@@ -482,12 +482,11 @@ import Testing
         defer { StubURLProtocol.unregister(host: host) }
         let access = ContextFolderAccess.forTesting()
         #expect(choose(access, "business", folders.work, folders) == nil)
-        let name = "2026-11-28_100000_cli-call"
-        let url = folders.work.appendingPathComponent(name, isDirectory: true)
-        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-        try Data(#"{"title": "CLI call", "profile": "obsbot", "mode": "in-person"}"#.utf8)
-            .write(to: url.appendingPathComponent("meeting.json"))
-        try Data(repeating: 7, count: 4096).write(to: url.appendingPathComponent("far_remote.flac"))
+        // The app's own recording, delivered to the chosen folder: a pass takes it without being asked.
+        // (A meeting another tool wrote is left alone until the user takes it.)
+        let model = await makeRecorder(folders, access: access)
+        await record(model, to: "business", title: "Chosen")
+        let name = try #require(folders.names(folders.work).first)
         let library = makeLibrary(folders, host: host, access: access)
         defer { library.releasePasteboardForTesting() }
         await library.refreshAndWaitForTesting()

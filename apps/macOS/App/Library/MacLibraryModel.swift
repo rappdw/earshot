@@ -159,6 +159,8 @@ final class MacLibraryModel {
     @ObservationIgnored private var userSelectionChanges = 0
     /// Meetings a move, delete, Delete Recording or rename of this window is changing now.
     @ObservationIgnored private var busyKeys: Set<String> = []
+    /// True while moveEarlierMeetings runs. One run at a time, app-wide.
+    @ObservationIgnored private(set) var isMovingEarlierMeetings = false
     private var statuses: [String: SummaryStatus] = [:]
 
     @ObservationIgnored let transcription: MacTranscriptionModel
@@ -879,6 +881,10 @@ final class MacLibraryModel {
             message = MacMeetingMoveError.beingImported.message
             return false
         }
+        if isMovingEarlierMeetings {
+            message = MacMeetingMoveError.beingChanged.message
+            return false
+        }
         if !busyKeys.isDisjoint(with: keys) {
             message = MacMeetingMoveError.beingChanged.message
             return false
@@ -910,6 +916,57 @@ final class MacLibraryModel {
         if isSearching { await search() }
         busyKeys.subtract(keys)
         return report.refused.isEmpty && report.moved.allSatisfy { $0.recordUpdated }
+    }
+
+    // MARK: Move a context's earlier meetings
+
+    /// Moves every meeting from the reachable earlier folders of `context`
+    /// into its current folder, one at a time, with the same mover as Move to
+    /// (one rename each). Returns the text Settings shows. Never throws.
+    /// `progress(done, total)` runs on the main actor after each meeting.
+    func moveEarlierMeetings(of context: MeetingContext,
+                             progress: @escaping @MainActor (Int, Int) -> Void) async -> String {
+        if isMovingEarlierMeetings { return MacMeetingMoveError.beingChanged.message }
+        if isImporting() { return MacMeetingMoveError.beingImported.message }
+        // The context folders are resolved again, so a drive plugged in since the last scan counts.
+        guard let layout = scanLayoutProvider() else { return MacMeetingMoveError.notFound.message }
+        isMovingEarlierMeetings = true
+        let zone = timeZone
+        let home = MeetingsFolderAccess.realHomeDirectory()
+        let made = await Task.detached {
+            try? EarlierMeetingsPlan.make(layout: layout, context: context, timeZone: zone, home: home)
+        }.value
+        guard let plan = made else {
+            isMovingEarlierMeetings = false
+            return EarlierMeetingsText.couldNotRead
+        }
+        let planned = plan.keys
+        if !busyKeys.isDisjoint(with: planned) {
+            isMovingEarlierMeetings = false
+            return MacMeetingMoveError.beingChanged.message
+        }
+        busyKeys.formUnion(planned)
+        let before = selectedKeys
+        let mark = userSelectionChanges
+        let base = MacMeetingMover(
+            layout: layout, staging: MacRecordingStaging(applicationSupport: support), timeZone: timeZone,
+            clock: SystemClock(), transcriber: transcription.transcriber, summarizer: summarizer)
+        let mover = MacEarlierMeetingsMover(mover: base, layout: layout)
+        let importing = isImporting
+        let report = await Task.detached {
+            await mover.run(plan, isImporting: { await importing() },
+                            progress: { done, total in await progress(done, total) })
+        }.value
+        // Counts only: no title, key, path or folder name.
+        logger.info("earlier meetings moved \(report.movedCount) of \(report.total), refused \(report.refused.count), other disk \(report.otherVolumeFolders.count)")
+        if userSelectionChanges == mark { setSelection(many: report.followingSelection(before)) }
+        busyKeys.subtract(planned)
+        isMovingEarlierMeetings = false
+        refresh()
+        transcription.runPass()
+        runSummaryPass()
+        if isSearching { await search() }
+        return report.message
     }
 
     // MARK: Transcribe Again
@@ -977,6 +1034,10 @@ final class MacLibraryModel {
 
     // MARK: For the debug support
 
+    #if DEBUG
+    /// Sets the flag a run holds, so a test can see what it refuses.
+    func setMovingEarlierForTesting(_ on: Bool) { isMovingEarlierMeetings = on }
+    #endif
     var openDetailTask: Task<Void, Never>? { detailTask }
     var openRefreshTask: Task<Void, Never>? { refreshTask }
     func waitForTranscriberIdle() async { await transcription.transcriber.waitForIdle() }

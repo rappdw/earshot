@@ -1,4 +1,5 @@
 #if os(macOS)
+import EarshotCore
 import SwiftUI
 
 /// The Business and Personal folder rows of Settings' Folders section, the
@@ -14,12 +15,28 @@ struct ContextFoldersSection: View {
                     HStack {
                         Text(verbatim: line.path)
                         Button("Choose\u{2026}") { model.chooseContextFolder(line.id) }
+                            .disabled(model.isMovingEarlierMeetings)
                     }
                 }
                 if line.isMissing {
                     Text(SettingsViewModel.missingFolderText)
                         .font(.footnote)
                         .foregroundStyle(.red)
+                }
+                if model.canMoveEarlierMeetings, let text = line.earlierText {
+                    HStack {
+                        Text(verbatim: text)
+                            .font(.footnote)
+                        if model.movingContextName == line.id {
+                            ProgressView()
+                                .controlSize(.small)
+                            Text(verbatim: model.earlierMoveProgressText ?? "")
+                                .font(.footnote)
+                        } else {
+                            Button(EarlierMeetingsText.buttonTitle) { model.offerEarlierMove(line.id) }
+                                .disabled(model.isMovingEarlierMeetings)
+                        }
+                    }
                 }
             }
         }
@@ -29,6 +46,7 @@ struct ContextFoldersSection: View {
                     .fixedSize(horizontal: false, vertical: true)
                 Button("Remove") { model.removeEarlierFolder(id: line.id) }
                     .help(SettingsViewModel.removeHelpText)
+                    .disabled(model.isMovingEarlierMeetings)
             }
         }
         if let text = model.contextFolderMessage {

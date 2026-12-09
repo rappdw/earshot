@@ -803,6 +803,14 @@ Pinned by step 24r (context folders, operator decision 10; Mac only):
   no file is touched. A current folder, a
   standard folder, one that could not be listed and one that was not
   reachable are never dropped.
+- **Moving earlier meetings** (step 24s): Settings shows, under a context's
+  row, "<N> meetings in earlier folders" and Move Meetings Here… while its
+  reachable earlier folders hold meetings. N is counted by a scan of those
+  folders only. After a choice that changes a context's folder, and when the
+  button is pressed, a sheet asks "Move N existing <Context> meetings to
+  <name>?" with Move and Not Now, and says that meetings not moved stay in
+  the library where they are. While a move runs, the Folders section's
+  buttons are disabled. See 4.15.
 - **Logging.** Nothing about a context folder logs a path, a folder name, an
   id or a title: only fixed text and counts.
 - **Retention.** A pure rule over library entries and the current time: a
@@ -1696,6 +1704,46 @@ it. The iPhone has one folder and no move.
   moves loses its path: its next write fails and it stops; the job stays on
   earmark and is collected by running the command again on the new path.
   The app cannot see such a run, so it cannot refuse it.
+
+Pinned by step 24s (moving a context's earlier meetings). EarshotCore
+decides (`EarlierMeetings`, `EarlierMeetingsPlan`, `MacEarlierMeetingsMover`,
+`EarlierMeetingsReport`, `EarlierMeetingsText`); the app wires it.
+
+- **Scope.** Only the reachable earlier folders of one context
+  (`MeetingsLayout.earlierLocations`): the standard folder when the current
+  one is chosen, and the chosen earlier folders. A meeting is what the scan
+  counts (4.6). The current folder, the other context's folders and the top
+  level of the meetings folder are not read. An earlier folder that cannot be
+  reached is neither counted nor moved.
+- **Order.** Folders in layout order, meetings by folder name ascending.
+- **Each meeting goes through the mover above**, one `rename(2)`, so every
+  refusal and its order are the ones listed there. Nothing is copied,
+  deleted or removed: an emptied folder stays on disk, and a chosen one is
+  then dropped from the list (4.5).
+- **Whole refusals**, with nothing tried: the destination's current folder
+  cannot be reached, an import is writing (4.4), another run is going, or a
+  planned meeting is being changed by a rename, delete or move of the window.
+  The run asks again before each later meeting and stops between meetings,
+  leaving the rest where they are, when an import has begun or the task is
+  cancelled.
+- **Volumes.** An earlier folder whose `st_dev` differs from the
+  destination's is not tried. `EXDEV` from the first rename is the backstop.
+  Either way the folder gets one line saying to move its meetings in Finder,
+  never one line per meeting, and nothing in it is touched. Its meetings
+  count in N and not in M.
+- **The message** is always shown: "Moved M of N meetings to <folder name>."
+  (also for 1), then one line per refused meeting (title verbatim, reason),
+  one per moved meeting whose `meeting.json` still names the old context, one
+  per other-volume folder, and one stop line when it stopped between
+  meetings. With nothing to move it says so.
+- **Interruption.** Each meeting is in exactly one place at every moment, so
+  quitting or a crash between meetings loses nothing. Quit is not delayed.
+  The plan is made fresh from disk each run, so a second run takes only what
+  is left.
+- **One at a time.** One run at a time, app-wide, and Move to is refused
+  meanwhile ("This meeting is being changed. Try again in a moment.").
+- **Logging.** One line of counts: "earlier meetings moved M of N, refused R,
+  other disk F". No path, folder name, key or title.
 
 ### 4.16 Transcribe Again (Mac)
 

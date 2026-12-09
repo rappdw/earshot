@@ -40,6 +40,10 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate {
             library?.contextFoldersChanged()
             Task { await recorder?.deliverPass() }
         }
+        app.moveEarlierMeetings = { [weak library] context, progress in
+            await library?.moveEarlierMeetings(of: context, progress: progress)
+                ?? MacMeetingMoveError.notFound.message
+        }
         let playback = PlaybackModel(recordingInProgress: { [weak recorder] in
             recorder.map { $0.activity != .idle } ?? false
         })

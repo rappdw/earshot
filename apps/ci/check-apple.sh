@@ -152,9 +152,23 @@ UDID="$(xcrun simctl list --json devices available | python3 -I "${APPS}/ci/appl
 # ad-hoc signing does not give a Mac app the app identifier entitlement (only a
 # provisioning profile does), so its three Keychain tests are skipped here and
 # run in a team-signed run on the operator's Mac.
-echo "check-apple: testing EarshotiOS on simulator ${UDID} (ad-hoc signed)"
+#
+# The iPhone app and its share extension each hold the App Group and the shared
+# Keychain group (step 24v). Both need a team's provisioning profile, which this
+# run does not have (Xcode 27 already refused the Mac's Keychain group ad hoc,
+# step 24b). So this run signs every target from an empty entitlements file,
+# exactly what both were signed with before step 24v. The default Keychain
+# group is the app ID either way, so the simulator Keychain tests keep their
+# app identifier. The setting is given on the command line, so it applies to
+# the app, the extension and the test bundle alike. The two groups are checked
+# in the files by `make check` and on a device (apps/LIVE-CHECKLIST.md, step 24v).
+SIM_ENTITLEMENTS="${TMP}/simulator.entitlements"
+printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?>' \
+  '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">' \
+  '<plist version="1.0">' '<dict/>' '</plist>' > "${SIM_ENTITLEMENTS}"
+echo "check-apple: testing EarshotiOS on simulator ${UDID} (ad-hoc signed, empty entitlements)"
 run_tests EarshotiOS "id=${UDID}" CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- \
-  DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER=
+  DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= CODE_SIGN_ENTITLEMENTS="${SIM_ENTITLEMENTS}"
 
 echo "check-apple: testing EarshotMac (unsigned)"
 run_tests EarshotMac 'platform=macOS' CODE_SIGNING_ALLOWED=NO
@@ -191,6 +205,9 @@ echo "check-apple: checking the bundled privacy manifests"
 python3 -I "${APPS}/ci/apple_config.py" \
   --check-manifest "${DERIVED}/Build/Products/Release-iphoneos/EarshotiOS.app/PrivacyInfo.xcprivacy" \
   --platform iOS
+python3 -I "${APPS}/ci/apple_config.py" \
+  --check-manifest "${DERIVED}/Build/Products/Release-iphoneos/EarshotiOS.app/PlugIns/EarshotShare.appex/PrivacyInfo.xcprivacy" \
+  --platform iOSShare
 python3 -I "${APPS}/ci/apple_config.py" \
   --check-manifest "${MAC_APP}/Contents/Resources/PrivacyInfo.xcprivacy" --platform macOS
 

@@ -525,4 +525,18 @@ extension EarmarkClient {
         let response = try await send(prepared.request)
         return try acceptedLinkJob(from: response)
     }
+
+    /// POST /v1/links alone (no whoami), with `timeout` on the request: for the share
+    /// extension (DESIGN 4.18). Same answers as submitLink after its version check:
+    /// 404 -> LinksUnsupportedError(serverVersion: nil); other non-2xx -> EarmarkError
+    /// (token redacted); no answer -> EarmarkError(noResponse:) through send(_:).
+    /// Throws EarmarkRequestError.unknownLanguage before sending.
+    public func submitLinkDirectly(_ link: LinkAddress, options: LinkOptions = LinkOptions(),
+                                   timeout: TimeInterval) async throws -> AcceptedJob {
+        try Task.checkCancellation()
+        var prepared = try prepareLinkRequest(link, options: options).request
+        prepared.timeout = timeout
+        let response = try await send(prepared)
+        return try acceptedLinkJob(from: response)
+    }
 }

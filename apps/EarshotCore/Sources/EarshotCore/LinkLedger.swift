@@ -159,7 +159,7 @@ public final class LinkLedger: @unchecked Sendable {
 
     // MARK: File
 
-    private static func isUUID(_ text: String) -> Bool {
+    static func isUUID(_ text: String) -> Bool {
         let scalars = Array(text.unicodeScalars)
         guard scalars.count == 36 else { return false }
         for (index, scalar) in scalars.enumerated() {

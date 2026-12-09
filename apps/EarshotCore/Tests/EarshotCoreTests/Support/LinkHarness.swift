@@ -180,7 +180,8 @@ final class LinkHarness: @unchecked Sendable {
 
     func transcriber(policy: JobRunnerPolicy = JobRunnerPolicy(),
                      clock clockOverride: (any Clock)? = nil,
-                     transport transportOverride: (any HTTPTransport)? = nil) -> LinkTranscriber {
+                     transport transportOverride: (any HTTPTransport)? = nil,
+                     shareInbox: ShareInbox? = nil) -> LinkTranscriber {
         LinkTranscriber(environment: LinkTranscriberEnvironment(
             root: root, clock: clockOverride ?? clock, timeZone: Self.berlin, policy: policy,
             logger: AppLogger(category: "links", sink: sink),
@@ -210,7 +211,8 @@ final class LinkHarness: @unchecked Sendable {
                     return protectHook
                 }
                 hook?(url)
-            }))
+            },
+            shareInbox: shareInbox))
     }
 
     // MARK: Files

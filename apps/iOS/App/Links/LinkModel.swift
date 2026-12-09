@@ -89,7 +89,8 @@ final class LinkModel {
             deletions: transcriptions.deletions,
             filesChanged: { folderName in await relay.filesChanged(folderName) },
             warmSummaryModel: { trigger in _ = warmer.fire(trigger) },
-            protectFolder: { folder in try DeviceFileProtection.protectFolder(folder) })
+            protectFolder: { folder in try DeviceFileProtection.protectFolder(folder) },
+            shareInbox: SharedContainer.inbox())
         let model = LinkModel(tracker: LinkTranscriber(environment: environment), root: root, needsSetup: true)
         relay.set(model)
         return model
@@ -149,6 +150,20 @@ final class LinkModel {
         guard !needsSetup || app?.screen == .ready else { return }
         let tracker = self.tracker
         Task { await tracker.runPass() }
+    }
+
+    /// Publishes the share setup for the share extension (or removes it) from what the app shows:
+    /// .ready -> true, the setup and folder screens -> false, loading or no app -> nil. Does
+    /// nothing in tests (needsSetup false). The Keychain call runs off the main actor.
+    func syncShareSetup() {
+        guard needsSetup else { return }
+        let ready: Bool?
+        switch app?.screen {
+        case .ready?: ready = true
+        case .setup?, .chooseMeetingsFolder?: ready = false
+        case .loading?, nil: ready = nil
+        }
+        Task.detached { ShareSetupPublisher.sync(ready: ready) }
     }
 
     func retry(id: String) {

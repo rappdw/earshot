@@ -50,6 +50,8 @@ public struct LinkTranscriberEnvironment: Sendable {
     public var warmSummaryModel: @Sendable (SummaryWarmTrigger) -> Void
     /// Called on the staging folder before any file is written in it.
     public var protectFolder: @Sendable (URL) throws -> Void
+    /// The App Group inbox; nil on the Mac, in 24u's tests, and when the group is unavailable.
+    public var shareInbox: ShareInbox?
 
     public init(root: URL, clock: any Clock, timeZone: TimeZone,
                 policy: JobRunnerPolicy = JobRunnerPolicy(), logger: AppLogger,
@@ -60,7 +62,8 @@ public struct LinkTranscriberEnvironment: Sendable {
                 deletions: EarmarkDeletionQueue? = nil,
                 filesChanged: @escaping @Sendable (String) async -> Void = { _ in },
                 warmSummaryModel: @escaping @Sendable (SummaryWarmTrigger) -> Void = { _ in },
-                protectFolder: @escaping @Sendable (URL) throws -> Void = { _ in }) {
+                protectFolder: @escaping @Sendable (URL) throws -> Void = { _ in },
+                shareInbox: ShareInbox? = nil) {
         self.root = root
         self.clock = clock
         self.timeZone = timeZone
@@ -74,6 +77,7 @@ public struct LinkTranscriberEnvironment: Sendable {
         self.filesChanged = filesChanged
         self.warmSummaryModel = warmSummaryModel
         self.protectFolder = protectFolder
+        self.shareInbox = shareInbox
     }
 }
 
@@ -207,6 +211,7 @@ public actor LinkTranscriber {
     private func performPass(retrying: Set<String>) async {
         guard let client = await env.makeClient() else { return }
         let settings = await env.settings()
+        await importShares(settings: settings)
         let entries: [LinkEntry]
         do {
             entries = try ledger.entries()
@@ -246,6 +251,71 @@ public actor LinkTranscriber {
         for id in Array(statusMap.keys) where !known.contains(id) { statusMap[id] = nil }
         for id in Array(held.keys) where !known.contains(id) { held[id] = nil }
         await publishRows()
+    }
+
+    // MARK: Shared links (DESIGN 4.18)
+
+    /// Reads every handoff the share extension left in the App Group and puts its result in the
+    /// ledger, oldest first. A file is removed only after the ledger holds its result, so a kill at
+    /// any point repeats a step harmlessly.
+    private func importShares(settings: EarshotSettings) async {
+        guard let inbox = env.shareInbox else { return }
+        do {
+            try inbox.prepare(protect: env.protectFolder)
+        } catch {
+            env.logger.error("shared links folder could not be prepared")
+            return
+        }
+        let handoffs = inbox.collect(logger: env.logger)
+        if handoffs.isEmpty { return }
+        let made = LinkMeeting.madeLinks(in: env.root)
+        var imported = 0
+        var merged = 0
+        defer {
+            if imported > 0 { env.logger.info("shared links imported \(imported)") }
+            if merged > 0 { env.logger.info("shared links merged \(merged)") }
+        }
+        for handoff in handoffs {
+            let entries: [LinkEntry]
+            do {
+                entries = try ledger.entries()
+            } catch {
+                env.logger.info("link ledger cannot be read yet")
+                return
+            }
+            let step = ShareImport.decide(handoff, entries: entries, busy: Set(tasks.keys),
+                                          madeLinks: made, settings: settings)
+            switch step {
+            case .wait:
+                break
+            case .add(let entry):
+                do {
+                    try ledger.add(entry)
+                    imported += 1
+                } catch LinkLedgerError.alreadyListed {
+                    merged += 1
+                } catch {
+                    return
+                }
+                inbox.discard(id: handoff.id)
+            case .adopt(let entryID, let job):
+                do {
+                    try ledger.update(id: entryID) { $0.job = job }
+                } catch LinkLedgerError.entryGone {
+                    continue
+                } catch {
+                    return
+                }
+                held[entryID] = nil
+                statusMap[entryID] = nil
+                merged += 1
+                inbox.discard(id: handoff.id)
+            case .drop(let deleteJob):
+                if let deleteJob { await discard(deleteJob) }
+                merged += 1
+                inbox.discard(id: handoff.id)
+            }
+        }
     }
 
     private static func defaultStatus(_ entry: LinkEntry) -> LinkStatus {

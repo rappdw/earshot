@@ -59,8 +59,9 @@ the planner's job, written to `apps/steps/NN-<slug>.md`.
 | 24w | Call microphone after Start | 24r2 | done |
 | 24s | Move a context's earlier meetings | 24r2 | done |
 | 24u | Links: earmark client and iPhone library item | 24q, G7 | done |
-| 24v | iPhone share extension | 24u, G8 | todo |
+| 24v | iPhone share extension | 24u, G8 | done |
 | 24t | End-of-call prompt | 24w | done |
+| 24x | Name the apps SoundMargin, with the new icon | 24v | todo |
 | 25 | Retire the command-line tool | 23, 24c, G5 | todo |
 
 Status is `todo` or `done`. A step is ready when it is `todo` and everything it
@@ -84,7 +85,7 @@ never as part of a step.
 | G5 | The Mac section of `apps/LIVE-CHECKLIST.md` passes on a TestFlight build | operator | waiting |
 | G6 | earmark's `POST /v1/summaries/warm` (contract 1.4, earmark step 42, `e0ca8be`) is live on the Spark: `GET /v1/whoami` says `"1.4"` and the route answers 202. The 1.4 text is already in `apps/contract/api-v1.md`. The operator ran both requests on 2026-12-08 after rebuilding the image: `"1.4"` and 202. Step 24q (issue #54) depends on it | operator | done |
 | G7 | earmark ships `POST /v1/links` (contract 1.5, agreed with earmark on 2026-12-08): on the Spark `GET /v1/whoami` says `"1.5"` and the route answers 202; `apps/contract/api-v1.md` is replaced with the 1.5 text. earmark shipped it as its step 43 (`ef8aecd`) and the text was vendored by #69. The operator redeployed the Spark and ran earmark's link check on 2026-12-08 (a YouTube video and an Apple Podcasts episode both transcribed) and said "flip G7". Steps 24u and 24v depend on it | earmark, then operator and main session | done |
-| G8 | The App Group and the share extension's App ID are registered in the Apple developer portal and the provisioning covers them, following the section step 24u adds to `apps/APPLE-SETUP.md`. Step 24v waits on it | operator | waiting |
+| G8 | The App Group and the share extension's App ID are registered in the Apple developer portal and the provisioning covers them, following the section step 24u adds to `apps/APPLE-SETUP.md`. Step 24v waits on it | operator | done |
 
 Status is `waiting` or `done`.
 
@@ -2146,6 +2147,79 @@ the Mac recorder model, the menu window and notifications, tests,
   for a minute during a call asks nothing; leaving the call asks within a
   few seconds of the chosen time; Record pressed before joining; and Keep
   Recording.
+
+## Step 24x: Name the apps SoundMargin, with the new icon
+
+Added by the main session on 2026-12-09. The operator said that day: "I
+also changed the name from earshot iOS and earshot Mac to SoundMargin iOS
+and SoundMargin Mac (that's the name I'm going to start using for the
+app)", and of the picture at `images/SoundMargin.png`: "Yes, use
+images/SoundMargin.png as the icon". On identifiers the operator said: "I
+think we can change the bundle identifiers, but I'm not worried about that
+until I think we have a version that warrants a broader release". So this
+step changes what people see and leaves every identifier alone.
+
+**Goal.** Both apps and the iPhone share extension are called SoundMargin
+wherever a person can see a name, and carry the operator's icon. An
+installed copy updates in place: its meetings, settings, token and granted
+permissions are all still there.
+
+**What changes.** The name under the icon and in the share sheet, the Mac
+app's name in Finder, the Dock, the menu bar, the app menu, window titles
+and the System Settings privacy lists, every permission prompt's text,
+every notification, and every sentence in either app or the extension that
+names the app. The app icons. The documents a user follows
+(`apps/FAMILY-SETUP.md`, `apps/APPLE-SETUP.md`, `apps/RELEASE.md`,
+`apps/LIVE-CHECKLIST.md`), where they name the app a person sees.
+
+**What does not change.** Bundle identifiers, the App Group, the Keychain
+group and the stored token. Xcode target, scheme and module names and
+`EarshotCore`. Preference keys, file and folder names on disk (the meetings
+folder layout, `.earshot-links.json` and the like), log subsystems. The
+repository, the `earshot` command-line tool, the plugin and the skills.
+earmark and its contract. `apps/DESIGN.md` section 2. The step adds one
+short passage to `apps/DESIGN.md` saying that the apps are called
+SoundMargin and that the project, the repository and the command-line tool
+keep the name earshot.
+
+**Build.** `apps/project.yml`, the Info.plist texts, the text types in
+`apps/Shared/Sources`, `apps/iOS` and `apps/macOS`, `apps/ci/app_icon.py`
+and its tests, both asset catalogs, the documents above.
+
+**Acceptance.**
+- The display name of the iPhone app, the Mac app and the share extension
+  is `SoundMargin`, set in one place.
+- The Mac app shows as SoundMargin in Finder and the Dock as well as in its
+  own menus. The planner says how (the product name or another way), keeps
+  the module names the tests import, and says what the change does to an
+  installed copy in `/Applications` and to the archive and release steps.
+- No text a person can see in either app or the extension says "earshot".
+  A test scans the sources for it, with a short list of allowed uses that
+  the plan gives reasons for (identifiers, file names, the command-line
+  tool where a text really means that tool).
+- Every identifier in the "does not change" list is byte-for-byte what it
+  was; the apple config check and its allowlists pass without being
+  widened.
+- The app icons are made from `images/SoundMargin.png`, which is committed
+  where it is and not edited. `apps/ci/app_icon.py` makes every size from
+  it with the standard library only, the same pixels on every platform,
+  and `make check` still fails when a catalog does not match the script.
+- The iPhone icon is the full square at 1024 by 1024 with no alpha. For the
+  Mac the planner picks the shape (the full square, or the rounded shape
+  on Apple's Mac icon grid), says what macOS 26 does with each, and puts
+  the look in the Dock and Finder on the device checklist.
+- The picture is 1254 by 1254. The plan says how it is brought to each
+  size and shows that small sizes (16 and 32 points) stay readable, or
+  says plainly that they do not and what the operator could supply.
+- Tests that assert a text containing the name are updated to the new
+  text, not loosened.
+- `apps/RELEASE.md` tells the operator the one thing to do outside the
+  repository: the name in App Store Connect, which TestFlight shows.
+- `make check` passes. `apps/LIVE-CHECKLIST.md` gains a "Step 24x" section:
+  the name and icon in each place listed above on both devices, and that
+  an update over an installed copy keeps the library, the settings, the
+  token, and the microphone and audio-capture permissions without asking
+  again.
 
 ## Step 25: Retire the command-line tool
 

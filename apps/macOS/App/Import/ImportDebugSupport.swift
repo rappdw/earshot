@@ -18,4 +18,21 @@ extension MacBundleImportModel {
         return preset(for: preview, settings: settings)
     }
 }
+
+extension MacBundleImportModel {
+    /// Imports `bundle` to the destination ("business", "personal" or "root") over
+    /// the layout `contextFolders` holds for `meetingsRoot`. Returns the new key, or
+    /// the failure's message.
+    static func importForTesting(bundle: URL, meetingsRoot: URL, contextFolders: ContextFolderAccess,
+                                 destination: String) -> String {
+        contextFolders.resolve()
+        let layout = contextFolders.layout(meetingsFolder: meetingsRoot)
+        let target = RecordingDestination(stagingFolderName: destination) ?? .meetingsFolder
+        let importer = makeImporter(layout: layout, timeZone: .current)
+        switch importer.importBundle(bundle, to: target, onCollision: .refuse) {
+        case .success(let done): return done.key
+        case .failure(let failure): return failure.message
+        }
+    }
+}
 #endif

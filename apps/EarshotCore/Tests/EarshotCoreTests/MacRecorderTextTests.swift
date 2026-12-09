@@ -147,6 +147,7 @@ struct MacRecorderTextTests {
             .deliveryFailed: "earshot could not move a recording into the meetings folder. It tries again the next time a recording stops or earshot starts.",
             .recoveredAfterClose: "A recording that was cut short when earshot closed has been saved.",
             .unfinishedCopyKept: "earshot found an unfinished copy of a recording in the meetings folder, in a hidden folder whose name starts with .earshot-incoming-. earshot left it alone. Check it before you delete it.",
+            .waitingForContextFolder: "A recording is kept in earshot because its folder cannot be found. earshot moves it there when the folder is back, or after you choose the folder again in Settings.",
         ]
         #expect(Set(MacRecordingNotice.allCases) == Set(expected.keys))
         for notice in MacRecordingNotice.allCases {

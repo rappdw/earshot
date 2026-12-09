@@ -145,6 +145,12 @@ inside Desktop or Documents while System Settings > [your name] > iCloud >
 Drive > Desktop & Documents Folders is on. Meetings in those places would go
 to iCloud. earshot does not check. Time Machine to your own disk is fine.
 
+The same applies to a folder you choose for Business or Personal in
+earshot's Settings. It can be anywhere on the Mac, but not in iCloud Drive,
+and not in Desktop or Documents with that setting on. earshot does not
+check. A folder on another disk works, but Move to cannot move a meeting
+onto it from this disk. Use Finder for that.
+
 earshot's settings, unfinished recordings and upload copies are in
 `~/Library/Containers/<prefix>.earshot.mac`. The token is a device-only
 Keychain item.

@@ -65,7 +65,7 @@ final class MacBundleImportModel {
     /// meetings folder resolves. Otherwise the queue waits for `start()`.
     private func advance() {
         guard current == nil, stage == nil, let url = queue.first else { return }
-        guard app.screen == .ready, let root = library.meetingsRoot else { return }
+        guard app.screen == .ready, let layout = library.currentLayout else { return }
         queue.removeFirst()
         current = url
         let zone = timeZone
@@ -73,11 +73,16 @@ final class MacBundleImportModel {
         Task { [weak self] in
             let scoped = url.startAccessingSecurityScopedResource()
             let result = await Task.detached { () -> Result<MacBundlePreview, MacBundleImportFailure> in
-                MacBundleImporter(root: root, timeZone: zone).preview(url)
+                MacBundleImportModel.makeImporter(layout: layout, timeZone: zone).preview(url)
             }.value
             if scoped { url.stopAccessingSecurityScopedResource() }
             self?.previewed(result, settings: settings)
         }
+    }
+
+    /// The importer for the current layout; the preview, the import and the test seam all use it.
+    nonisolated static func makeImporter(layout: MeetingsLayout, timeZone: TimeZone) -> MacBundleImporter {
+        MacBundleImporter(layout: layout, timeZone: timeZone)
     }
 
     /// "business", "personal" or "root": the bundle's context, else the settings' default.
@@ -109,7 +114,7 @@ final class MacBundleImportModel {
     }
 
     private func runImport(_ onCollision: MeetingBundleCollision) {
-        guard let url = current, let root = library.meetingsRoot else { return }
+        guard let url = current, let layout = library.currentLayout else { return }
         switch stage {
         case .choosing?, .collision?: break
         default: return
@@ -120,7 +125,7 @@ final class MacBundleImportModel {
         Task { [weak self] in
             let scoped = url.startAccessingSecurityScopedResource()
             let result = await Task.detached { () -> Result<MacBundleImported, MacBundleImportFailure> in
-                MacBundleImporter(root: root, timeZone: zone).importBundle(url, to: target, onCollision: onCollision)
+                MacBundleImportModel.makeImporter(layout: layout, timeZone: zone).importBundle(url, to: target, onCollision: onCollision)
             }.value
             if scoped { url.stopAccessingSecurityScopedResource() }
             await self?.imported(result)

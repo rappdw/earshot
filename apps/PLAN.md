@@ -55,7 +55,7 @@ the planner's job, written to `apps/steps/NN-<slug>.md`.
 | 24p | Transcribe a call again | 24o | done |
 | 24q | Warm the summary model | 24p, G6 | done |
 | 24r | Context folders: layout and keys | 24q | done |
-| 24r2 | Context folders: the Mac app | 24r | todo |
+| 24r2 | Context folders: the Mac app | 24r | done |
 | 24s | Move a context's earlier meetings | 24r2 | todo |
 | 24u | Links: earmark client and iPhone library item | 24q, G7 | todo |
 | 24v | iPhone share extension | 24u, G8 | todo |

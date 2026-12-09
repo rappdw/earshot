@@ -30,6 +30,8 @@ final class AppModel {
     /// the recorder delivers waiting recordings then, which includes a new
     /// folder having been chosen.
     @ObservationIgnored var onMeetingsFolderAvailable: (@MainActor () -> Void)?
+    /// Called after a context folder is chosen or removed in Settings.
+    @ObservationIgnored var onContextFoldersChanged: (@MainActor () -> Void)?
     #endif
     /// iPhone: called when the Settings sheet closes (the record panel's
     /// selector reads the default context again).
@@ -83,6 +85,7 @@ final class AppModel {
         let folder: MeetingsFolderStatus
         #if os(macOS)
         folder = services.meetingsFolder.restore()
+        if folder == .available { services.contextFolders.resolve() }
         #else
         folder = .notNeeded
         #endif
@@ -154,7 +157,13 @@ final class AppModel {
     /// rebuilt keeps what is typed in it.
     func makeSettingsModel() -> SettingsViewModel {
         if let settingsModel { return settingsModel }
+        #if os(macOS)
+        let model = SettingsViewModel(
+            services: services, earmarkTransport: earmarkTransport,
+            onContextFoldersChanged: { [weak self] in self?.onContextFoldersChanged?() })
+        #else
         let model = SettingsViewModel(services: services, earmarkTransport: earmarkTransport)
+        #endif
         settingsModel = model
         return model
     }

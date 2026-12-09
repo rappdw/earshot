@@ -118,7 +118,9 @@ extension MacRecorderModel {
     /// in-memory preference store whose default context is `defaultContext`
     /// ("business", "personal" or nil), a meetings folder at `meetingsRoot`
     /// (changeable), a granted microphone permission and no sleep observer.
-    static func forTesting(staging: URL, meetingsRoot: URL?, defaultContext: String?) -> MacRecorderModel {
+    static func forTesting(staging: URL, meetingsRoot: URL?, defaultContext: String?,
+                           contextFolders: ContextFolderAccess? = nil) -> MacRecorderModel {
+        let access = contextFolders ?? ContextFolderAccess.forTesting()
         let preferences = MemoryPreferenceStore()
         let context = defaultContext.flatMap { MeetingContext(rawValue: $0) }
         preferences.set(EarshotSettings(defaultContext: context).encoded(), forKey: PreferenceKey.settings)
@@ -132,7 +134,18 @@ extension MacRecorderModel {
         let model = MacRecorderModel(
             recorder: recorder, staging: stagingFolder, encoder: FLACFileEncoder(), preferences: preferences,
             clock: SystemClock(), timeZone: .current, logger: logger,
-            folderProvider: { box.url },
+            layoutProvider: {
+                box.url.map { root -> MeetingsLayout in
+                    access.resolve()
+                    return access.layout(meetingsFolder: root)
+                }
+            },
+            noticeLayoutProvider: {
+                box.url.map { root -> MeetingsLayout in
+                    access.resolve()
+                    return access.layout(meetingsFolder: root)
+                }
+            },
             onFolderLost: {},
             microphonePermission: { .granted },
             requestMicrophone: {},

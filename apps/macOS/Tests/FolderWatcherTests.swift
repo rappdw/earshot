@@ -86,6 +86,32 @@ struct FolderWatcherTests {
         #expect(found, "expected an event for \(meeting.path); reported: \(reported.description)")
     }
 
+    @Test(.timeLimit(.minutes(1))) func reportsEventsUnderEitherOfTwoPaths() async throws {
+        let first = try makeBase()
+        let second = try makeBase()
+        defer {
+            try? FileManager.default.removeItem(at: first)
+            try? FileManager.default.removeItem(at: second)
+        }
+        let reported = Reported()
+        let watcher = try #require(FolderWatcher(paths: [first.path, second.path], latency: 0.1) { events in
+            reported.add(events)
+        })
+        defer { watcher.stop() }
+        let sawFirst = try await waitForEvent(at: first.path, in: reported) { round in
+            try FileManager.default.createDirectory(
+                at: first.appendingPathComponent("2026-11-28_090000_a\(round)", isDirectory: true),
+                withIntermediateDirectories: true)
+        }
+        let sawSecond = try await waitForEvent(at: second.path, in: reported) { round in
+            try FileManager.default.createDirectory(
+                at: second.appendingPathComponent("2026-11-28_090000_b\(round)", isDirectory: true),
+                withIntermediateDirectories: true)
+        }
+        #expect(sawFirst, "expected an event for \(first.path); reported: \(reported.description)")
+        #expect(sawSecond, "expected an event for \(second.path); reported: \(reported.description)")
+    }
+
     @Test func resolvedPathIsTheRealPath() throws {
         let base = try makeBase()
         defer { try? FileManager.default.removeItem(at: base) }

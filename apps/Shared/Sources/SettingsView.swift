@@ -65,8 +65,9 @@ struct SettingsView: View {
                 MicrophoneSettingsSection(preferences: app.services.preferences)
             }
             if model.showsMeetingsFolder {
-                Section {
+                Section("Folders") {
                     MeetingsFolderRow(path: model.meetingsFolderPath) { model.changeMeetingsFolder() }
+                    ContextFoldersSection(model: model)
                 }
             }
             #endif

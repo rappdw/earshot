@@ -145,6 +145,27 @@ struct MacLibraryView: View {
 
     @ViewBuilder
     private var list: some View {
+        VStack(spacing: 0) {
+            ForEach(model.folderNotices, id: \.self) { line in
+                Text(verbatim: line)
+                    .font(.callout)
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            listContent
+        }
+        .navigationSplitViewColumnWidth(
+            min: showsPending ? 300 : 260, ideal: showsPending ? 380 : 320)
+    }
+
+    private var showsPending: Bool {
+        !model.isSearching && model.section == MacLibraryModel.pendingSectionID
+    }
+
+    @ViewBuilder
+    private var listContent: some View {
         if model.isSearching {
             VStack(spacing: 0) {
                 if !model.searchSummary.isEmpty {
@@ -159,10 +180,8 @@ struct MacLibraryView: View {
                     }
                 }
             }
-            .navigationSplitViewColumnWidth(min: 260, ideal: 320)
         } else if model.section == MacLibraryModel.pendingSectionID {
             MacPendingView { key, title in deleteTarget = EditTarget(id: key, title: title) }
-                .navigationSplitViewColumnWidth(min: 300, ideal: 380)
         } else {
             List(selection: Binding<Set<String>>(
                 get: { model.selectedKeys },
@@ -177,7 +196,6 @@ struct MacLibraryView: View {
             .contextMenu(forSelectionType: String.self) { keys in
                 rowMenu(keys)
             }
-            .navigationSplitViewColumnWidth(min: 260, ideal: 320)
             .overlay {
                 if model.rows.isEmpty {
                     Text("No meetings here.")

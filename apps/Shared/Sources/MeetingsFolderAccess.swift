@@ -119,6 +119,13 @@ final class MeetingsFolderAccess {
         return FileManager.default.homeDirectoryForCurrentUser
     }
 
+    #if DEBUG
+    /// Holds `url` as the folder without a bookmark, for tests.
+    func useFolderForTesting(_ url: URL?) {
+        current = url
+    }
+    #endif
+
     /// A failed refresh keeps the old bookmark; the folder still works this session.
     private func refreshBookmark(of url: URL) {
         guard let fresh = try? url.bookmarkData(options: [.withSecurityScope],

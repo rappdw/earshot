@@ -112,7 +112,7 @@ final class MacTranscriptionModel {
     /// parts the caller supplies, and the relay that brings its rows back.
     static func make(
         relay: TranscriptionRelay, support: URL,
-        root: @escaping @Sendable () async -> URL?,
+        layout: @escaping @Sendable () async -> MeetingsLayout?,
         makeClient: @escaping @Sendable () async -> EarmarkClient?,
         settings: @escaping @Sendable () async -> EarshotSettings,
         notify: @escaping @Sendable (TranscriptReadyNotice) async -> Void,
@@ -128,7 +128,7 @@ final class MacTranscriptionModel {
             fileURL: MacTranscriptionLocation.deletionQueue(applicationSupport: support),
             clock: SystemClock(), logger: deletionLogger)
         let environment = MacTranscriberEnvironment(
-            root: root, stagingDirectory: MacTranscriptionLocation.uploadStaging(applicationSupport: support),
+            layout: layout, stagingDirectory: MacTranscriptionLocation.uploadStaging(applicationSupport: support),
             clock: SystemClock(), timeZone: .current, logger: logger,
             makeClient: makeClient, settings: settings, notify: notify,
             itemChanged: { item in await relay.itemChanged(item) },
@@ -170,7 +170,7 @@ final class MacTranscriptionModel {
             }))
         return make(
             relay: relay, support: support,
-            root: { await MainActor.run { app.services.meetingsFolder.current } },
+            layout: { await MainActor.run { app.services.layout() } },
             makeClient: {
                 let endpoint = await MainActor.run { StoredConfiguration.endpoint(in: app.services.preferences) }
                 guard let endpoint, let token = try? KeychainTokenStore().read() else { return nil }
@@ -187,8 +187,8 @@ final class MacTranscriptionModel {
 
     /// The user selected one meeting. When it has a transcript and no summary,
     /// asks earmark to load the summary model. Returns at once; nothing waits.
-    func meetingOpened(key: String, root: URL) {
-        warmer?.meetingOpened { MacMeetingsLocation.folder(key: key, in: root) }
+    func meetingOpened(key: String, layout: MeetingsLayout) {
+        warmer?.meetingOpened { MacMeetingsLocation.folder(key: key, in: layout) }
     }
 
     /// Sets the recorder's two hooks.

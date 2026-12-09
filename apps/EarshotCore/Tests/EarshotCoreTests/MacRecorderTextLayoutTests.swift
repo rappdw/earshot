@@ -17,6 +17,11 @@ struct MacRecorderTextLayoutTests {
                 == "A recording is kept in earshot because its folder cannot be found. earshot moves it there when the folder is back, or after you choose the folder again in Settings.")
     }
 
+    @Test func waitingForContextFolderNoticeUsesTheSharedText() {
+        #expect(MacRecordingNotice.waitingForContextFolder.message == ContextFolderNotice.waitingForContextFolder)
+        #expect(MacRecordingNotice(rawValue: "waitingForContextFolder") == .waitingForContextFolder)
+    }
+
     @Test func otherMessagesOfTheStepAreExact() {
         #expect(MacMeetingMoveError.destinationUnavailable.message
                 == "The folder for that context cannot be found. Reconnect its disk, or choose the folder again in earshot's Settings. Nothing was changed.")

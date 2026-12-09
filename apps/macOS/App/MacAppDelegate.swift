@@ -35,6 +35,11 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate {
         let importer = MacBundleImportModel(library: library, transcription: transcription, app: app)
         self.importer = importer
         library.isImporting = { [weak importer] in importer?.isWorking ?? false }
+        library.isDelivering = { [weak recorder] in recorder?.isDelivering ?? false }
+        app.onContextFoldersChanged = { [weak recorder, weak library] in
+            library?.contextFoldersChanged()
+            Task { await recorder?.deliverPass() }
+        }
         let playback = PlaybackModel(recordingInProgress: { [weak recorder] in
             recorder.map { $0.activity != .idle } ?? false
         })

@@ -38,7 +38,8 @@ public enum MacRecordingStartError: Error, Sendable, Equatable, CustomStringConv
 /// A line shown after a recording that ended on its own or needs attention.
 public enum MacRecordingNotice: String, Sendable, CaseIterable {
     case microphoneStopped, systemAudioStopped, fileFailed, macWentToSleep,
-         waitingForMeetingsFolder, deliveryFailed, recoveredAfterClose, unfinishedCopyKept
+         waitingForMeetingsFolder, deliveryFailed, recoveredAfterClose, unfinishedCopyKept,
+         waitingForContextFolder
 
     public var message: String {
         switch self {
@@ -58,6 +59,8 @@ public enum MacRecordingNotice: String, Sendable, CaseIterable {
             return "A recording that was cut short when earshot closed has been saved."
         case .unfinishedCopyKept:
             return "earshot found an unfinished copy of a recording in the meetings folder, in a hidden folder whose name starts with .earshot-incoming-. earshot left it alone. Check it before you delete it."
+        case .waitingForContextFolder:
+            return ContextFolderNotice.waitingForContextFolder
         }
     }
 }

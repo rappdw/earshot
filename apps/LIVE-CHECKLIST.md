@@ -1876,14 +1876,88 @@ summary or warm call for 11 minutes, so the list shows no model.
 
 ## Step 24r: Context folders
 
-Step 24r changed EarshotCore only; the Mac app does not use context folders
-until step 24r2, which adds its own checks to this section. Run this one
-with a Mac build made after step 24r was merged, on the Mac's existing
-meetings folder.
+Steps 24r and 24r2 together give Business and Personal a folder each, chosen
+anywhere on the Mac. Run this section on a TestFlight Mac build made after
+step 24r2 was merged, on the Mac's existing meetings folder, with an external
+drive for R6 to R9.
 
 - [ ] **R0. Nothing changed for an existing library.** Open the library,
       record a 30-second call to Business, import a bundle to Personal, and
       move one meeting from Business to Personal. → The library lists the
       same meetings as before the update, and the three results land in
       `business/` and `personal/` inside the meetings folder, as they did
-      before. Settings shows no folder choices yet.
+      before. Settings shows Business folder `~/Notes/meetings/business` and
+      Personal folder `~/Notes/meetings/personal`, each with Choose….
+
+- [ ] **R1. An install that never chooses writes nothing.** On that upgraded
+      install, open Settings, then in Terminal run
+      `defaults read <bundle id> earshot.context-folders`. → The two rows show
+      the standard folders, Terminal says the key does not exist, and the
+      library's counts are as before.
+- [ ] **R2. A new Business folder.** Choose a new empty `~/Work/Meetings` for
+      Business, and record a 30-second Business call. → It lands in
+      `~/Work/Meetings`, and it is listed under Business with the older
+      Business meetings from `~/Notes/meetings/business`.
+- [ ] **R3. Old meetings work in place.** On an old Business meeting: Play,
+      click a timestamp, Summarize, Rename, Transcribe Again (on a pre-mix
+      call), Delete Recording (on a transcribed one), and search a word in it.
+      → Each works, and Finder shows the folder still in
+      `~/Notes/meetings/business`.
+- [ ] **R4. Move to the new folder.** Move an old Business meeting with Move
+      to, Business. → It moves to `~/Work/Meetings` in one step, and Move to
+      shows Business greyed for it afterwards.
+- [ ] **R5. Same name in two folders.** Copy one meeting folder from
+      `~/Notes/meetings/business` into `~/Work/Meetings` in Finder, then
+      rename one of the two. → There are two rows, and only that one changes.
+      Delete the copy. → The other remains.
+- [ ] **R6. An external drive.** Choose a folder on an external drive for
+      Personal, and import a bundle to Personal. → It lands on the drive. Then
+      Move to Personal on a Business meeting from the boot disk. → "That folder
+      is on another disk, so earshot cannot move the meeting there safely.
+      Nothing was changed."
+- [ ] **R7. Eject the drive.** Eject it. → Within a few seconds the library
+      shows "The Personal folder (…) cannot be found. Reconnect its disk, or
+      choose the folder again in Settings. Recording to Personal is off until
+      then." The menu shows its line when Save to is Personal, and Record
+      gives "The Personal folder cannot be found. …". Business and Meetings
+      folder still record. Reconnect the drive. → Within a few seconds the
+      line goes, and Personal records.
+- [ ] **R8. A recording that waits.** Start a Personal recording, eject the
+      drive, then Stop. → "A recording is kept in earshot because its folder
+      cannot be found. …". Reconnect the drive. → Within a few seconds, or on
+      clicking into earshot, it is delivered to the drive and the line goes.
+- [ ] **R9. An earlier folder that is gone.** Choose another folder for
+      Personal, then eject the old drive. → Settings shows "Earlier Personal
+      folder … cannot be found." with Remove, and its help text on hover.
+      Click Remove. → The line goes, and the drive's files are untouched when
+      it is reconnected.
+- [ ] **R10. An empty earlier folder is dropped.** Choose a new folder for
+      Business, then move every meeting out of `~/Work/Meetings` one by one.
+      → After the next rescan, `~/Work/Meetings` is no longer an earlier
+      folder (`defaults read` shows no entry for it), and the empty folder is
+      still in Finder.
+- [ ] **R11. Refusals.** In Choose…, try the meetings folder, the Personal
+      folder, a meeting folder, a folder inside `~/Notes/meetings`, `~/Notes`,
+      and a folder inside the Business folder. → Each shows its message, and
+      Settings is unchanged. Then choose `~/Notes/meetings/business`. →
+      Business shows the standard folder again, and the previous folder stays
+      in the library while it holds meetings.
+- [ ] **R12. Relaunch.** Quit and relaunch. → Chosen folders are reachable
+      without any question, and a file change in a chosen folder in Finder
+      updates the library.
+      - [ ] **R12b.** Rename a chosen folder in Finder. → After a moment, or on
+        clicking into earshot, Settings shows the new name and its meetings are
+        still listed.
+- [ ] **R13. The command line is unchanged.** In Terminal, run `earshot list`.
+      → Only the meetings folder and its two subfolders are listed, as before.
+- [ ] **R14. No folder in the log.** Stream earshot's log subsystem in Console
+      during R2 to R11. → No folder path, folder name, id or meeting title
+      appears in earshot's lines.
+- [ ] **R15. The meetings folder overlap.** Change the meetings folder in
+      Settings to `~/Work` (which holds the chosen `~/Work/Meetings`). → "This
+      folder overlaps the folder for Business meetings. Choose another meetings
+      folder.", and the meetings folder is unchanged.
+- [ ] **R16. The app tests on the Mac.** On the Mac, in the repo, run
+      `make check-apple`. → It passes, including `ContextFolderWiringTests`;
+      its four folder-line tests compare paths shown with `~`, which is
+      what a signed, sandboxed test host produces.

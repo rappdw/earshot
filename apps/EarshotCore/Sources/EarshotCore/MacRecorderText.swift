@@ -139,11 +139,30 @@ public struct RecorderForm: Sendable, Equatable {
 /// A warning shown while a recording runs; it never stops the recording.
 public enum MacRecordingWarning: Sendable, Equatable {
     case silentMicrophone(deviceName: String)
+    /// An explicit choice is silent and another app uses a different microphone.
+    case silentMicrophoneOtherInUse(deviceName: String, otherName: String)
 
     public var message: String {
         switch self {
         case .silentMicrophone(let name):
             return "\(name) has sent no sound for 30 seconds, so your side of the call is not being heard. earshot is still recording. Check the microphone (is the Mac's lid closed?), or stop and choose another microphone in earshot's Settings."
+        case .silentMicrophoneOtherInUse(let name, let other):
+            return "\(name) has sent no sound for 30 seconds, so your side of the call is not being heard. Another app is using \(other). earshot is still recording."
         }
+    }
+
+    public static let notificationTitle = "Your side of the call is not being heard"
+
+    public var notificationBody: String {
+        switch self {
+        case .silentMicrophone(let name):
+            return "\(name) has sent no sound for 30 seconds. earshot is still recording. Open earshot in the menu bar to see more."
+        case .silentMicrophoneOtherInUse(let name, let other):
+            return "\(name) has sent no sound for 30 seconds. Another app is using \(other). Open earshot in the menu bar to switch to it."
+        }
+    }
+
+    public static func switchButtonTitle(deviceName: String) -> String {
+        "Switch to \(deviceName)"
     }
 }

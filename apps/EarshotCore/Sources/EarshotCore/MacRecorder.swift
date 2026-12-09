@@ -6,6 +6,11 @@ public protocol MacCaptureSink: AnyObject, Sendable {
     func append(_ samples: [Int16], channel: MeetingChannel)
     /// The capture saw `source` disappear (HAL "is alive" or device list).
     func inputLost(_ source: CaptureSource)
+    /// The near channel's source changed (a switch of microphone): what follows
+    /// comes from another device. gapFrames > 0: write that many zeros first;
+    /// < 0: drop that many of the near samples that follow. Called on the
+    /// capture's serial queue, between appends.
+    func nearSourceChanged(gapFrames: Int)
 }
 
 public struct MacCaptureDevices: Sendable, Equatable {
@@ -13,10 +18,14 @@ public struct MacCaptureDevices: Sendable, Equatable {
     public var microphone: String
     /// The Automatic line for the recording screen, nil otherwise.
     public var microphoneNotice: CallMicrophoneNotice?
+    /// The resolved microphone's uid; "" when unknown.
+    public var microphoneUID: String
 
-    public init(microphone: String, microphoneNotice: CallMicrophoneNotice? = nil) {
+    public init(microphone: String, microphoneNotice: CallMicrophoneNotice? = nil,
+                microphoneUID: String = "") {
         self.microphone = microphone
         self.microphoneNotice = microphoneNotice
+        self.microphoneUID = microphoneUID
     }
 }
 
@@ -30,6 +39,14 @@ public protocol MacCaptureInput: AnyObject, Sendable {
     /// Stops the devices and delivers what is still buffered (resampler tail).
     /// When it returns, no more `append` calls come. Idempotent.
     func stopCapture()
+    /// Reads the HAL now. Blocking, a few ms. Never logs.
+    func audioActivity() -> AudioActivitySnapshot
+    /// Blocking, up to about 2 s plus a device start. Moves the running call's
+    /// near channel to `device` (matched by uid against the devices now
+    /// connected). Returns true only after the cut-over, and only then has it
+    /// called sink.nearSourceChanged. False leaves the old device recording.
+    /// False when not recording, in person, or the device is the current one.
+    func switchMicrophone(to device: AudioDeviceInfo) -> Bool
 }
 
 public struct MacRecordingRequest: Sendable, Equatable {
@@ -64,15 +81,19 @@ public struct MacRecordingStatus: Sendable, Equatable {
     public let microphoneNotice: CallMicrophoneNotice?
     /// A warning about the running recording; it never stops the recording.
     public let silenceWarning: MacRecordingWarning?
+    /// Explicit choice, near silent: the name of the microphone "Switch to" moves to.
+    public let microphoneOffer: String?
 
     public init(phase: MacRecorderPhase, frames: Int64, folderName: String?, mode: CaptureMode?,
-                microphoneNotice: CallMicrophoneNotice? = nil, silenceWarning: MacRecordingWarning? = nil) {
+                microphoneNotice: CallMicrophoneNotice? = nil, silenceWarning: MacRecordingWarning? = nil,
+                microphoneOffer: String? = nil) {
         self.phase = phase
         self.frames = frames
         self.folderName = folderName
         self.mode = mode
         self.microphoneNotice = microphoneNotice
         self.silenceWarning = silenceWarning
+        self.microphoneOffer = microphoneOffer
     }
 
     public var elapsedSeconds: Double { Double(frames) / Double(CaptureLayout.sampleRate) }
@@ -128,6 +149,14 @@ public final class MacRecorder: MacCaptureSink, @unchecked Sendable {
         var microphoneName: String?
         /// The running maximum of the near samples' magnitudes.
         var nearPeakMagnitude = 0
+        /// The rule for looking again and switching (Call recordings only).
+        var follower: CallMicrophoneFollower?
+        /// Silence is measured from this near frame (the last switch).
+        var nearSilenceFromFrame: Int64 = 0
+        /// Frames of the next near audio to drop (an overlap at a switch).
+        var nearDropPending = 0
+        var silenceNotified = false
+        var lookLogged = false
     }
 
     private let staging: MacRecordingStaging
@@ -315,6 +344,11 @@ public final class MacRecorder: MacCaptureSink, @unchecked Sendable {
             s.captureStartedAt = startedAt
             s.microphoneNotice = devices.microphoneNotice
             s.microphoneName = devices.microphone
+            if request.mode == .call {
+                s.follower = CallMicrophoneFollower(
+                    choice: request.microphone, startNotice: devices.microphoneNotice,
+                    currentUID: devices.microphoneUID, currentName: devices.microphone)
+            }
         }
         return folder
     }
@@ -325,6 +359,16 @@ public final class MacRecorder: MacCaptureSink, @unchecked Sendable {
         let request: (RecordingStopReason, MacRecordingNotice)? = locked { s in
             guard s.phase == .recording, let writer = s.writers[channel], !s.writerFailed,
                   !samples.isEmpty else { return nil }
+            var samples = samples
+            if channel == .near, s.nearDropPending > 0 {
+                let drop = min(s.nearDropPending, samples.count)
+                samples.removeFirst(drop)
+                s.nearDropPending -= drop
+                if samples.isEmpty {
+                    s.lastAudio[channel] = clock.now()
+                    return nil
+                }
+            }
             do {
                 try writer.append(samples)
             } catch {
@@ -373,16 +417,150 @@ public final class MacRecorder: MacCaptureSink, @unchecked Sendable {
         }
     }
 
+    /// The silence warning's condition, measured since the last switch.
+    private static func nearSilent(_ s: State) -> Bool {
+        s.phase == .recording && s.mode == .call
+            && (s.frames[.near] ?? 0) - s.nearSilenceFromFrame
+                >= Int64(silenceWarningSeconds * CaptureLayout.sampleRate)
+            && isSilentPeak(magnitude: s.nearPeakMagnitude)
+    }
+
+    private static func warning(_ s: State) -> MacRecordingWarning? {
+        guard nearSilent(s) else { return nil }
+        let name = s.microphoneName ?? "the microphone"
+        if let other = s.follower?.offer {
+            return .silentMicrophoneOtherInUse(deviceName: name, otherName: other.name)
+        }
+        return .silentMicrophone(deviceName: name)
+    }
+
     public func status() -> MacRecordingStatus {
         locked { s in
-            let silent = s.phase == .recording && s.mode == .call
-                && (s.frames[.near] ?? 0) >= Int64(Self.silenceWarningSeconds * CaptureLayout.sampleRate)
-                && Self.isSilentPeak(magnitude: s.nearPeakMagnitude)
-            return MacRecordingStatus(
+            MacRecordingStatus(
                 phase: s.phase, frames: s.frames.values.max() ?? 0, folderName: s.folder?.name, mode: s.mode,
-                microphoneNotice: s.microphoneNotice,
-                silenceWarning: silent ? .silentMicrophone(deviceName: s.microphoneName ?? "the microphone") : nil)
+                microphoneNotice: s.microphoneNotice, silenceWarning: Self.warning(s),
+                microphoneOffer: Self.nearSilent(s) ? s.follower?.offer?.name : nil)
         }
+    }
+
+    // MARK: Following the call's microphone (step 24w)
+
+    /// Seconds between follow calls the app makes while recording.
+    public static let followIntervalSeconds = 2
+
+    /// Looks at other apps' microphones when a rule can act, and switches when
+    /// one says so. Blocking; call off the main actor. Does nothing when not
+    /// recording, in person, after a switch, or while a switch is pending.
+    public func followCallMicrophone() {
+        let wanted = locked { s -> Bool in
+            guard s.phase == .recording, let follower = s.follower else { return false }
+            return follower.needsLook(nearSilent: Self.nearSilent(s))
+        }
+        guard wanted else { return }
+        let snapshot = input.audioActivity()
+        let decision = locked { s -> (action: MicrophoneFollowAction, logCount: Bool) in
+            guard s.phase == .recording, var follower = s.follower else { return (.none, false) }
+            let logCount = !s.lookLogged
+            s.lookLogged = true
+            let action = follower.observe(snapshot, nearSilent: Self.nearSilent(s))
+            s.follower = follower
+            return (action, logCount)
+        }
+        if decision.logCount {
+            logger.info("call audio look, other process objects \(snapshot.otherProcessCount)")
+        }
+        if case .switchTo(let target, let rule) = decision.action {
+            performSwitch(target, rule: rule)
+        }
+    }
+
+    /// Explicit choice: switches to the offered microphone. Blocking. True when
+    /// the recording now uses it.
+    @discardableResult
+    public func useOfferedMicrophone() -> Bool {
+        let action = locked { s -> MicrophoneFollowAction in
+            guard s.phase == .recording, var follower = s.follower else { return .none }
+            let action = follower.acceptOffer()
+            s.follower = follower
+            return action
+        }
+        guard case .switchTo(let target, let rule) = action else { return false }
+        performSwitch(target, rule: rule)
+        return locked { s in
+            guard let follower = s.follower else { return false }
+            return follower.hasSwitched && follower.currentUID == target.uid
+        }
+    }
+
+    private func performSwitch(_ target: AudioDeviceInfo, rule: MicrophoneFollowRule) {
+        let ok = input.switchMicrophone(to: target)
+        // Success is recorded in nearSourceChanged, at the cut-over. A switch
+        // still pending here means the cut-over never came.
+        locked { s in
+            guard var follower = s.follower, follower.pending?.uid == target.uid else { return }
+            follower.switchFinished(succeeded: false)
+            s.microphoneNotice = .couldNotSwitch(deviceName: target.name, keptName: follower.currentName)
+            s.follower = follower
+        }
+        if ok {
+            logger.info("call microphone switched, rule \(rule)")
+        } else {
+            logger.error("call microphone switch failed, rule \(rule)")
+        }
+    }
+
+    /// The silence warning to post as a notification, once per recording, after
+    /// earshot has looked at other apps and no switch is pending.
+    public func takeSilenceNotification() -> MacRecordingWarning? {
+        locked { s in
+            guard !s.silenceNotified, let follower = s.follower, follower.lookedWhileSilent,
+                  follower.pending == nil, let warning = Self.warning(s) else { return nil }
+            s.silenceNotified = true
+            return warning
+        }
+    }
+
+    public func nearSourceChanged(gapFrames: Int) {
+        let request: (RecordingStopReason, MacRecordingNotice)? = locked { s in
+            guard s.phase == .recording, let writer = s.writers[.near], !s.writerFailed else { return nil }
+            if gapFrames > 0 {
+                var left = gapFrames
+                do {
+                    while left > 0 {
+                        let count = min(left, 16_000)
+                        try writer.append([Int16](repeating: 0, count: count))
+                        left -= count
+                    }
+                } catch {
+                    s.writerFailed = true
+                    return Self.requestStop(&s, .recorderExited, .fileFailed)
+                }
+                s.frames[.near] = writer.frameCount
+                s.lastAudio[.near] = clock.now()
+            } else if gapFrames < 0 {
+                s.nearDropPending += -gapFrames
+            }
+            s.nearSilenceFromFrame = writer.frameCount
+            s.nearPeakMagnitude = 0
+            guard var follower = s.follower, let target = follower.pending else { return nil }
+            let previous = follower.currentName
+            follower.switchFinished(succeeded: true)
+            s.follower = follower
+            s.microphoneName = target.name
+            s.microphoneNotice = .moved(deviceName: target.name)
+            if var record = s.record, let folder = s.folder {
+                record.setNearSwitch(to: target.name, from: previous,
+                                     atSeconds: Int(writer.frameCount / Int64(CaptureLayout.sampleRate)))
+                s.record = record
+                do {
+                    try folder.writeRecord(record)
+                } catch {
+                    logger.error("record write failed after switch")
+                }
+            }
+            return nil
+        }
+        relay(request)
     }
 
     // MARK: Stop

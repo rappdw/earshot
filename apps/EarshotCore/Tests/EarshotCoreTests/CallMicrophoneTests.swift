@@ -184,4 +184,11 @@ struct CallMicrophoneTests {
         #expect(result.notice == .severalInUse(deviceName: "USB Camera"))
         #expect(result.notice?.message == "More than one microphone is in use; recording USB Camera.")
     }
+
+    @Test func movedAndCouldNotSwitchMessages() {
+        #expect(CallMicrophoneNotice.moved(deviceName: "USB Camera").message
+                == "The recording moved to USB Camera, the microphone the call is using.")
+        #expect(CallMicrophoneNotice.couldNotSwitch(deviceName: "USB Camera", keptName: "Built-in Microphone").message
+                == "earshot could not switch to USB Camera; still recording Built-in Microphone.")
+    }
 }

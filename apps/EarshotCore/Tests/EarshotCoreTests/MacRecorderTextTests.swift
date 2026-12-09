@@ -157,4 +157,18 @@ struct MacRecorderTextTests {
         }
         #expect(Set(MacRecordingNotice.allCases.map(\.message)).count == MacRecordingNotice.allCases.count)
     }
+
+    @Test func silenceNotificationTexts() {
+        let plain = MacRecordingWarning.silentMicrophone(deviceName: "Test Microphone")
+        let other = MacRecordingWarning.silentMicrophoneOtherInUse(deviceName: "Test Microphone", otherName: "USB Camera")
+        #expect(MacRecordingWarning.notificationTitle == "Your side of the call is not being heard")
+        #expect(plain.notificationBody == "Test Microphone has sent no sound for 30 seconds. earshot is still recording. Open earshot in the menu bar to see more.")
+        #expect(other.notificationBody == "Test Microphone has sent no sound for 30 seconds. Another app is using USB Camera. Open earshot in the menu bar to switch to it.")
+        #expect(other.message == "Test Microphone has sent no sound for 30 seconds, so your side of the call is not being heard. Another app is using USB Camera. earshot is still recording.")
+        #expect(MacRecordingWarning.switchButtonTitle(deviceName: "USB Camera") == "Switch to USB Camera")
+        for text in [plain.message, plain.notificationBody, other.message, other.notificationBody,
+                     MacRecordingWarning.notificationTitle] {
+            #expect(!text.contains("\u{2014}"))
+        }
+    }
 }

@@ -99,13 +99,26 @@ final class SourceProcessor: @unchecked Sendable {
     private var configured = false
     private var startLeadMs: [MeetingChannel: Double] = [:]
     private var writeError: String?
+    /// Host-time ns just after the last buffer processed (step 24w).
+    private var lastEndNanos: UInt64?
+    /// Set by detach(): later buffers are ignored.
+    private var detached = false
+    /// Standby (a microphone being switched to): called with the first
+    /// buffer's host-time ns before that buffer is written.
+    private var cutover: ((UInt64) -> Void)?
+    private var cutoverDone = false
+    private var cancelled = false
 
     init(published: OSAllocatedUnfairLock<PublishedLevels>) {
         self.published = published
     }
 
+    /// `cutover` set puts the processor in standby: on its first buffer it calls
+    /// `cutover(firstSampleNanos)` and then writes that buffer normally.
     func configure(rate: Double, routes: [Route], writers: [MeetingChannel: any CaptureChannelOutput],
-                   separate: Bool, trackSilenceOnFar: Bool, referenceNanos: UInt64) {
+                   separate: Bool, trackSilenceOnFar: Bool, referenceNanos: UInt64,
+                   cutover: ((UInt64) -> Void)? = nil) {
+        self.cutover = cutover
         self.rate = rate
         self.routes = routes
         self.writers = writers
@@ -117,8 +130,14 @@ final class SourceProcessor: @unchecked Sendable {
     }
 
     func process(_ input: CapturedBuffers) {
-        guard configured, !input.samples.isEmpty else { return }
+        guard configured, !detached, !cancelled, !input.samples.isEmpty else { return }
+        let nanos = AudioConvertHostTimeToNanos(input.hostTime)
+        if let cutover, !cutoverDone {
+            cutoverDone = true
+            cutover(nanos)
+        }
         let frames = input.samples[0].count / input.channelCounts[0]
+        lastEndNanos = NearSwitchGap.endNanos(firstSampleNanos: nanos, frames: frames, sampleRate: rate)
         let placement = timeline.place(sampleTime: input.sampleTime, frameCount: frames)
 
         for route in routes {
@@ -133,7 +152,6 @@ final class SourceProcessor: @unchecked Sendable {
 
             if separate {
                 if adjustments[route.channel] == nil {
-                    let nanos = AudioConvertHostTimeToNanos(input.hostTime)
                     let lead = StartAlignment.leadingFrames(firstSampleNanos: nanos, referenceNanos: referenceNanos,
                                                             sampleRate: rate)
                     adjustments[route.channel] = LeadingAdjustment(frames: lead)
@@ -164,6 +182,28 @@ final class SourceProcessor: @unchecked Sendable {
                 }
             }
         }
+    }
+
+    /// Finishes the writers (the resampler tail reaches the sink), ignores every
+    /// later buffer and returns the host-time ns just after the last buffer
+    /// processed, nil if there was none. Runs on the writer queue.
+    func detach() -> UInt64? {
+        for (channel, writer) in writers {
+            do { try writer.finish() } catch {
+                if writeError == nil { writeError = "\(channel.audioBaseName): \(error)" }
+            }
+        }
+        writers = [:]
+        detached = true
+        return lastEndNanos
+    }
+
+    /// True if the cut-over already happened. Otherwise marks the standby
+    /// cancelled, so later buffers are ignored. Runs on the writer queue.
+    func cancelStandby() -> Bool {
+        if cutoverDone { return true }
+        cancelled = true
+        return false
     }
 
     /// Closes every file and returns the counters.
@@ -238,6 +278,10 @@ final class AudioCapture: @unchecked Sendable {
         var aggregateBuffers = "n/a"
         var excludedProcessObjects = 0
         var referenceNanos: UInt64 = 0
+        /// The call's microphone input and its processor, replaced by a switch (step 24w).
+        var nearIO: DeviceIO?
+        var nearProcessor: SourceProcessor?
+        var micUID = ""
 
         init(folder: URL?, queue: DispatchQueue) {
             self.folder = folder
@@ -272,6 +316,8 @@ final class AudioCapture: @unchecked Sendable {
     private let writerQueue = DispatchQueue(label: "earshot.capture.writer", qos: .userInitiated)
     private let published = OSAllocatedUnfairLock(initialState: PublishedLevels())
     private let stateLock = NSLock()
+    /// Held by switchMicrophone and stop, so a stop waits for a switch in progress.
+    private let controlLock = NSLock()
     private var running = false
     private var session: Session?
     private var reference: UInt64?
@@ -286,6 +332,9 @@ final class AudioCapture: @unchecked Sendable {
 
     /// The resolved microphone's name, "" before start.
     var microphoneName: String { stateLock.withLock { session?.micName ?? "" } }
+
+    /// The resolved microphone's uid, "" before start. Changes after a switch.
+    var microphoneUID: String { stateLock.withLock { session?.micUID ?? "" } }
 
     /// The Automatic line for the recording screen, nil before start or when there is none.
     var microphoneNotice: CallMicrophoneNotice? { stateLock.withLock { session?.micNotice } }
@@ -334,6 +383,8 @@ final class AudioCapture: @unchecked Sendable {
             case nil: outcome = .found
             case .noCallMicrophone?: outcome = .noneFound
             case .severalInUse?: outcome = .several
+            // Only a switch after Start produces these; they never occur here.
+            case .moved?, .couldNotSwitch?: outcome = .found
             }
             Self.logger.info("call microphone \(outcome)")
         }
@@ -343,6 +394,7 @@ final class AudioCapture: @unchecked Sendable {
         if case .flacFiles(let url) = configuration.output { folder = url } else { folder = nil }
         let session = Session(folder: folder, queue: writerQueue)
         session.micName = input.name
+        session.micUID = input.uid
         session.micNotice = resolution.notice
         session.outputName = CoreAudioHAL.defaultOutputDevice().flatMap { try? CoreAudioHAL.deviceName($0) } ?? "none"
         published.withLock { $0 = PublishedLevels() }
@@ -393,6 +445,8 @@ final class AudioCapture: @unchecked Sendable {
             session.tap = tap
             let tapProcessor = try makeSource(device: tap.aggregateID)
             let micProcessor = try makeSource(device: micDevice)
+            session.nearIO = session.ios.last
+            session.nearProcessor = micProcessor
             guard tap.probePermission() else { throw AudioCaptureError.systemAudioNotAuthorized }
             let aggregateFormats = try Self.validatedFormats(tap.aggregateID)
             let micFormats = try Self.validatedFormats(micDevice)
@@ -458,6 +512,8 @@ final class AudioCapture: @unchecked Sendable {
 
     /// Blocking: stops IO, finishes every output, destroys the aggregate and tap.
     func stop() throws -> Output {
+        controlLock.lock()
+        defer { controlLock.unlock() }
         let current = stateLock.withLock { () -> Session? in
             let s = session
             session = nil
@@ -506,6 +562,89 @@ final class AudioCapture: @unchecked Sendable {
             out.append(line("write error", error))
         }
         return out
+    }
+
+    // MARK: Switching the call's microphone (step 24w)
+
+    /// Blocking, up to about 2 s plus a device start; never call on the main
+    /// thread. Starts the microphone with `uid` next to the one recording, and
+    /// at its first buffer, on the writer queue, closes the old near output,
+    /// tells the sink the near source changed (with the gap measured from host
+    /// times) and starts writing the new device. The old device is stopped
+    /// only after that. Every failure before the cut-over returns false with
+    /// the old device still recording.
+    func switchMicrophone(toUID uid: String) -> Bool {
+        controlLock.lock()
+        defer { controlLock.unlock() }
+        guard case .sink(let sink) = configuration.output, configuration.mode == .call else { return false }
+        let current = stateLock.withLock { session }
+        guard let session = current, let oldIO = session.nearIO, let oldProcessor = session.nearProcessor,
+              uid != session.micUID else { return false }
+        guard let target = InputDeviceChoice.pickable(CoreAudioHAL.allDevices()).first(where: { $0.uid == uid })
+        else { return false }
+        let device = AudioObjectID(target.objectID)
+
+        let processor = SourceProcessor(published: published)
+        let queue = writerQueue
+        let cutSignal = DispatchSemaphore(value: 0)
+        var newIO: DeviceIO?
+        do {
+            let formats = try Self.validatedFormats(device)
+            let rate = try Self.rate(device)
+            let output = try RecorderChannelOutput(channel: .near, inputRate: rate, sink: sink)
+            let cut: (UInt64) -> Void = { firstNanos in
+                let end = oldProcessor.detach()
+                let gap = end.map { NearSwitchGap.frames(previousEndNanos: $0, nextStartNanos: firstNanos) } ?? 0
+                sink.nearSourceChanged(gapFrames: gap)
+                cutSignal.signal()
+            }
+            writerQueue.sync {
+                processor.configure(rate: rate, routes: [SourceProcessor.Route(channel: .near, buffers: 0..<formats.count)],
+                                    writers: [.near: output], separate: false, trackSilenceOnFar: false,
+                                    referenceNanos: session.referenceNanos, cutover: cut)
+            }
+            let io = try DeviceIO(device: device) { input, time in
+                let captured = CapturedBuffers(input: input, time: time)
+                queue.async { processor.process(captured) }
+            }
+            newIO = io
+            try io.start()
+        } catch {
+            newIO?.stop()
+            writerQueue.sync {}
+            Self.logger.error("microphone switch failed to start")
+            return false
+        }
+
+        if cutSignal.wait(timeout: .now() + 2) == .timedOut {
+            let happened = writerQueue.sync { processor.cancelStandby() }
+            if !happened {
+                newIO?.stop()
+                writerQueue.sync {}
+                Self.logger.error("microphone switch timed out")
+                return false
+            }
+        }
+
+        // The cut-over happened: the new device is the near source.
+        session.watch?.invalidate()
+        session.watch = nil
+        oldIO.stop()
+        if let newIO {
+            session.ios.append(newIO)
+            session.nearIO = newIO
+        }
+        session.processors.append(processor)
+        session.nearProcessor = processor
+        if let lost = configuration.onInputLost {
+            session.watch = InputLossWatch(device: device, uid: uid) { lost(.microphone) }
+        }
+        stateLock.withLock {
+            session.micName = target.name
+            session.micUID = uid
+        }
+        Self.logger.info("microphone switched")
+        return true
     }
 
     // MARK: Levels

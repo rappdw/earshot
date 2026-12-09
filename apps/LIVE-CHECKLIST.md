@@ -1655,9 +1655,9 @@ afterwards.
       Console line ("call microphone none-found").
 - [ ] **N3.** Hang up and close the call app. Record (Call, title "Before
       call"). → "No call microphone found; recording <your input>." under the
-      time. Now start the call on the webcam and talk 20 s, then Stop. →
-      `near_device` is your input (the system default), not the webcam;
-      earshot did not follow. If no line appeared at Record, report it:
+      time. Now start the call on the webcam. → Within about 3 s the line
+      becomes "The recording moved to <webcam>, ..." (step 24w);
+      `near_device` is the webcam. If no line appeared at Record, report it:
       something on the Mac holds the default input all the time.
 - [ ] **N4.** A call on the webcam, and QuickTime Player > File > New Audio
       Recording with its microphone set to the Mac's built-in microphone,
@@ -1961,3 +1961,75 @@ drive for R6 to R9.
       `make check-apple`. → It passes, including `ContextFolderWiringTests`;
       its four folder-line tests compare paths shown with `~`, which is
       what a signed, sandboxed test host produces.
+
+## Step 24w: Call microphone after Start
+
+Run with a TestFlight Mac build made after step 24w was merged. You need a
+MacBook with an external display, keyboard and mouse, a webcam or USB
+microphone, a call app (FaceTime to the iPhone, or a browser call), and
+Console open with a filter on subsystem `earshot` (Action > Include Info
+Messages). Delete the meetings these make afterwards.
+
+- [ ] **W1. Record before joining, lid closed.** Microphone Automatic. Close
+      the lid (clamshell) and close every call app. Call, title "Before
+      call", Record. → The line reads "No call microphone found; recording
+      <built-in microphone>." Join the call with the call app's microphone
+      set to the webcam. → Within about 3 s of the call app opening it, the
+      line reads "The recording moved to <webcam>, the microphone the call is
+      using." Console shows "call audio look, other process objects N" with
+      N greater than 0, and "call microphone switched, rule appeared". Talk
+      30 s with the remote side talking too, then Stop. → In `meeting.json`,
+      `near_device` is the webcam, `near_device_at_start` is the built-in
+      microphone, and `near_switch_sec` is about the seconds until you
+      joined. The transcript has your words after the switch, labelled as
+      you, and the remote side's as REMOTE. `afinfo near_me.flac` and
+      `afinfo far_remote.flac` give durations within 0.1 s of each other.
+      If no move happens and N is 0, the sandbox hides other apps from
+      earshot: report it. Everything else here then shows only the warning.
+- [ ] **W2. No back and forth.** Continue W1, or repeat it. After the move,
+      set the call app's microphone to the built-in one, talk 20 s, Stop. →
+      `near_device` is still the webcam, and no second "moved" line appeared.
+- [ ] **W3. Automatic, silent microphone.** Lid closed, Automatic. In
+      QuickTime Player, File > New Audio Recording, microphone set to the
+      built-in one, recording. Call, title "Silent automatic", Record. → No
+      "No call microphone found" line (QuickTime holds the built-in
+      microphone). Join the call on the webcam and talk. → About 30 to 32 s
+      after Record the line reads "The recording moved to <webcam>, ..."
+      (rule silent in Console), and no notification appeared. Stop
+      QuickTime without saving.
+- [ ] **W4. Explicit choice, silent.** In Settings choose the built-in
+      microphone by name. Lid closed, a call on the webcam. Call, Record,
+      talk. → About 30 s after Record the menu window shows "<built-in> has
+      sent no sound for 30 seconds, so your side of the call is not being
+      heard. Another app is using <webcam>. earshot is still recording."
+      with a "Switch to <webcam>" button. With notifications allowed, one
+      notification "Your side of the call is not being heard" says the same.
+      Click Switch. → The line reads "The recording moved to <webcam>, ...",
+      the warning is gone, and Settings still shows the built-in microphone
+      chosen. Stop. → `near_device` is the webcam, and only one notification
+      appeared in the whole recording. Set the Microphone back to Automatic.
+- [ ] **W5. Notifications off.** In System Settings > Notifications, turn off
+      earshot. Repeat W4 to the warning. → The line and the button show, and
+      no notification appears. Turn notifications back on.
+- [ ] **W6. Explicit choice, nothing else in use.** Choose the built-in
+      microphone, lid closed, no call app. Call, Record 40 s. → The step 24n
+      warning text, with no button. One notification, if allowed.
+- [ ] **W7. The new microphone disappears.** Do W1 with a USB microphone in
+      place of the webcam. After the move, unplug it. → The recording stops
+      with "The recording stopped because the microphone stopped sending
+      audio. ...", as before step 24w, and what was recorded is saved.
+- [ ] **W8. Console.** Over W1 to W7, look at the earshot lines. → No app
+      name, bundle ID or process number appears. Microphone lines are only
+      of these forms: "call microphone found", "none-found" or "several";
+      "call audio look, other process objects <n>"; "call microphone
+      switched, rule <appeared|silent|offered>"; "call microphone switch
+      failed, rule ..."; "microphone switched"; "microphone switch failed to
+      start"; "microphone switch timed out"; "record write failed after
+      switch".
+- [ ] **W9. Cost.** Do W1 up to Record but do not join for 2 minutes, with
+      Activity Monitor open on earshot. → earshot's CPU while waiting is
+      within about 1 percentage point of an In person recording of the same
+      length.
+- [ ] **W10. In person unchanged.** Lid closed, a call on the webcam, In
+      person, Record 45 s. → No line, no warning, no switch, and the near
+      fields are null.

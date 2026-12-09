@@ -178,6 +178,22 @@ public struct MeetingRecord: Sendable, Equatable {
         json["files"] = .object(object)
     }
 
+    /// "near_device_at_start"
+    public static let nearDeviceAtStartKey = "near_device_at_start"
+    /// "near_switch_sec"
+    public static let nearSwitchSecondsKey = "near_switch_sec"
+
+    /// near_device = name (in place); near_device_at_start = previous (appended,
+    /// only if absent); near_switch_sec = atSeconds (appended). Nothing else moves.
+    public mutating func setNearSwitch(to name: String, from previous: String, atSeconds: Int) {
+        json["near_device"] = .string(name)
+        if json[Self.nearDeviceAtStartKey] == nil { json[Self.nearDeviceAtStartKey] = .string(previous) }
+        json[Self.nearSwitchSecondsKey] = .int(atSeconds)
+    }
+
+    public var nearDeviceAtStart: String? { string(Self.nearDeviceAtStartKey) }
+    public var nearSwitchSeconds: Int? { json[Self.nearSwitchSecondsKey]?.numberValue?.intValue }
+
     public subscript(field key: String) -> JSONValue? {
         get { json[key] }
         set { json[key] = newValue }

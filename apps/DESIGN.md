@@ -439,7 +439,9 @@ Pinned by step 19 (Mac recording):
   identical bytes, and ignores `..earshot-delivering.tmp-*` files.
 - **Capture files.** One live-header WAV per track of the mode, as on the
   iPhone: a call writes `near_me.wav` (the microphone resolved at
-  Start, 4.5) and
+  Start, 4.5; after a switch (4.5, step 24w) the same file continues
+  from the new microphone, with the gap between the two filled with
+  silence) and
   `far_remote.wav` (all system audio, from the process tap); in-person writes
   `far_remote.wav` (the microphone). Both channels are placed on one time 0
   (step 18's Separate clocking) and resampled to 16 kHz mono 16-bit.
@@ -451,12 +453,22 @@ Pinned by step 19 (Mac recording):
   call is not being heard. earshot is still recording. Check the
   microphone (is the Mac's lid closed?), or stop and choose another
   microphone in earshot's Settings." It clears for the rest of the
-  recording as soon as one louder sample arrives. It never stops or
-  switches the recording, it is not written anywhere, and in-person
+  recording as soon as one louder sample arrives. It never stops the
+  recording. After a switch of microphone it is measured again from the
+  switch and names the new microphone. With an explicit microphone choice
+  and another app using a different microphone, it reads "<device> has
+  sent no sound for 30 seconds, so your side of the call is not being
+  heard. Another app is using <other>. earshot is still recording." with a
+  "Switch to <other>" button (step 24w). Once per recording, after earshot
+  has looked at other apps, it is also posted as a notification when
+  notifications are allowed. It is not written anywhere, and in-person
   recordings never show it. EarshotCore's `MacRecorder` decides it.
 - **`meeting.json` on the Mac.** Written when capture has started: `profile`
   `mac`, `mode` `call` or `in-person`, a call's `far_device` is
-  `System audio` and `near_device` the microphone's name, in-person's
+  `System audio` and `near_device` the microphone's name (after a switch, the
+  microphone the recording ended on; then `near_device_at_start` names the
+  first one and `near_switch_sec` the whole seconds of near audio before the
+  switch, both appended and present only after a switch), in-person's
   `far_device` is the microphone's name and the near fields `null`,
   `sample_rate` 16000, channels `"1"`, `files` naming the WAVs.
   `duration_sec` is the longest channel's audio in whole seconds.
@@ -899,10 +911,45 @@ Pinned by step 12:
       then by name. The screen says "More than one microphone is in use;
       recording <name>."
 
-  The device is fixed at Start. A switch of microphone by the call app
-  during the recording is not followed. `near_device` names the device
-  recorded. Nothing about other processes is stored, logged or sent (step
-  24n).
+  **After Start (step 24w).** During a call, earshot looks again about
+  every 2 s, and only while it could act:
+
+  - Automatic after "No call microphone found";
+  - any choice while the near channel is silent (the silence warning,
+    4.3).
+
+  A look is the same read as at Start. The rules are EarshotCore's
+  `CallMicrophoneFollower`:
+
+  - **Automatic that found none at Start** moves to the best microphone
+    another app starts using (the order above), unless that is the one
+    being recorded.
+  - **Automatic** also moves when the near channel is silent and another
+    app uses a different microphone.
+  - **An explicit choice is never moved on its own.** The warning names
+    the other microphone and offers "Switch to <name>". The setting is
+    not changed.
+
+  The line under the time then reads "The recording moved to <name>,
+  the microphone the call is using.", or "earshot could not switch to
+  <name>; still recording <old>." when the new device does not start.
+  A recording switches at most once and never back.
+
+  **How it switches.** The new device starts while the old one records.
+  At its first buffer the old device's audio is closed, the near file
+  is padded with zeros for the measured gap (or the overlap is
+  dropped), and the old device is stopped. Earlier near audio is kept
+  as recorded, and the far channel is untouched, so `near_me` and
+  `far_remote` stay aligned sample for sample. If the new device fails
+  or gives no audio within 2 s, the old one carries on.
+
+  **Loss.** The recording is watched for loss on the microphone it is
+  now using.
+
+  **Privacy.** `near_device` names the microphone the recording ended
+  on. Nothing about other processes is stored or sent. The only log
+  lines are the outcome words and one count of other process objects
+  (steps 24n, 24w).
 - **Privacy manifest.** Both apps declare `NSPrivacyAccessedAPICategoryUserDefaults`
   with reason `CA92.1` (the app's own defaults). The iPhone keeps it after
   step 16a: its migration still reads and removes its own old keys.

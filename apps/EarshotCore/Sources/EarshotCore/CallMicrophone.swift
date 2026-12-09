@@ -35,6 +35,10 @@ public struct AudioProcessInputUse: Sendable, Equatable {
 public enum CallMicrophoneNotice: Sendable, Equatable {
     case noCallMicrophone(deviceName: String)
     case severalInUse(deviceName: String)
+    /// After Start (step 24w): the recording moved to the call's microphone.
+    case moved(deviceName: String)
+    /// After Start (step 24w): the switch failed; the old microphone still records.
+    case couldNotSwitch(deviceName: String, keptName: String)
 
     public var message: String {
         switch self {
@@ -42,6 +46,10 @@ public enum CallMicrophoneNotice: Sendable, Equatable {
             return "No call microphone found; recording \(name)."
         case .severalInUse(let name):
             return "More than one microphone is in use; recording \(name)."
+        case .moved(let name):
+            return "The recording moved to \(name), the microphone the call is using."
+        case .couldNotSwitch(let name, let kept):
+            return "earshot could not switch to \(name); still recording \(kept)."
         }
     }
 }

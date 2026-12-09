@@ -16,19 +16,19 @@ public enum MacRecordingStartError: Error, Sendable, Equatable, CustomStringConv
         case .alreadyRecording:
             return "A recording is already running."
         case .microphoneDenied:
-            return "earshot is not allowed to use the microphone. Allow it in System Settings, Privacy and Security, Microphone."
+            return "\(AppName.display) is not allowed to use the microphone. Allow it in System Settings, Privacy and Security, Microphone."
         case .noMicrophone:
-            return "There is no microphone to record from. Connect one, or choose one in earshot's Settings."
+            return "There is no microphone to record from. Connect one, or choose one in \(AppName.display)'s Settings."
         case .microphoneNotConnected(let name):
-            return "The microphone \"\(name)\" is not connected. Connect it, or choose another one in earshot's Settings. Nothing was recorded."
+            return "The microphone \"\(name)\" is not connected. Connect it, or choose another one in \(AppName.display)'s Settings. Nothing was recorded."
         case .systemAudioDenied:
-            return "earshot is not allowed to record system audio. Allow it in System Settings, Privacy and Security, Screen and System Audio Recording, then try again."
+            return "\(AppName.display) is not allowed to record system audio. Allow it in System Settings, Privacy and Security, Screen and System Audio Recording, then try again."
         case .couldNotStartCapture(let status):
-            return "earshot could not start recording (status \(status))."
+            return "\(AppName.display) could not start recording (status \(status))."
         case .couldNotCreateFolder:
-            return "earshot could not create the recording folder."
+            return "\(AppName.display) could not create the recording folder."
         case .contextFolderUnavailable(let context):
-            return "The \(context.title) folder cannot be found. Reconnect its disk, or choose another folder for \(context.title) in earshot's Settings. Nothing was recorded."
+            return "The \(context.title) folder cannot be found. Reconnect its disk, or choose another folder for \(context.title) in \(AppName.display)'s Settings. Nothing was recorded."
         }
     }
 
@@ -52,13 +52,13 @@ public enum MacRecordingNotice: String, Sendable, CaseIterable {
         case .macWentToSleep:
             return "The recording stopped because the Mac went to sleep. What was recorded is saved."
         case .waitingForMeetingsFolder:
-            return "earshot cannot find the meetings folder. Your recording is kept in earshot until you choose the folder again."
+            return "\(AppName.display) cannot find the meetings folder. Your recording is kept in \(AppName.display) until you choose the folder again."
         case .deliveryFailed:
-            return "earshot could not move a recording into the meetings folder. It tries again the next time a recording stops or earshot starts."
+            return "\(AppName.display) could not move a recording into the meetings folder. It tries again the next time a recording stops or \(AppName.display) starts."
         case .recoveredAfterClose:
-            return "A recording that was cut short when earshot closed has been saved."
+            return "A recording that was cut short when \(AppName.display) closed has been saved."
         case .unfinishedCopyKept:
-            return "earshot found an unfinished copy of a recording in the meetings folder, in a hidden folder whose name starts with .earshot-incoming-. earshot left it alone. Check it before you delete it."
+            return "\(AppName.display) found an unfinished copy of a recording in the meetings folder, in a hidden folder whose name starts with \(RecordingDelivery.incomingPrefix). \(AppName.display) left it alone. Check it before you delete it."
         case .waitingForContextFolder:
             return ContextFolderNotice.waitingForContextFolder
         }
@@ -88,17 +88,17 @@ public struct MenuBarAppearance: Sendable, Equatable {
         switch activity {
         case .idle:
             return MenuBarAppearance(symbolName: "waveform", text: nil,
-                                     accessibilityLabel: "earshot", isRecording: false)
+                                     accessibilityLabel: AppName.display, isRecording: false)
         case .starting:
             return MenuBarAppearance(symbolName: "record.circle", text: "Starting",
-                                     accessibilityLabel: "earshot, starting a recording", isRecording: true)
+                                     accessibilityLabel: "\(AppName.display), starting a recording", isRecording: true)
         case .recording(let seconds):
             let elapsed = RecordingTimeText.elapsed(seconds)
             return MenuBarAppearance(symbolName: "record.circle.fill", text: elapsed,
-                                     accessibilityLabel: "earshot, recording, \(elapsed)", isRecording: true)
+                                     accessibilityLabel: "\(AppName.display), recording, \(elapsed)", isRecording: true)
         case .saving:
             return MenuBarAppearance(symbolName: "waveform", text: "Saving",
-                                     accessibilityLabel: "earshot, saving a recording", isRecording: false)
+                                     accessibilityLabel: "\(AppName.display), saving a recording", isRecording: false)
         }
     }
 }
@@ -145,9 +145,9 @@ public enum MacRecordingWarning: Sendable, Equatable {
     public var message: String {
         switch self {
         case .silentMicrophone(let name):
-            return "\(name) has sent no sound for 30 seconds, so your side of the call is not being heard. earshot is still recording. Check the microphone (is the Mac's lid closed?), or stop and choose another microphone in earshot's Settings."
+            return "\(name) has sent no sound for 30 seconds, so your side of the call is not being heard. \(AppName.display) is still recording. Check the microphone (is the Mac's lid closed?), or stop and choose another microphone in \(AppName.display)'s Settings."
         case .silentMicrophoneOtherInUse(let name, let other):
-            return "\(name) has sent no sound for 30 seconds, so your side of the call is not being heard. Another app is using \(other). earshot is still recording."
+            return "\(name) has sent no sound for 30 seconds, so your side of the call is not being heard. Another app is using \(other). \(AppName.display) is still recording."
         }
     }
 
@@ -156,9 +156,9 @@ public enum MacRecordingWarning: Sendable, Equatable {
     public var notificationBody: String {
         switch self {
         case .silentMicrophone(let name):
-            return "\(name) has sent no sound for 30 seconds. earshot is still recording. Open earshot in the menu bar to see more."
+            return "\(name) has sent no sound for 30 seconds. \(AppName.display) is still recording. Open \(AppName.display) in the menu bar to see more."
         case .silentMicrophoneOtherInUse(let name, let other):
-            return "\(name) has sent no sound for 30 seconds. Another app is using \(other). Open earshot in the menu bar to switch to it."
+            return "\(name) has sent no sound for 30 seconds. Another app is using \(other). Open \(AppName.display) in the menu bar to switch to it."
         }
     }
 

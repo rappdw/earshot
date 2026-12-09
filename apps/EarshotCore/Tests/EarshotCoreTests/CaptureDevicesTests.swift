@@ -157,7 +157,7 @@ struct CaptureDevicesTests {
         let text = CaptureSpikeReport(mode: .call, header: header).render()
         let lines = text.split(separator: "\n").map(String.init)
         #expect(Array(lines.prefix(6)) == [
-            "earshot capture spike", "app: 0.1.0", "macOS: 26", "near input: USB Camera",
+            "SoundMargin capture spike", "app: 0.1.0", "macOS: 26", "near input: USB Camera",
             "output: External Headphones", "mode: call",
         ])
     }

@@ -8,7 +8,7 @@ import Testing
 @MainActor @Suite(.serialized) struct TranscribeAgainWiringTests {
     private static let tokenText = "test-token-not-real-0004"
     private static let offeredText =
-        "This transcript was made before earshot transcribed calls from the mix, so some words may appear twice."
+        "This transcript was made before SoundMargin transcribed calls from the mix, so some words may appear twice."
     private static let requestedText =
         "Transcribing again from the mix. The earlier transcript is shown until the new one is ready."
     private static let transcript = #"{"language": "en", "segments": [{"start": 1.0, "end": 3.0, "text": "hello there", "speaker": "REMOTE-1", "words": []}, {"start": 4.0, "end": 6.0, "text": "hi", "speaker": "YOU", "words": []}], "diarization": []}"#

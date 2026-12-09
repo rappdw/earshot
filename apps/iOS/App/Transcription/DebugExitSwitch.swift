@@ -75,7 +75,7 @@ struct DebugExitSection: View {
         Section("Testing (Debug build)") {
             Toggle("Quit 2 seconds after the next upload starts", isOn: $armed)
                 .onChange(of: armed) { _, value in DebugExitSwitch.shared.isArmed = value }
-            Text("For device check U9. Open earshot from the Home screen, not from Xcode.")
+            Text("For device check U9. Open \(AppInfo.displayName) from the Home screen, not from Xcode.")
                 .font(.footnote)
         }
     }

@@ -10,11 +10,13 @@ import Testing
         let text = usage("NSMicrophoneUsageDescription")
         #expect(text?.isEmpty == false)
         #expect(text?.contains("\u{2014}") == false)
+        #expect(text?.hasPrefix("SoundMargin ") == true)
     }
 
     @Test func audioCaptureUsageDescriptionIsSet() {
         let text = usage("NSAudioCaptureUsageDescription")
         #expect(text?.isEmpty == false)
         #expect(text?.contains("\u{2014}") == false)
+        #expect(text?.hasPrefix("SoundMargin ") == true)
     }
 }

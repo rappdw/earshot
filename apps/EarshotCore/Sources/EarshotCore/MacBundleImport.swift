@@ -56,15 +56,15 @@ public enum MacBundleImportFailure: Error, Sendable, Equatable {
     public var message: String {
         switch self {
         case .notABundleFile:
-            return "This is not an earshot meeting file. Only .earshotmeeting files can be imported."
+            return "This is not a \(AppName.display) meeting file. Only .\(MeetingBundle.fileExtension) files can be imported."
         case .unreadable:
-            return "earshot could not read this file."
+            return "\(AppName.display) could not read this file."
         case .invalid(let error):
-            return "earshot could not import this file: " + error.description + ". Nothing was added to the library."
+            return "\(AppName.display) could not import this file: " + error.description + ". Nothing was added to the library."
         case .collision(let name):
             return "A meeting named " + name + " is already in the library."
         case .couldNotWrite:
-            return "earshot could not add the meeting to the meetings folder. Nothing was added to the library."
+            return "\(AppName.display) could not add the meeting to the meetings folder. Nothing was added to the library."
         case .folderUnavailable(let context):
             return "The \(context.title) folder cannot be found. Reconnect its disk, or choose the folder again in Settings. Nothing was added to the library."
         }

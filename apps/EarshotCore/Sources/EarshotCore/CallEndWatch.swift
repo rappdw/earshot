@@ -125,7 +125,7 @@ public enum CallEndText {
     public static let stopButton = "Stop"
     public static let keepButton = "Keep Recording"
     public static let notificationTitle = "The call seems to have ended"
-    public static let notificationBody = "earshot is still recording. Stop the recording, or keep recording?"
+    public static let notificationBody = "\(AppName.display) is still recording. Stop the recording, or keep recording?"
     public static let notificationID = "earshot-call-ended"
     public static let categoryID = "earshot-call-ended"
     public static let stopActionID = "earshot-call-end-stop"

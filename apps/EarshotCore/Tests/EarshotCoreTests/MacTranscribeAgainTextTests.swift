@@ -7,7 +7,7 @@ struct MacTranscribeAgainTextTests {
         #expect(MacTranscribeAgain.menuTitle == "Transcribe Again\u{2026}")
         #expect(MacTranscribeAgain.buttonTitle == "Transcribe Again")
         #expect(MacTranscribeAgain.offeredText
-                == "This transcript was made before earshot transcribed calls from the mix, so some words may appear twice.")
+                == "This transcript was made before SoundMargin transcribed calls from the mix, so some words may appear twice.")
         #expect(MacTranscribeAgain.requestedText
                 == "Transcribing again from the mix. The earlier transcript is shown until the new one is ready.")
         #expect(MacTranscribeAgain.earlierSummaryText
@@ -21,9 +21,9 @@ struct MacTranscribeAgainTextTests {
         #expect(MacTranscribeAgain.confirmationTitle(titles: []) == "Transcribe again?")
     }
 
-    private let oneBase = "earshot sends this call's two recordings to earmark again and makes a new transcript from them mixed together, so words both recordings caught appear once. The current transcript.json and transcript.md are kept in the meeting folder as earlier-transcript copies, and the new transcript replaces them when it is ready. Until then the current transcript is shown. Nothing is deleted. Changes made by hand to the transcript files stay only in the copies."
+    private let oneBase = "SoundMargin sends this call's two recordings to earmark again and makes a new transcript from them mixed together, so words both recordings caught appear once. The current transcript.json and transcript.md are kept in the meeting folder as earlier-transcript copies, and the new transcript replaces them when it is ready. Until then the current transcript is shown. Nothing is deleted. Changes made by hand to the transcript files stay only in the copies."
 
-    private let manyBase = "earshot sends each call's two recordings to earmark again, one call at a time, and makes new transcripts from them mixed together, so words both recordings caught appear once. Each meeting's current transcript.json and transcript.md are kept in its folder as earlier-transcript copies, and the new transcript replaces them when it is ready. Until then the current transcripts are shown. Nothing is deleted. Changes made by hand to the transcript files stay only in the copies."
+    private let manyBase = "SoundMargin sends each call's two recordings to earmark again, one call at a time, and makes new transcripts from them mixed together, so words both recordings caught appear once. Each meeting's current transcript.json and transcript.md are kept in its folder as earlier-transcript copies, and the new transcript replaces them when it is ready. Until then the current transcripts are shown. Nothing is deleted. Changes made by hand to the transcript files stay only in the copies."
 
     @Test func messageForOneWithAndWithoutNotes() {
         #expect(MacTranscribeAgain.confirmationMessage(count: 1, anyNotes: false) == oneBase)
@@ -41,16 +41,16 @@ struct MacTranscribeAgainTextTests {
         let expected: [MacTranscribeAgainError: String] = [
             .notFound: "This meeting is no longer in the meetings folder.",
             .stillRecording: "This meeting is still being recorded. Try again when the recording has stopped.",
-            .beingDelivered: "earshot is still moving this recording into the meetings folder. Try again in a moment.",
+            .beingDelivered: "SoundMargin is still moving this recording into the meetings folder. Try again in a moment.",
             .alreadyRequested: "This meeting is already waiting to be transcribed again.",
             .noTranscript: "This meeting has no transcript yet. Transcribe it from Pending.",
             .notACall: "Only a call with both of its recordings can be transcribed again.",
             .alreadyFromMix: "This meeting's transcript is already made from the mix.",
-            .unreadableTranscript: "This meeting's transcript could not be read, so earshot did not change it.",
+            .unreadableTranscript: "This meeting's transcript could not be read, so SoundMargin did not change it.",
             .beingTranscribed: "This meeting is being transcribed. Try again when it is finished.",
             .beingSummarized: "This meeting is being summarized. Try again when it is finished.",
-            .couldNotKeep: "earshot could not keep a copy of the transcript, so nothing was changed.",
-            .couldNotStart: "earshot could not mark this meeting to be transcribed again. Its transcript was not changed.",
+            .couldNotKeep: "SoundMargin could not keep a copy of the transcript, so nothing was changed.",
+            .couldNotStart: "SoundMargin could not mark this meeting to be transcribed again. Its transcript was not changed.",
         ]
         #expect(Set(MacTranscribeAgainError.allCases) == Set(expected.keys))
         for error in MacTranscribeAgainError.allCases { #expect(error.message == expected[error]) }

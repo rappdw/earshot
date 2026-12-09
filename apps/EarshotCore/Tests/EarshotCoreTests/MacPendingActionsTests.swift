@@ -248,13 +248,13 @@ struct MacPendingActionsTests {
         let expected: [MacPendingError: String] = [
             .notFound: "This meeting is no longer in the meetings folder.",
             .stillRecording: "This meeting is still being recorded. Try again when the recording has stopped.",
-            .beingDelivered: "earshot is still moving this recording into the meetings folder. Try again in a moment.",
+            .beingDelivered: "SoundMargin is still moving this recording into the meetings folder. Try again in a moment.",
             .beingTranscribed: "This meeting is being transcribed. Try again when it is finished.",
             .alreadyTranscribed: "This meeting already has a transcript.",
             .noAudio: "This meeting has no recording to transcribe.",
             .ignored: "This meeting is ignored. Click Stop Ignoring first.",
-            .couldNotIgnore: "earshot could not mark this meeting as ignored.",
-            .couldNotStopIgnoring: "earshot could not stop ignoring this meeting.",
+            .couldNotIgnore: "SoundMargin could not mark this meeting as ignored.",
+            .couldNotStopIgnoring: "SoundMargin could not stop ignoring this meeting.",
         ]
         for error in MacPendingError.allCases { #expect(error.message == expected[error]) }
         #expect(!MacPendingError.allCases.contains { $0.message.contains("\u{2014}") })

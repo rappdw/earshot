@@ -35,5 +35,6 @@ lint:
 	@python3 -I -m unittest discover -s apps/ci -p 'test_*.py'
 	@bash apps/ci/parse_swift.sh
 	@python3 -I apps/ci/apple_config.py --check && echo "apple config OK (sandbox, entitlement allowlist, no iCloud keys, privacy manifests)"
-	@python3 -I apps/ci/app_icon.py --check && echo "app icons complete and match apps/ci/app_icon.py"
+	@python3 -I apps/ci/app_icon.py --check && echo "app icons match apps/art/SoundMargin.png"
+	@python3 -I apps/ci/app_name.py --check && echo "app name: no visible earshot, SoundMargin written once"
 	@python3 -c 'import json; [json.load(open(f)) for f in (".claude-plugin/plugin.json", ".claude-plugin/marketplace.json")]; print("manifests OK")'

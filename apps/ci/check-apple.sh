@@ -193,7 +193,7 @@ xcodebuild build -scheme EarshotMac -configuration Release -destination 'generic
   PROVISIONING_PROFILE_SPECIFIER= CODE_SIGNING_REQUIRED=YES CODE_SIGNING_ALLOWED=YES \
   CODE_SIGN_ENTITLEMENTS="${CHECK_ENTITLEMENTS}"
 
-MAC_APP="${DERIVED}/Build/Products/Release/EarshotMac.app"
+MAC_APP="${DERIVED}/Build/Products/Release/SoundMargin.app"
 MAC_BUNDLE_ID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "${MAC_APP}/Contents/Info.plist")"
 echo "check-apple: checking the signed Mac entitlements (against the check copy)"
 codesign --verify --strict "${MAC_APP}"
@@ -218,7 +218,7 @@ python3 -I "${APPS}/ci/app_icon.py" --check-bundle "${MAC_APP}" --platform macOS
 
 echo "check-apple: checking the Debug menu is in Debug builds only"
 python3 -I "${APPS}/ci/apple_config.py" \
-  --debug-marker "${DERIVED}/Build/Products/Debug/EarshotMac.app/Contents/MacOS" --expect present
+  --debug-marker "${DERIVED}/Build/Products/Debug/SoundMargin.app/Contents/MacOS" --expect present
 python3 -I "${APPS}/ci/apple_config.py" --debug-marker "${MAC_APP}/Contents/MacOS" --expect absent
 
 if [ "${CI:-}" = "true" ]; then

@@ -1,4 +1,4 @@
-"""Draw, write and check earshot's app icons.
+"""Make, write and check SoundMargin's app icons.
 
 Run as `python3 -I apps/ci/app_icon.py` with exactly one of:
   --write [--root DIR]                    write both catalogs (PNGs and Contents.json)
@@ -6,16 +6,19 @@ Run as `python3 -I apps/ci/app_icon.py` with exactly one of:
   --check-bundle APP --platform P         check a built .app (P: iOS or macOS)
 Exit 0 when fine, 1 with one line per problem on stderr, 2 on bad usage.
 
-The icon is a light dot and three concentric arcs opening to the right on a
-dark blue-green square. It is drawn with the standard library only, from a
-signed-distance formula that uses nothing but + - * / and math.sqrt, so the
-pixels are identical on every platform. PNG files are compared by their
+The icons are made from apps/art/SoundMargin.png, which must not be edited. It
+is a copy of the operator's picture with the same pixels and without its
+metadata record (only IHDR, IDAT and IEND). The
+script decodes it with the standard library (zlib and all five PNG filters)
+and makes every size by exact area averaging in integer arithmetic, so the
+pixels are identical on every platform. The source file is pinned by its
+sha256, and so is each size's result. Catalog PNGs are compared by their
 decoded pixels, because deflate output varies between zlib builds.
 """
 import argparse
 import functools
+import hashlib
 import json
-import math
 import plistlib
 import re
 import struct
@@ -31,13 +34,18 @@ CATALOGS = {"iOS": "iOS/App/Assets.xcassets",
 ICON_SET = "AppIcon.appiconset"
 ICON_NAME = "AppIcon"
 
-BG = (0x1E, 0x5B, 0x6E)
-FG = (0xF4, 0xF1, 0xE8)
-CX, CY = 0.32, 0.5
-DOT_RADIUS = 0.08
-ARC_RADII = (0.20, 0.30, 0.40)
-STROKE = 0.06
-_SQRT61 = math.sqrt(61.0)
+SOURCE = "apps/art/SoundMargin.png"          # relative to the repository root
+SOURCE_SHA256 = "e01987593ce682d524a140934a1aaae1a3fc6687d3ac32569965b2f3166e1850"
+SOURCE_PIXELS_SHA256 = "95fdb4b3fd104d026f673c636e90174ccd0d7a41350f04b9fd983bef94f74e9c"
+RENDER_SHA256 = {
+    16: "bfd778d83301ae5cb2bb0547f4482e89bca763c48223ff496e5af56233ff8756",
+    32: "874904491cd40a6eda1a3b23fe027270b114cbd3077b5d28fa434098e1132c27",
+    64: "0bacd30cf7e06dd7aecaecd6c578684bec0db3d760b411b5630b467b0661f6d6",
+    128: "ce451cad12da90d823c6d56886a54189be63e8b6eb6b34bb4a733d52df250b64",
+    256: "4b460ecc1c30394d38afec9bfed7c91cae5cf548722cc4e76c327cedfee380b3",
+    512: "fda56c68eac2ce7f0c94791b9e80fb38922da839cf43bf9941feef361b530168",
+    1024: "939362fb29d68ba264020f1564b09b66e73037eb4910e598f78db759e7f9601f",
+}
 
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 ICON_NAME_RE = re.compile(r"^\s*ASSETCATALOG_COMPILER_APPICON_NAME:\s*AppIcon\s*$", re.M)
@@ -70,54 +78,177 @@ def icon_files(platform: str) -> list[IconFile]:
     raise ValueError(f"unknown platform {platform}")
 
 
-def _distance(x: float, y: float) -> float:
-    """Signed distance from the point to the nearest shape (negative inside)."""
-    dx = x - CX
-    dy = y - CY
-    r = math.sqrt(dx * dx + dy * dy)
-    best = r - DOT_RADIUS
-    in_wedge = dx > 0 and 25 * dy * dy <= 36 * dx * dx
-    ady = abs(dy)
-    half = STROKE / 2
-    for radius in ARC_RADII:
-        if in_wedge:
-            d = abs(r - radius) - half
+@dataclass(frozen=True)
+class Source:
+    size: int        # width == height
+    rgb: bytes       # size*size*3 bytes, row-major, no filter bytes
+
+
+def decode_source_png(data: bytes) -> Source:
+    """Any valid 8-bit RGB (colour type 2), non-interlaced, square PNG.
+    Checks the signature and every chunk's CRC; IHDR first, IDAT chunks
+    consecutive, IEND last; ancillary chunks (first letter lowercase, such
+    as caBX) and PLTE are skipped; any other critical chunk, any other
+    depth, colour type or interlace, a non-square image, or inflated data
+    of the wrong length raises ValueError. Undoes filters 0 to 4 per the
+    PNG specification with 3 bytes per pixel."""
+    if data[:8] != PNG_SIGNATURE:
+        raise ValueError("bad PNG signature")
+    pos = 8
+    kinds: list[bytes] = []
+    ihdr = None
+    idat: list[bytes] = []
+    while pos < len(data):
+        if pos + 8 > len(data):
+            raise ValueError("truncated chunk header")
+        length, = struct.unpack(">I", data[pos:pos + 4])
+        kind = data[pos + 4:pos + 8]
+        end = pos + 8 + length
+        if end + 4 > len(data):
+            raise ValueError("truncated chunk")
+        body = data[pos + 8:end]
+        crc, = struct.unpack(">I", data[end:end + 4])
+        if crc != zlib.crc32(kind + body) & 0xFFFFFFFF:
+            raise ValueError(f"bad CRC in {kind.decode('latin-1')}")
+        pos = end + 4
+        kinds.append(kind)
+        if kind == b"IHDR":
+            if len(kinds) != 1 or len(body) != 13:
+                raise ValueError("bad IHDR")
+            ihdr = struct.unpack(">IIBBBBB", body)
+        elif kind == b"IDAT":
+            if idat and kinds[-2] != b"IDAT":
+                raise ValueError("IDAT chunks are not consecutive")
+            idat.append(body)
+        elif kind == b"IEND":
+            break
+        elif kind == b"PLTE" or kind[0:1].islower():
+            continue
         else:
-            ccx = radius * 5 / _SQRT61
-            ccy = radius * 6 / _SQRT61
-            ex = dx - ccx
-            ey = ady - ccy
-            d = math.sqrt(ex * ex + ey * ey) - half
-        if d < best:
-            best = d
-    return best
+            raise ValueError(f"unsupported critical chunk {kind.decode('latin-1')}")
+    if pos != len(data):
+        raise ValueError("data after IEND")
+    if not kinds or kinds[0] != b"IHDR" or kinds[-1] != b"IEND" or not idat:
+        raise ValueError("IHDR must come first, then IDAT, and IEND last")
+    w, h, depth, color, comp, filt, interlace = ihdr
+    if (depth, color, comp, filt, interlace) != (8, 2, 0, 0, 0):
+        raise ValueError("not an 8-bit RGB, non-interlaced PNG")
+    if w != h or w == 0:
+        raise ValueError("not square")
+    try:
+        raw = zlib.decompress(b"".join(idat))
+    except zlib.error as e:
+        raise ValueError(f"zlib error: {e}") from None
+    stride = w * 3
+    if len(raw) != h * (stride + 1):
+        raise ValueError("inflated data has the wrong length")
+    out = bytearray(h * stride)
+    prev = bytearray(stride)
+    for y in range(h):
+        ft = raw[y * (stride + 1)]
+        line = bytearray(raw[y * (stride + 1) + 1:(y + 1) * (stride + 1)])
+        if ft == 0:
+            pass
+        elif ft == 1:
+            for x in range(3, stride):
+                line[x] = (line[x] + line[x - 3]) & 255
+        elif ft == 2:
+            for x in range(stride):
+                line[x] = (line[x] + prev[x]) & 255
+        elif ft == 3:
+            for x in range(stride):
+                left = line[x - 3] if x >= 3 else 0
+                line[x] = (line[x] + ((left + prev[x]) >> 1)) & 255
+        elif ft == 4:
+            for x in range(stride):
+                a = line[x - 3] if x >= 3 else 0
+                b = prev[x]
+                c = prev[x - 3] if x >= 3 else 0
+                pa = abs(b - c)
+                pb = abs(a - c)
+                pc = abs(a + b - 2 * c)
+                if pa <= pb and pa <= pc:
+                    pred = a
+                elif pb <= pc:
+                    pred = b
+                else:
+                    pred = c
+                line[x] = (line[x] + pred) & 255
+        else:
+            raise ValueError(f"bad filter byte {ft}")
+        out[y * stride:(y + 1) * stride] = line
+        prev = line
+    return Source(w, bytes(out))
 
 
-def _channel(lo: int, hi: int, a: float) -> int:
-    return int(lo + (hi - lo) * a + 0.5)
+def read_source(root: Path) -> tuple[Source | None, list[str]]:
+    """(Source, []) when root/SOURCE exists, its sha256 is SOURCE_SHA256 and
+    it decodes; otherwise (None, [one problem line])."""
+    problems = _check_source(root)
+    if problems:
+        return None, problems
+    data = (root / SOURCE).read_bytes()
+    try:
+        return decode_source_png(data), []
+    except ValueError as e:
+        return None, [f"{SOURCE}: cannot be decoded ({e})"]
+
+
+def _weights(width: int, n: int) -> list[list[tuple[int, int]]]:
+    """For each output index i, the (source index, integer weight) pairs. The
+    weights for one i sum to width."""
+    out = []
+    for i in range(n):
+        lo, hi = i * width, (i + 1) * width
+        pairs = []
+        for s in range(lo // n, (hi - 1) // n + 1):
+            w = min(hi, (s + 1) * n) - max(lo, s * n)
+            if w > 0:
+                pairs.append((s, w))
+        out.append(pairs)
+    return out
+
+
+def resample(source: Source, n: int) -> bytes:
+    """n rows, each b'\x00' then 3n bytes: exact area averaging, integers only."""
+    width = source.size
+    total = width * width
+    weights = _weights(width, n)
+    stride = width * 3
+    rgb = source.rgb
+    # horizontal sums, one row of 3n integers per source row
+    horizontal = []
+    for y in range(width):
+        row = rgb[y * stride:(y + 1) * stride]
+        sums = []
+        for pairs in weights:
+            r = g = b = 0
+            for s, w in pairs:
+                r += w * row[3 * s]
+                g += w * row[3 * s + 1]
+                b += w * row[3 * s + 2]
+            sums += (r, g, b)
+        horizontal.append(sums)
+    out = bytearray()
+    for pairs in weights:
+        acc = [0] * (3 * n)
+        for y, w in pairs:
+            row = horizontal[y]
+            for k in range(3 * n):
+                acc[k] += w * row[k]
+        out.append(0)
+        out += bytes((2 * v + total) // (2 * total) for v in acc)
+    return bytes(out)
 
 
 @functools.lru_cache(maxsize=None)
 def render(pixels: int) -> bytes:
-    """PNG scanlines for an n x n RGB image: per row a 0 filter byte, then 3n bytes."""
-    n = pixels
-    bg = bytes(BG)
-    rows = bytearray()
-    for j in range(n):
-        y = (j + 0.5) / n
-        rows.append(0)
-        for i in range(n):
-            x = (i + 0.5) / n
-            a = 0.5 - _distance(x, y) * n
-            if a <= 0.0:
-                rows += bg
-            else:
-                if a > 1.0:
-                    a = 1.0
-                rows.append(_channel(BG[0], FG[0], a))
-                rows.append(_channel(BG[1], FG[1], a))
-                rows.append(_channel(BG[2], FG[2], a))
-    return bytes(rows)
+    """resample() of the repository's own source; raises ValueError with
+    read_source's problem when it is missing or changed."""
+    source, problems = read_source(ROOT)
+    if source is None:
+        raise ValueError(problems[0])
+    return resample(source, pixels)
 
 
 def _chunk(kind: bytes, data: bytes) -> bytes:
@@ -192,7 +323,21 @@ def _put(path: Path, data) -> None:
         path.write_bytes(data)
 
 
-def write(root: Path) -> None:
+def write(root: Path) -> list[str]:
+    """Reads root/SOURCE. On a source problem, or when any size's resample
+    sha256 differs from RENDER_SHA256, returns the problems and writes
+    nothing. Otherwise writes both catalogs and returns []."""
+    source, problems = read_source(root)
+    if source is None:
+        return problems
+    sizes = sorted({f.pixels for p in CATALOGS for f in icon_files(p)})
+    rendered = {n: resample(source, n) for n in sizes}
+    for n in sizes:
+        if hashlib.sha256(rendered[n]).hexdigest() != RENDER_SHA256.get(n):
+            problems.append(f"apps/ci/app_icon.py: the {n} px icon does not match "
+                            "RENDER_SHA256; nothing was written")
+    if problems:
+        return problems
     info = {"info": {"author": "xcode", "version": 1}}
     for platform, rel in CATALOGS.items():
         catalog = root / "apps" / rel
@@ -202,7 +347,8 @@ def write(root: Path) -> None:
         _put(icon_set / "Contents.json",
              _json({"images": [f.entry for f in files], "info": info["info"]}))
         for f in files:
-            _put(icon_set / f.filename, encode_png(f.pixels, render(f.pixels)))
+            _put(icon_set / f.filename, encode_png(f.pixels, rendered[f.pixels]))
+    return []
 
 
 def _rel(root: Path, path: Path) -> str:
@@ -246,8 +392,35 @@ def _check_png(root: Path, path: Path, pixels: int, problems: list[str]) -> None
     if ihdr["compression"] or ihdr["filter"] or ihdr["interlace"]:
         problems.append(f"{name}: uses an unsupported compression, filter or interlace method")
         return
-    if raw != render(pixels):
-        problems.append(f"{name}: differs from what apps/ci/app_icon.py draws; run it with --write")
+    if hashlib.sha256(raw).hexdigest() != RENDER_SHA256[pixels]:
+        problems.append(f"{name}: differs from what apps/ci/app_icon.py makes from "
+                        f"{SOURCE}; run it with --write")
+
+
+def chunk_kinds(data: bytes) -> list[str]:
+    """The chunk types of a PNG in file order (no validation)."""
+    kinds, pos = [], 8
+    while pos + 8 <= len(data):
+        length, = struct.unpack(">I", data[pos:pos + 4])
+        kinds.append(data[pos + 4:pos + 8].decode("latin-1"))
+        pos += 12 + length
+    return kinds
+
+
+def _check_source(root: Path) -> list[str]:
+    path = root / SOURCE
+    if not path.is_file():
+        return [f"{SOURCE}: missing; the app icons are made from it"]
+    actual = hashlib.sha256(path.read_bytes()).hexdigest()
+    if actual != SOURCE_SHA256:
+        return [f"{SOURCE}: sha256 is {actual}, expected {SOURCE_SHA256}; the icon "
+                "source must not change (for a new picture, update SOURCE_SHA256 and "
+                "RENDER_SHA256 in apps/ci/app_icon.py, then run it with --write)"]
+    kinds = chunk_kinds(path.read_bytes())
+    if any(k not in ("IHDR", "IDAT", "IEND") for k in kinds):
+        return [f"{SOURCE}: holds chunks {', '.join(kinds)}; only IHDR, IDAT and IEND are "
+                "allowed (no metadata record)"]
+    return []
 
 
 def check(root: Path) -> list[str]:
@@ -255,6 +428,7 @@ def check(root: Path) -> list[str]:
     apps = root / "apps"
     if not apps.is_dir():
         return [f"{_rel(root, apps)}: missing"]
+    problems += _check_source(root)
     for platform, rel in CATALOGS.items():
         catalog = apps / rel
         if not catalog.is_dir():
@@ -374,8 +548,7 @@ def main(argv=None) -> int:
         print("usage: give exactly one of --write, --check, --check-bundle", file=sys.stderr)
         return 2
     if args.write:
-        write(args.root)
-        return 0
+        return _report(write(args.root))
     if args.check:
         return _report(check(args.root))
     if args.platform is None:

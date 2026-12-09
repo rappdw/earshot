@@ -22,7 +22,7 @@
     "near_audio": "mix"
   },
   "warnings": [
-    "earshot could not analyse the audio, so speakers were labelled from the text alone."
+    "SoundMargin could not analyse the audio, so speakers were labelled from the text alone."
   ],
   "generated_at": "2026-11-30T09:30:00+01:00",
   "segments": [

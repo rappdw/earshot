@@ -171,7 +171,7 @@ struct MacTranscriberStatusTests {
         await h.settle(h.transcriber())
         let status = try #require(h.statuses(of: folder).last)
         #expect(status == .waitingForEarmark(.unreachable))
-        #expect(status.text(for: .mac) == "Waiting for earmark. earshot tries again every few minutes.")
+        #expect(status.text(for: .mac) == "Waiting for earmark. SoundMargin tries again every few minutes.")
         #expect(h.farState(folder)?.phase == .submitting)
     }
 

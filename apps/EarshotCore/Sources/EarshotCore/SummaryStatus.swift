@@ -19,7 +19,7 @@ public enum SummaryProblem: Error, Sendable, Equatable {
         case .earmark(let failure): return failure.reason.message
         case .transcriptUnreadable: return "The transcript could not be read."
         case .transcriptEmpty: return "The transcript has no text to summarize."
-        case .couldNotSave: return "earshot could not save the summary."
+        case .couldNotSave: return "\(AppName.display) could not save the summary."
         case .unexpected: return "Something went wrong."
         }
     }
@@ -78,7 +78,7 @@ public enum SummaryStatus: Sendable, Equatable {
         case .queued: return "Summary waiting"
         case .summarizing: return "Summarizing"
         case .waitingForEarmark(.unreachable):
-            return "Summary waiting for earmark. earshot tries again when you open it."
+            return "Summary waiting for earmark. \(AppName.display) tries again when you open it."
         case .waitingForEarmark(.tokenRejected):
             return "Summary waiting for earmark. It did not accept the token."
         case .failed(let problem): return "Summary failed: " + problem.message
@@ -88,7 +88,7 @@ public enum SummaryStatus: Sendable, Equatable {
     /// The iPhone's `text`, or the Mac's wording for the status that differs.
     public func text(for platform: AppPlatform) -> String {
         if platform == .mac, case .waitingForEarmark(.unreachable) = self {
-            return "Summary waiting for earmark. earshot tries again every few minutes."
+            return "Summary waiting for earmark. \(AppName.display) tries again every few minutes."
         }
         return text
     }

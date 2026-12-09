@@ -99,7 +99,7 @@ public struct CaptureSpikeReport: Sendable, Equatable {
     public var passed: Bool { problems.isEmpty }
 
     public func render() -> String {
-        var lines: [String] = ["earshot capture spike"]
+        var lines: [String] = ["\(AppName.display) capture spike"]
         for h in header { lines.append("\(h.key): \(h.value)") }
         lines.append("mode: \(mode.rawValue)")
         for f in files {

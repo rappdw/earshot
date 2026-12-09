@@ -1,6 +1,6 @@
 # Family setup runbook
 
-This is the operator's guide to adding a family member to earshot, and to
+This is the operator's guide to adding a family member to SoundMargin, and to
 replacing or removing their token later. It uses placeholders only: `Alex` is
 the person, `alex-phone` and `alex-mac` are token labels,
 `earmark.example.invalid` and `<earmark-host>` stand for your earmark's name,
@@ -117,8 +117,8 @@ the person becomes an App Store Connect user and an internal tester.
 
 1. App Store Connect > Users and Access > add the person's Apple Account
    email. Give the role with the least access that still lists them as a
-   tester, and access to the earshot apps only.
-2. After they accept the invitation, open each earshot app > TestFlight >
+   tester, and access to the SoundMargin apps only.
+2. After they accept the invitation, open each SoundMargin app > TestFlight >
    Internal Testing, add them to an internal group (for example `Family`) of
    each app they use. Use the iPhone app's group for a phone and the Mac
    app's group for a Mac.
@@ -136,7 +136,7 @@ used here.
 1. On the Spark run `earmark token add alex-phone`. A label is 1 to 32 of
    `a-z`, `0-9` and `-`. The command prints the token once.
 2. Get the token to the person without email or SMS. AirDrop it as a text
-   file, or show it to them in person. They paste it into earshot, and then
+   file, or show it to them in person. They paste it into SoundMargin, and then
    the file is deleted. Never put the token in the setup link or the QR code.
 3. Check it before you hand it over:
 
@@ -152,7 +152,7 @@ used here.
 
 ## 6. The setup link and QR code
 
-The link fills in the address on earshot's first setup screen, so the person
+The link fills in the address on SoundMargin's first setup screen, so the person
 does not have to type it. Its format is `earshot://setup?url=` followed by
 the earmark address with every special character percent-encoded. An example:
 
@@ -175,17 +175,17 @@ On a Mac, the person pastes the link into Safari's address bar and allows it
 to open earshot.
 
 The link only fills the address, and only on the first setup screen. It never
-sets anything else, it never holds a token, and earshot refuses it once it is
+sets anything else, it never holds a token, and SoundMargin refuses it once it is
 set up. If the link does not open, the person types the address instead.
 
 ## 7. What to tell the person
 
-- What earshot does: it records a meeting and turns it into a transcript and
+- What SoundMargin does: it records a meeting and turns it into a transcript and
   notes.
 - Audio and transcripts go only to your earmark, over WireGuard, and stay on
   their device otherwise.
 - While a job runs, their audio and transcript are on your Spark, and you
-  could read them. earshot deletes each job once the result is on their
+  could read them. SoundMargin deletes each job once the result is on their
   device (`DESIGN.md` section 7).
 - The setup steps: open the link or scan the code, paste the token, tap
   Check, then Save. Allow the microphone and notifications.
@@ -200,7 +200,7 @@ set up. If the link does not open, the person types the address instead.
 
 1. On the Spark run `earmark token rotate alex-phone`. Confirm the exact
    command with `earmark token --help` first.
-2. The old token stops working at once. earshot shows the token screen the
+2. The old token stops working at once. SoundMargin shows the token screen the
    next time it talks to earmark.
 3. Send the new token as in section 5. They enter it and tap Save.
 4. Work that was waiting continues with the same jobs. Nothing is sent

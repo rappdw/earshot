@@ -8,7 +8,7 @@ public enum LinkInputProblem: String, Error, Sendable, CaseIterable {
         switch self {
         case .empty: return "Paste or type a link."
         case .tooLong: return "That link is too long. earmark takes links of up to 2048 characters."
-        case .notHTTP: return "earshot sends links that start with https:// or http://."
+        case .notHTTP: return "\(AppName.display) sends links that start with https:// or http://."
         case .notALink: return "That is not a whole link. Copy the link again and paste it here."
         }
     }

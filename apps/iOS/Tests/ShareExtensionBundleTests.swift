@@ -35,6 +35,11 @@ import Testing
         #expect(name == Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String)
     }
 
+    @Test func extensionIsNamedSoundMargin() throws {
+        let name = try info(try appex())["CFBundleDisplayName"] as? String
+        #expect(name == "SoundMargin")
+    }
+
     @Test func versionsAndIdentifiersMatchTheApp() throws {
         let plist = try info(try appex())
         let main = try #require(Bundle.main.infoDictionary)

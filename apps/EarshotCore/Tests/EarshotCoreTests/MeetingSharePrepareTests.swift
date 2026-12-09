@@ -223,12 +223,12 @@ struct MeetingSharePrepareTests {
             .audioRemoved: "The audio of this meeting has been removed. Turn off Include audio to send the rest.",
             .nothingToShare: "There is no transcript or summary to share yet.",
             .tooLarge: "This meeting is too large to send. Turn off Include audio and try again.",
-            .couldNotPrepare: "earshot could not prepare the file. Free some space and try again."]
+            .couldNotPrepare: "SoundMargin could not prepare the file. Free some space and try again."]
         #expect(expected.count == MeetingShareError.allCases.count)
         for error in MeetingShareError.allCases { #expect(error.message == expected[error]) }
-        #expect(MeetingShareText.bundleTitle == "Send to earshot on a Mac")
+        #expect(MeetingShareText.bundleTitle == "Send to SoundMargin on a Mac")
         #expect(MeetingShareText.bundleDetail
-                == "One file that earshot on a Mac imports, with the transcript and the summary.")
+                == "One file that SoundMargin on a Mac imports, with the transcript and the summary.")
         #expect(MeetingShareText.includeAudio == "Include audio")
         #expect(MeetingShareText.textTitle == "Share as text")
         #expect(MeetingShareText.textDetail == "The transcript and the summary as Markdown files.")

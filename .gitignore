@@ -40,3 +40,7 @@ apps/**/.swiftpm/
 
 # Local Claude Code settings
 .claude/settings.local.json
+
+# The operator's original icon picture. It carries a metadata record and is
+# not committed; the repository holds apps/art/SoundMargin.png instead.
+/images/SoundMargin.png

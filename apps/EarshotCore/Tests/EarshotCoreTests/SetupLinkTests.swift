@@ -198,7 +198,7 @@ struct SetupLinkTests {
             #expect(!found.message.contains("token"))
         }
         #expect(SetupLinkProblem.alreadySetUp.message
-                == "earshot is already set up. To use another earmark address, open Settings and change it there.")
+                == "SoundMargin is already set up. To use another earmark address, open Settings and change it there.")
         #expect(SetupLinkProblem.extraFields.message
                 == "This setup link is not valid. Ask the operator for a new one, or type the address.")
         #expect(SetupLinkProblem.address(.notHTTPS).message

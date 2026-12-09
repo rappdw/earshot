@@ -3,7 +3,7 @@ import Foundation
 /// Every user-facing string of the share extension (DESIGN 4.18). Strings that name the
 /// app are built from appName, so a rename changes one constant.
 public enum ShareText {
-    public static let appName = "earshot"
+    public static let appName = AppName.display
     public static let title = "Send to earmark"
     public static let sending = "Sending the link to earmark…"
     public static let done = "Done"

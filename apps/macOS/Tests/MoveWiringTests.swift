@@ -7,7 +7,7 @@ import Testing
 @MainActor @Suite(.serialized) struct MoveWiringTests {
     private static let tokenText = "test-token-not-real-0003"
     private static let nameTaken = "A folder with the same name is already there. Neither folder was changed."
-    private static let beingImported = "earshot is importing a meeting. Try again when the import is finished."
+    private static let beingImported = "SoundMargin is importing a meeting. Try again when the import is finished."
 
     private struct Folders {
         let base: URL

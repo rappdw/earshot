@@ -28,7 +28,7 @@ struct TranscriptionStatusPlatformTests {
         #expect(TranscriptionStatus.transcribing.text(for: .mac) == "Transcribing")
         #expect(TranscriptionStatus.done.text(for: .mac) == "Done")
         #expect(TranscriptionStatus.waitingForEarmark(.unreachable).text(for: .mac)
-                == "Waiting for earmark. earshot tries again every few minutes.")
+                == "Waiting for earmark. SoundMargin tries again every few minutes.")
         #expect(TranscriptionStatus.waitingForEarmark(.tokenRejected).text(for: .mac)
                 == "Waiting for earmark. It did not accept the token.")
         let failed: [(TranscriptionProblem, String)] = [
@@ -39,10 +39,10 @@ struct TranscriptionStatusPlatformTests {
             (.lost, "earmark lost the job several times."),
             (.unreadableAudio, "The recording's audio could not be read."),
             (.unknownLanguage, "The language in Settings is not one earmark knows."),
-            (.couldNotStage, "earshot could not prepare the upload. Free some space and click Retry."),
+            (.couldNotStage, "SoundMargin could not prepare the upload. Free some space and click Retry."),
             (.earmarkError(status: 500, detail: "oops"), "earmark answered with an error (HTTP 500): oops"),
             (.earmarkError(status: nil, detail: ""), "earmark answered with an error"),
-            (.couldNotSave, "earshot could not save the transcript."),
+            (.couldNotSave, "SoundMargin could not save the transcript."),
             (.unexpected, "Something went wrong. Click Retry."),
             (.callsUnsupported(serverVersion: Self.version),
              "earmark at this address speaks API version 1.1. Two-channel calls need version 1.2 or later. "
@@ -66,7 +66,7 @@ struct TranscriptionStatusPlatformTests {
             #expect(problem.message(for: .iPhone) == problem.message)
         }
         #expect(TranscriptionStatus.waitingForEarmark(.unreachable).text(for: .iPhone)
-                == "Waiting for earmark. earshot tries again when you open it.")
+                == "Waiting for earmark. SoundMargin tries again when you open it.")
         #expect(TranscriptionProblem.unexpected.message(for: .iPhone) == "Something went wrong. Tap Retry.")
     }
 

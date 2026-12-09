@@ -2,7 +2,7 @@ import Foundation
 import EarshotCore
 
 enum AppInfo {
-    static let displayName = "earshot"
+    static let displayName = AppName.display
 
     /// "<CFBundleShortVersionString> (<CFBundleVersion>)", e.g. "0.1.0 (1)";
     /// a missing key reads as "?".

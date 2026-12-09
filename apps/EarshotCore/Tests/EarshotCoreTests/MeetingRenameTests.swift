@@ -94,8 +94,8 @@ struct MeetingRenameTests {
             .notFound: "This meeting is no longer on this iPhone.",
             .noRecord: "This meeting's details could not be read, so it cannot be renamed.",
             .emptyTitle: "Enter a title.",
-            .couldNotSave: "earshot could not save the new title.",
-            .couldNotDelete: "earshot could not delete the meeting.",
+            .couldNotSave: "SoundMargin could not save the new title.",
+            .couldNotDelete: "SoundMargin could not delete the meeting.",
         ]
         #expect(MeetingEditError.allCases.count == expected.count)
         for error in MeetingEditError.allCases { #expect(error.message == expected[error]) }

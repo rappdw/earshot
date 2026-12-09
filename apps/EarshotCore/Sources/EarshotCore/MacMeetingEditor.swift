@@ -11,12 +11,12 @@ public enum MacMeetingEditError: Error, Sendable, Equatable, CaseIterable {
         case .notFound: return "This meeting is no longer in the meetings folder."
         case .stillRecording: return "This meeting is still being recorded. Try again when the recording has stopped."
         case .beingDelivered:
-            return "earshot is still moving this recording into the meetings folder. Try again in a moment."
+            return "\(AppName.display) is still moving this recording into the meetings folder. Try again in a moment."
         case .beingTranscribed: return "This meeting is being transcribed. Try again when it is finished."
         case .noRecord: return "This meeting's details could not be read, so it cannot be renamed."
         case .emptyTitle: return "Enter a title."
-        case .couldNotSave: return "earshot could not save the new title."
-        case .couldNotDelete: return "earshot could not delete the meeting."
+        case .couldNotSave: return "\(AppName.display) could not save the new title."
+        case .couldNotDelete: return "\(AppName.display) could not delete the meeting."
         }
     }
 

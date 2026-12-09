@@ -49,7 +49,7 @@ public enum CallMicrophoneNotice: Sendable, Equatable {
         case .moved(let name):
             return "The recording moved to \(name), the microphone the call is using."
         case .couldNotSwitch(let name, let kept):
-            return "earshot could not switch to \(name); still recording \(kept)."
+            return "\(AppName.display) could not switch to \(name); still recording \(kept)."
         }
     }
 }

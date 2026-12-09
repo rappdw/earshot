@@ -41,7 +41,7 @@ struct UploadAnswerWaitTests {
 struct TranscriptionStatusAnswerTests {
     @Test func awaitingAnswerText() {
         let text = TranscriptionStatus.awaitingAnswer.text
-        #expect(text == "Uploading, waiting for earmark's answer. Nothing is lost; earshot keeps trying.")
+        #expect(text == "Uploading, waiting for earmark's answer. Nothing is lost; SoundMargin keeps trying.")
         #expect(text.contains("Nothing is lost"))
         #expect(text.contains("keeps trying"))
         #expect(!text.contains("Tap"))

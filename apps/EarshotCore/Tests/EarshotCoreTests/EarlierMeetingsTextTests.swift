@@ -27,12 +27,12 @@ struct EarlierMeetingsTextTests {
         #expect(EarlierMeetingsText.progress(done: 12, total: 340) == "Moving 12 of 340 meetings\u{2026}")
         #expect(EarlierMeetingsText.nothingToMove(.business) == "There are no meetings in earlier Business folders to move.")
         #expect(EarlierMeetingsText.otherVolumeLine(context: .personal, displayPath: "~/Old")
-                == "Earlier Personal folder ~/Old is on another disk, so earshot cannot move its meetings. Move them in Finder.")
+                == "Earlier Personal folder ~/Old is on another disk, so SoundMargin cannot move its meetings. Move them in Finder.")
         #expect(EarlierMeetingsText.stoppedForImport
-                == "earshot started importing a meeting, so the rest were not moved. "
+                == "SoundMargin started importing a meeting, so the rest were not moved. "
                 + "Choose Move Meetings Here\u{2026} again when the import is finished.")
         #expect(EarlierMeetingsText.stoppedCancelled == "The rest were not moved.")
-        #expect(EarlierMeetingsText.couldNotRead == "earshot could not read the earlier folders. Nothing was changed.")
+        #expect(EarlierMeetingsText.couldNotRead == "SoundMargin could not read the earlier folders. Nothing was changed.")
     }
 
     @Test func textsHaveNoEmDash() {
@@ -75,7 +75,7 @@ struct EarlierMeetingsTextTests {
             "\u{201C}Q3 \u{201C}plan\u{201D} \u{1F4C8}\u{201D}: A folder with the same name is already there. Neither folder was changed.",
             "\u{201C}d\u{201D}: This meeting is being summarized. Try again when it is finished.",
             "\u{201C}Budget\u{201D}: moved, but its meeting.json still names the old context.",
-            "Earlier Business folder ~/Old is on another disk, so earshot cannot move its meetings. Move them in Finder.",
+            "Earlier Business folder ~/Old is on another disk, so SoundMargin cannot move its meetings. Move them in Finder.",
             EarlierMeetingsText.stoppedForImport,
         ].joined(separator: "\n"))
         let cancelled = EarlierMeetingsReport(context: .business, destinationName: "Work", total: 3,

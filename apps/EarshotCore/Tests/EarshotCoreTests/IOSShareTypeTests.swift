@@ -16,7 +16,7 @@ struct IOSShareTypeTests {
         #expect(types.count == 1)
         let type = try #require(types.first)
         #expect(type["UTTypeIdentifier"] as? String == "$(EARSHOT_BUNDLE_ID_PREFIX).earshot.meeting-bundle")
-        #expect(type["UTTypeDescription"] as? String == "earshot meeting")
+        #expect(type["UTTypeDescription"] as? String == "SoundMargin meeting")
         #expect(type["UTTypeConformsTo"] as? [String] == ["public.data"])
         let tags = try #require(type["UTTypeTagSpecification"] as? [String: Any])
         #expect(tags["public.filename-extension"] as? [String] == [MeetingBundle.fileExtension])

@@ -20,7 +20,7 @@ public enum SetupLinkProblem: Error, Sendable, Equatable {
         case .address(let problem):
             return Self.invalidText + " " + problem.message
         case .alreadySetUp:
-            return "earshot is already set up. To use another earmark address, open Settings and change it there."
+            return "\(AppName.display) is already set up. To use another earmark address, open Settings and change it there."
         }
     }
 

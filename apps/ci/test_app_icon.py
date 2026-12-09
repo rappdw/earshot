@@ -1,7 +1,8 @@
 """Tests for app_icon.py. Synthetic trees in temporary directories: no network, no sleeps."""
+import hashlib
+import inspect
 import json
 import plistlib
-import re
 import shutil
 import struct
 import subprocess
@@ -14,6 +15,7 @@ from pathlib import Path
 import app_icon as ai
 
 HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
 YML = ("targets:\n  EarshotiOS:\n    settings:\n      base:\n"
        "        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon\n"
        "  EarshotMac:\n    settings:\n      base:\n"
@@ -29,10 +31,16 @@ def template() -> Path:
         tmp = tempfile.TemporaryDirectory()
         unittest.addModuleCleanup(tmp.cleanup)
         root = Path(tmp.name)
-        ai.write(root)
+        copy_source(root)
+        assert ai.write(root) == []
         (root / "apps" / "project.yml").write_text(YML, encoding="utf-8")
         _TEMPLATE = root
     return _TEMPLATE
+
+
+def copy_source(root: Path) -> None:
+    (root / ai.SOURCE).parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(ROOT / ai.SOURCE, root / ai.SOURCE)
 
 
 def set_dir(root: Path, platform: str) -> Path:
@@ -74,32 +82,163 @@ class IconFilesTests(unittest.TestCase):
                           "platform": "ios", "size": "1024x1024"})
 
 
-class RenderTests(unittest.TestCase):
-    def test_render_is_deterministic(self):
-        ai.render.cache_clear()
-        first = ai.render(32)
-        ai.render.cache_clear()
-        self.assertEqual(ai.render(32), first)
-        self.assertEqual(len(first), 32 * (1 + 3 * 32))
+def paeth(a, b, c):
+    p = a + b - c
+    pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+    if pa <= pb and pa <= pc:
+        return a
+    return b if pb <= pc else c
 
-    def test_render_uses_two_colours_only_at_full_coverage(self):
-        n = 128
-        raw = ai.render(n)
+
+def forward_filter(ft: int, line: bytes, prev: bytes) -> bytes:
+    """The PNG specification's filters, written here independently of the script."""
+    out = bytearray()
+    for x, v in enumerate(line):
+        a = line[x - 3] if x >= 3 else 0
+        b = prev[x]
+        c = prev[x - 3] if x >= 3 else 0
+        pred = (0, a, b, (a + b) // 2, paeth(a, b, c))[ft]
+        out.append((v - pred) & 255)
+    return bytes([ft]) + bytes(out)
+
+
+def synthetic_png(width, height, filters, *, color=2, depth=8, interlace=0, pixels=None):
+    stride = width * 3
+    pixels = pixels or bytes((x * 37 + 11) % 256 for x in range(stride * height))
+    raw, prev = b"", bytes(stride)
+    for y in range(height):
+        line = pixels[y * stride:(y + 1) * stride]
+        raw += forward_filter(filters[y % len(filters)], line, prev)
+        prev = line
+    ihdr = struct.pack(">IIBBBBB", width, height, depth, color, 0, 0, interlace)
+    return pixels, [(b"IHDR", ihdr), (b"IDAT", zlib.compress(raw)), (b"IEND", b"")]
+
+
+class SourceTests(unittest.TestCase):
+    def test_real_source_is_pinned(self):
+        data = (ROOT / ai.SOURCE).read_bytes()
+        self.assertEqual(hashlib.sha256(data).hexdigest(), ai.SOURCE_SHA256)
+        source = ai.decode_source_png(data)
+        self.assertEqual(source.size, 1254)
+        self.assertEqual(hashlib.sha256(source.rgb).hexdigest(), ai.SOURCE_PIXELS_SHA256)
+
+    def test_committed_source_holds_only_pixel_chunks(self):
+        data = (ROOT / ai.SOURCE).read_bytes()
+        kinds = ai.chunk_kinds(data)
+        self.assertEqual([k for k in kinds if k != "IDAT"], ["IHDR", "IEND"])
+        for word in (b"caBX", b"c2pa", b"jumb"):
+            self.assertNotIn(word, data)
+
+    def test_source_with_a_metadata_chunk_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            data = (ROOT / ai.SOURCE).read_bytes()
+            pos = 8 + 12 + 13
+            with_record = data[:pos] + ai._chunk(b"caBX", b"record") + data[pos:]
+            path = root / ai.SOURCE
+            path.parent.mkdir(parents=True)
+            path.write_bytes(with_record)
+            old = ai.SOURCE_SHA256
+            ai.SOURCE_SHA256 = hashlib.sha256(with_record).hexdigest()
+            try:
+                problems = ai._check_source(root)
+            finally:
+                ai.SOURCE_SHA256 = old
+            self.assertEqual(len(problems), 1)
+            self.assertIn("only IHDR, IDAT and IEND", problems[0])
+
+    def test_each_filter_decodes(self):
+        for ft in range(5):
+            pixels, parts = synthetic_png(5, 5, [ft])
+            self.assertEqual(ai.decode_source_png(build(parts)).rgb, pixels, ft)
+        pixels, parts = synthetic_png(5, 5, [0, 1, 2, 3, 4])
+        self.assertEqual(ai.decode_source_png(build(parts)).rgb, pixels)
+
+    def test_ancillary_chunk_is_skipped(self):
+        pixels, parts = synthetic_png(4, 4, [4])
+        parts.insert(1, (b"caBX", b"manifest"))
+        source = ai.decode_source_png(build(parts))
+        self.assertEqual((source.size, source.rgb), (4, pixels))
+
+    def test_bad_inputs_raise(self):
+        cases = {
+            "rgba": synthetic_png(4, 4, [0], color=6)[1],
+            "16-bit": synthetic_png(4, 4, [0], depth=16)[1],
+            "interlaced": synthetic_png(4, 4, [0], interlace=1)[1],
+            "non-square": synthetic_png(4, 3, [0])[1],
+            "unknown critical chunk": [synthetic_png(4, 4, [0])[1][0], (b"ABCD", b""),
+                                       *synthetic_png(4, 4, [0])[1][1:]],
+        }
+        for name, parts in cases.items():
+            with self.assertRaises(ValueError, msg=name):
+                ai.decode_source_png(build(parts))
+        good = bytearray(build(synthetic_png(4, 4, [0])[1]))
+        good[20] ^= 0xFF
+        with self.assertRaises(ValueError):
+            ai.decode_source_png(bytes(good))
+        _, parts = synthetic_png(4, 4, [0])
+        raw = zlib.decompress(parts[1][1])
+        bad_filter = bytearray(raw)
+        bad_filter[0] = 5
+        with self.assertRaises(ValueError):
+            ai.decode_source_png(build([parts[0], (b"IDAT", zlib.compress(bytes(bad_filter))),
+                                        parts[2]]))
+        with self.assertRaises(ValueError):
+            ai.decode_source_png(build([parts[0], (b"IDAT", zlib.compress(raw[:-5])), parts[2]]))
+
+
+class ResampleTests(unittest.TestCase):
+    @staticmethod
+    def gray(rows):
+        size = len(rows)
+        return ai.Source(size, b"".join(bytes([v] * 3) for row in rows for v in row))
+
+    @staticmethod
+    def channel(raw, n):
         stride = 1 + 3 * n
+        return [[raw[j * stride + 1 + 3 * i] for i in range(n)] for j in range(n)]
 
-        def px(i, j):
-            o = j * stride + 1 + 3 * i
-            return tuple(raw[o:o + 3])
+    def test_identity(self):
+        rows = [[1, 2, 3], [4, 5, 6], [7, 8, 9]]
+        self.assertEqual(self.channel(ai.resample(self.gray(rows), 3), 3), rows)
 
-        self.assertEqual(px(0, 0), ai.BG)
-        self.assertEqual(px(n - 1, n - 1), ai.BG)
-        self.assertEqual(px(int(ai.CX * n), int(ai.CY * n)), ai.FG)
-        self.assertEqual(raw[0], 0)
+    def test_uniform(self):
+        source = ai.Source(5, bytes([10, 20, 30]) * 25)
+        for n in (1, 2, 7):
+            raw = ai.resample(source, n)
+            self.assertEqual(len(raw), n * (1 + 3 * n))
+            for j in range(n):
+                row = raw[j * (1 + 3 * n):(j + 1) * (1 + 3 * n)]
+                self.assertEqual(row[0], 0)
+                self.assertEqual(row[1:], bytes([10, 20, 30]) * n)
 
-    def test_renderer_uses_only_sqrt(self):
+    def test_halving_rounds_half_up(self):
+        quarter = self.gray([[0, 0, 0, 0], [0, 1, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]])
+        self.assertEqual(self.channel(ai.resample(quarter, 2), 2)[0][0], 0)
+        half = self.gray([[0, 0, 0, 0], [1, 1, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]])
+        self.assertEqual(self.channel(ai.resample(half, 2), 2)[0][0], 1)
+
+    def test_fractional_footprint(self):
+        values = [10, 20, 30, 40, 50]
+        out = self.channel(ai.resample(self.gray([values] * 5), 2), 2)
+        self.assertEqual(out[0], [18, 42])
+        self.assertEqual(out[1], [18, 42])
+        # column 0 covers source 0, 1 and half of 2: (10*2 + 20*2 + 30*1) / 5 = 18
+        self.assertEqual((2 * (2 * 10 + 2 * 20 + 30) * 5 + 25) // 50, 18)
+
+    def test_resampler_uses_integers_only(self):
         source = (HERE / "app_icon.py").read_text(encoding="utf-8")
-        names = set(re.findall(r"\bmath\.(\w+)", source))
-        self.assertEqual(names, {"sqrt"})
+        self.assertNotIn("import math", source)
+        self.assertNotIn("float(", source)
+        body = inspect.getsource(ai.resample).replace("//", "")
+        self.assertNotIn("/", body.split('"""')[2])
+
+    def test_render_matches_pinned_digests(self):
+        source, problems = ai.read_source(ROOT)
+        self.assertEqual(problems, [])
+        for n, digest in ai.RENDER_SHA256.items():
+            self.assertEqual(hashlib.sha256(ai.resample(source, n)).hexdigest(), digest, n)
+        self.assertEqual(hashlib.sha256(ai.render(32)).hexdigest(), ai.RENDER_SHA256[32])
 
 
 class PngTests(unittest.TestCase):
@@ -152,6 +291,41 @@ class CheckTests(unittest.TestCase):
         ai.write(self.root)
         after = {p.name: p.read_bytes() for p in set_dir(self.root, "macOS").iterdir()}
         self.assertEqual(before, after)
+
+    def test_missing_source_fails(self):
+        (self.root / ai.SOURCE).unlink()
+        found = ai.check(self.root)
+        self.assertEqual(found, [f"{ai.SOURCE}: missing; the app icons are made from it"])
+
+    def test_changed_source_fails(self):
+        path = self.root / ai.SOURCE
+        data = bytearray(path.read_bytes())
+        data[-20] ^= 0x01
+        path.write_bytes(bytes(data))
+        self.expect("sha256 is")
+        self.expect("expected e0198759")
+
+    def test_write_refuses_changed_source(self):
+        path = self.root / ai.SOURCE
+        data = bytearray(path.read_bytes())
+        data[-20] ^= 0x01
+        path.write_bytes(bytes(data))
+        files = [p for p in (self.root / "apps").rglob("*") if p.is_file()]
+        before = {p: (p.read_bytes(), p.stat().st_mtime_ns) for p in files}
+        problems = ai.write(self.root)
+        self.assertTrue(any("sha256 is" in p for p in problems), problems)
+        self.assertEqual(before, {p: (p.read_bytes(), p.stat().st_mtime_ns) for p in files})
+
+    def test_written_png_has_four_chunks(self):
+        for platform in ai.CATALOGS:
+            for p in set_dir(self.root, platform).glob("*.png"):
+                self.assertEqual([k for k, _ in chunks(p.read_bytes())],
+                                 [b"IHDR", b"sRGB", b"IDAT", b"IEND"], p.name)
+
+    def test_ios_and_mac_1024_match(self):
+        ios = ai.decode_png((set_dir(self.root, "iOS") / "AppIcon-1024.png").read_bytes())
+        mac = ai.decode_png((set_dir(self.root, "macOS") / "icon_512x512@2x.png").read_bytes())
+        self.assertEqual(ios[1], mac[1])
 
     def test_missing_catalog_fails(self):
         shutil.rmtree(self.root / "apps" / ai.CATALOGS["macOS"])
@@ -218,7 +392,8 @@ class CheckTests(unittest.TestCase):
         raw = bytearray(ai.render(16))
         raw[1] ^= 0x10   # first pixel, red channel
         path.write_bytes(ai.encode_png(16, bytes(raw)))
-        self.expect("icon_16x16.png: differs from what apps/ci/app_icon.py draws")
+        self.expect("icon_16x16.png: differs from what apps/ci/app_icon.py makes from "
+                    "apps/art/SoundMargin.png")
 
     def test_other_deflate_bytes_still_pass(self):
         path = set_dir(self.root, "macOS") / "icon_16x16.png"
@@ -328,9 +503,15 @@ class CliTests(unittest.TestCase):
     def test_cli_write_then_check(self):
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp) / "apps").mkdir()
+            copy_source(Path(tmp))
             (Path(tmp) / "apps" / "project.yml").write_text(YML, encoding="utf-8")
             self.assertEqual(self.run_cli("--write", "--root", tmp).returncode, 0)
             self.assertEqual(self.run_cli("--check", "--root", tmp).returncode, 0)
+
+
+class CommittedTests(unittest.TestCase):
+    def test_committed_catalogs_pass(self):
+        self.assertEqual(ai.check(ROOT), [])
 
 
 if __name__ == "__main__":

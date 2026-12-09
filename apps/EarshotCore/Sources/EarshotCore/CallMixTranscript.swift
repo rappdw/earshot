@@ -2,7 +2,7 @@ import Foundation
 
 extension TranscriptDocument {
     public static let textOnlyWarning =
-        "earshot could not analyse the audio, so speakers were labelled from the text alone."
+        "\(AppName.display) could not analyse the audio, so speakers were labelled from the text alone."
 
     /// transcript.json of a call sent as a mix (DESIGN 4.2, step 24o): the words
     /// of earmark's `near` segments, labelled by CallLabels. `far` segments only

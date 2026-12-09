@@ -23,12 +23,12 @@ enum AudioCaptureError: Error, Equatable, CustomStringConvertible {
         case .alreadyRunning: return "A recording is already running."
         case .notRunning: return "No recording is running."
         case .microphoneNotAuthorized:
-            return "The microphone is not allowed. Allow it for earshot in System Settings, Privacy and Security, Microphone."
+            return "The microphone is not allowed. Allow it for \(AppInfo.displayName) in System Settings, Privacy and Security, Microphone."
         case .noDefaultOutputDevice: return "There is no default output device."
         case .tapCreationFailed(let status): return "macOS refused to create the system audio tap (status \(status))."
         case .aggregateCreationFailed(let status): return "macOS refused to create the capture device (status \(status))."
         case .systemAudioNotAuthorized:
-            return "System audio recording is not allowed. Allow it for earshot in System Settings, Privacy and Security, then try again."
+            return "System audio recording is not allowed. Allow it for \(AppInfo.displayName) in System Settings, Privacy and Security, then try again."
         case .ioProcCreationFailed(let status): return "Could not start reading audio (status \(status))."
         case .deviceStartFailed(let status): return "Could not start the audio device (status \(status))."
         case .unsupportedStreamFormat(let detail): return "The audio format is not supported: \(detail)."

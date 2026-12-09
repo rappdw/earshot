@@ -183,7 +183,7 @@ import Testing
         model.load(key: "m", files: [anyFile])
         model.play()
         #expect(!model.isPlaying)
-        #expect(model.refusalText == "earshot could not play this recording.")
+        #expect(model.refusalText == "SoundMargin could not play this recording.")
         log.failActivation = false
         model.togglePlay()
         #expect(model.isPlaying)

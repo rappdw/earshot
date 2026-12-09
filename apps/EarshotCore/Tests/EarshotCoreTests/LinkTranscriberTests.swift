@@ -772,7 +772,7 @@ struct LinkTranscriberTests {
         await transcriber.runPass()
         await transcriber.waitForIdle()
         #expect(LinkReadyNotice.title == "Transcript ready")
-        #expect(LinkReadyNotice.body == "A link has been transcribed. Open earshot to read it.")
+        #expect(LinkReadyNotice.body == "A link has been transcribed. Open SoundMargin to read it.")
         let notice = try #require(h.notices.first)
         #expect(h.notices.count == 1)
         #expect(notice.identifier == "earshot.link." + written.job.key)

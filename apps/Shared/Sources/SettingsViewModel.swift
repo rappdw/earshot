@@ -90,7 +90,7 @@ final class SettingsViewModel {
 
     static let notSetUpText = "Not set up"
     static let missingFolderText = "This folder cannot be found."
-    static let removeHelpText = "earshot forgets this folder. Nothing in it is changed or deleted."
+    static let removeHelpText = "\(AppInfo.displayName) forgets this folder. Nothing in it is changed or deleted."
 
     init(services: AppServices, earmarkTransport: (any HTTPTransport)? = nil,
          onContextFoldersChanged: (@MainActor () -> Void)? = nil,

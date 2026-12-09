@@ -314,16 +314,16 @@ struct MacBundleImporterTests {
     @Test func invalidMessageWrapsDescription() {
         let error = MeetingBundleError.missingRecord
         #expect(MacBundleImportFailure.invalid(error).message
-                == "earshot could not import this file: " + error.description + ". Nothing was added to the library.")
+                == "SoundMargin could not import this file: " + error.description + ". Nothing was added to the library.")
     }
 
     @Test func messagesForEveryCase() {
         #expect(MacBundleImportFailure.notABundleFile.message
-                == "This is not an earshot meeting file. Only .earshotmeeting files can be imported.")
-        #expect(MacBundleImportFailure.unreadable.message == "earshot could not read this file.")
+                == "This is not a SoundMargin meeting file. Only .earshotmeeting files can be imported.")
+        #expect(MacBundleImportFailure.unreadable.message == "SoundMargin could not read this file.")
         #expect(MacBundleImportFailure.collision(existingName: "n").message == "A meeting named n is already in the library.")
         #expect(MacBundleImportFailure.couldNotWrite.message
-                == "earshot could not add the meeting to the meetings folder. Nothing was added to the library.")
+                == "SoundMargin could not add the meeting to the meetings folder. Nothing was added to the library.")
         let all = [MacBundleImportFailure.notABundleFile, .unreadable, .invalid(.unsafePath),
                    .collision(existingName: "n"), .couldNotWrite]
         #expect(!all.contains { $0.message.contains("\u{2014}") })

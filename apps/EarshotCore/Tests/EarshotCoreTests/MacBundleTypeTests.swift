@@ -34,7 +34,7 @@ struct MacBundleTypeTests {
         #expect(type["LSItemContentTypes"] as? [String] == [Self.identifier])
         #expect(type["LSHandlerRank"] as? String == "Owner")
         #expect(type["CFBundleTypeRole"] as? String == "Viewer")
-        #expect(type["CFBundleTypeName"] as? String == "earshot meeting")
+        #expect(type["CFBundleTypeName"] as? String == "SoundMargin meeting")
     }
 
     @Test func noDocumentClassOrImportedTypes() throws {

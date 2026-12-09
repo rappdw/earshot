@@ -3,7 +3,7 @@ import Foundation
 /// The local notification for a finished link. It names nothing: it shows on the lock screen.
 public struct LinkReadyNotice: Sendable, Equatable {
     public static let title = "Transcript ready"
-    public static let body = "A link has been transcribed. Open earshot to read it."
+    public static let body = "A link has been transcribed. Open \(AppName.display) to read it."
     public static let identifierPrefix = "earshot.link."
 
     /// identifierPrefix + the job's request key.
@@ -21,10 +21,10 @@ public enum LinkAddRefusal: Error, Sendable, Equatable {
         switch self {
         case .invalid(let problem): return problem.message
         case .alreadyListed: return "This link is already in the list."
-        case .notSetUp: return "earshot is not connected to earmark yet. Open Settings first."
+        case .notSetUp: return "\(AppName.display) is not connected to earmark yet. Open Settings first."
         case .unknownLanguage: return TranscriptionProblem.unknownLanguage.message
         case .couldNotSave:
-            return "earshot could not save the link. Unlock the iPhone or free some space, then try again."
+            return "\(AppName.display) could not save the link. Unlock the iPhone or free some space, then try again."
         }
     }
 }

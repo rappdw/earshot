@@ -38,7 +38,7 @@ import Testing
         await model.launch()
         #expect(model.screen == readyScreen)
         if PlatformExpectations.needsMeetingsFolder {
-            #expect(model.noticeText == "Choose the folder where earshot keeps your meetings.")
+            #expect(model.noticeText == "Choose the folder where SoundMargin keeps your meetings.")
         }
     }
 
@@ -125,7 +125,7 @@ import Testing
     // MARK: Setup links
 
     private static let alreadySetUpText =
-        "earshot is already set up. To use another earmark address, open Settings and change it there."
+        "SoundMargin is already set up. To use another earmark address, open Settings and change it there."
     private static let invalidLinkText = "This setup link is not valid. Ask the operator for a new one, or type the address."
 
     private func link(for baseURL: String, extra: String = "") -> URL {
@@ -281,7 +281,7 @@ import Testing
         let model = AppModel(services: t.services)
         await model.launch()
         #expect(model.screen == .chooseMeetingsFolder)
-        #expect(model.noticeText == "Choose the folder where earshot keeps your meetings.")
+        #expect(model.noticeText == "Choose the folder where SoundMargin keeps your meetings.")
 
         t.defaults.set(Data([1, 2, 3]), forKey: TestServices.bookmarkKey)
         await model.launch()

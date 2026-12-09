@@ -5,7 +5,7 @@ struct EarshotMacApp: App {
     @NSApplicationDelegateAdaptor(MacAppDelegate.self) private var delegate
 
     var body: some Scene {
-        Window("earshot", id: "library") {
+        Window(AppInfo.displayName, id: "library") {
             RootView(model: delegate.app)
                 .environment(delegate.transcription)
                 .environment(delegate.library)

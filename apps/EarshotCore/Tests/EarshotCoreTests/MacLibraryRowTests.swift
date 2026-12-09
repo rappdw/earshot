@@ -120,9 +120,9 @@ struct MacLibraryRowTests {
     @Test func macWordingForTranscriptionWait() {
         let r = row()
         #expect(r.statusText(transcription: .waitingForEarmark(.unreachable), summary: .none)
-                == "Waiting for earmark. earshot tries again every few minutes.")
+                == "Waiting for earmark. SoundMargin tries again every few minutes.")
         #expect(r.statusText(transcription: nil, summary: .waitingForEarmark(.unreachable))
-                == "Summary waiting for earmark. earshot tries again every few minutes.")
+                == "Summary waiting for earmark. SoundMargin tries again every few minutes.")
         #expect(r.statusText(transcription: .failed(.unexpected), summary: .none)
                 == "Failed: Something went wrong. Click Retry.")
     }

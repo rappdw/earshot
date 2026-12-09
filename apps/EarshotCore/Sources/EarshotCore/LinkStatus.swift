@@ -3,9 +3,9 @@ import Foundation
 /// Fixed texts of the Add Link feature (DESIGN 4.17).
 public enum LinkText {
     /// The Add Link sheet's footer.
-    public static let privacyNote = "earshot sends only the link to earmark. earmark then downloads the audio from the link's site, which sees earmark's address, and transcribes it."
+    public static let privacyNote = "\(AppName.display) sends only the link to earmark. earmark then downloads the audio from the link's site, which sees earmark's address, and transcribes it."
     public static let removeTitle = "Remove this link?"
-    public static let removeMessage = "earshot stops following it, and earmark's job is deleted."
+    public static let removeMessage = "\(AppName.display) stops following it, and earmark's job is deleted."
     public static let kind = "Link"
     public static let sourcePrefix = "Link: "
 }
@@ -50,7 +50,7 @@ public enum LinkProblem: Error, Sendable, Equatable {
         case .earmarkError(let status, let detail):
             return TranscriptionProblem.earmarkError(status: status, detail: detail).message
         case .unknownLanguage: return TranscriptionProblem.unknownLanguage.message
-        case .couldNotSave: return "earshot could not save the transcript."
+        case .couldNotSave: return "\(AppName.display) could not save the transcript."
         case .unexpected: return "Something went wrong. Tap Retry."
         }
     }

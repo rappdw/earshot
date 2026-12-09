@@ -27,10 +27,10 @@ struct ShareTextTests {
     }
 
     @Test func appNameIsWrittenOnce() throws {
-        #expect(ShareText.appName == "earshot")
-        let text = try source
-        #expect(text.components(separatedBy: "earshot").count - 1 == 1,
-                "the word is written only in appName; every other text is built from it")
+        #expect(ShareText.appName == "SoundMargin")
+        let text = try source.lowercased()
+        #expect(!text.contains("earshot"), "the name is not written here at all; appName is AppName.display")
+        #expect(!text.contains("soundmargin"), "the name is not written here at all; appName is AppName.display")
         let naming = ShareText.all.filter { $0.contains(ShareText.appName) }
         #expect(naming.count >= 8)
     }

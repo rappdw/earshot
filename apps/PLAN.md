@@ -61,7 +61,7 @@ the planner's job, written to `apps/steps/NN-<slug>.md`.
 | 24u | Links: earmark client and iPhone library item | 24q, G7 | done |
 | 24v | iPhone share extension | 24u, G8 | done |
 | 24t | End-of-call prompt | 24w | done |
-| 24x | Name the apps SoundMargin, with the new icon | 24v | todo |
+| 24x | Name the apps SoundMargin, with the new icon | 24v | done |
 | 25 | Retire the command-line tool | 23, 24c, G5 | todo |
 
 Status is `todo` or `done`. A step is ready when it is `todo` and everything it
@@ -2200,10 +2200,14 @@ and its tests, both asset catalogs, the documents above.
 - Every identifier in the "does not change" list is byte-for-byte what it
   was; the apple config check and its allowlists pass without being
   widened.
-- The app icons are made from `images/SoundMargin.png`, which is committed
-  where it is and not edited. `apps/ci/app_icon.py` makes every size from
-  it with the standard library only, the same pixels on every platform,
-  and `make check` still fails when a catalog does not match the script.
+- The app icons are made from the operator's picture
+  `images/SoundMargin.png`. That file is not edited and, on the operator's
+  word of 2026-12-09, not committed: it carries a content-credentials
+  record, and the repository is public. The repository holds a copy with
+  the same pixels and without that record, at `apps/art/SoundMargin.png`.
+  `apps/ci/app_icon.py` makes every size from the copy with the standard
+  library only, the same pixels on every platform, and `make check` still
+  fails when a catalog does not match the script.
 - The iPhone icon is the full square at 1024 by 1024 with no alpha. For the
   Mac the planner picks the shape (the full square, or the rounded shape
   on Apple's Mac icon grid), says what macOS 26 does with each, and puts

@@ -81,7 +81,7 @@ import Testing
         model.pollForTesting()
         await model.settleSilenceNotificationForTesting()
         #expect(model.silenceNotificationsForTesting == [
-            "Test Microphone has sent no sound for 30 seconds. Another app is using USB Camera. Open earshot in the menu bar to switch to it."])
+            "Test Microphone has sent no sound for 30 seconds. Another app is using USB Camera. Open SoundMargin in the menu bar to switch to it."])
         model.pollForTesting()
         await model.followForTesting()
         await model.settleSilenceNotificationForTesting()
@@ -98,7 +98,7 @@ import Testing
         model.failNextSwitchForTesting()
         model.setOtherAppMicrophoneForTesting("USB Camera")
         await model.followForTesting()
-        #expect(model.microphoneNoticeText == "earshot could not switch to USB Camera; still recording Test Microphone.")
+        #expect(model.microphoneNoticeText == "SoundMargin could not switch to USB Camera; still recording Test Microphone.")
         #expect(model.activityName == "recording")
         model.pushForTesting(seconds: 1)
         await model.stopTapped()

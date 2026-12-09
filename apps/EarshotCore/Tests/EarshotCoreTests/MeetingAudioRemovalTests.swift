@@ -159,12 +159,12 @@ struct MeetingAudioRemovalTests {
         let iPhone: [AudioRemovalError: String] = [
             .notFound: "This meeting is no longer on this iPhone.",
             .stillRecording: "This recording is still being saved. Try again when it is finished.",
-            .beingDelivered: "earshot is still moving this recording into the meetings folder. Try again in a moment.",
+            .beingDelivered: "SoundMargin is still moving this recording into the meetings folder. Try again in a moment.",
             .beingTranscribed: "This meeting is being transcribed. Try again when it is finished.",
             .beingShared: "This meeting is being shared. Try again when the share is finished.",
             .noTranscript: "The recording is kept until the meeting has a transcript.",
             .noAudio: "This meeting's audio was already removed.",
-            .couldNotRemove: "earshot could not remove all of the recording's audio. Some of it may be left.",
+            .couldNotRemove: "SoundMargin could not remove all of the recording's audio. Some of it may be left.",
         ]
         var mac = iPhone
         mac[.notFound] = "This meeting is no longer in the meetings folder."

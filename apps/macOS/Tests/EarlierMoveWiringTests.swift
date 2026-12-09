@@ -59,7 +59,7 @@ import Testing
         return url
     }
 
-    private struct Rig {
+    @MainActor private struct Rig {
         let folders: Folders
         let access: ContextFolderAccess
         let library: MacLibraryModel

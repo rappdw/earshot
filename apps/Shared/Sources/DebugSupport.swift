@@ -42,18 +42,26 @@ final class MemoryTokenStore: TokenStore, @unchecked Sendable {
 }
 
 extension AppServices {
+    #if os(macOS)
+    /// The real URLSession transport with the given URLProtocol classes (the
+    /// tests pass StubURLProtocol), the given store and defaults. With no
+    /// `contextFolders`, the context folders are kept in `defaults`.
+    static func testing(protocolClasses: [AnyClass], defaults: UserDefaults,
+                        tokenStore: MemoryTokenStore, contextFolders: ContextFolderAccess? = nil) -> AppServices {
+        let transport = URLSessionTransport(protocolClasses: protocolClasses)
+        return AppServices(transport: transport, tokenStore: tokenStore, preferences: defaults,
+                           meetingsFolder: MeetingsFolderAccess(preferences: defaults),
+                           contextFolders: contextFolders)
+    }
+    #else
     /// The real URLSession transport with the given URLProtocol classes (the
     /// tests pass StubURLProtocol), the given store and defaults.
     static func testing(protocolClasses: [AnyClass], defaults: UserDefaults,
                         tokenStore: MemoryTokenStore) -> AppServices {
         let transport = URLSessionTransport(protocolClasses: protocolClasses)
-        #if os(macOS)
-        return AppServices(transport: transport, tokenStore: tokenStore, preferences: defaults,
-                           meetingsFolder: MeetingsFolderAccess(preferences: defaults))
-        #else
         return AppServices(transport: transport, tokenStore: tokenStore, preferences: defaults)
-        #endif
     }
+    #endif
 }
 
 extension AppServices {
@@ -98,4 +106,18 @@ extension SetupViewModel {
         applyChosenFolder(path: path, bookmark: bookmark)
     }
 }
+
+#if os(macOS)
+extension SettingsViewModel {
+    /// As if the panel returned `folder` for the context ("business" or "personal").
+    func chooseContextFolderForTesting(_ contextName: String, folder: URL) {
+        applyContextFolder(folder, contextName: contextName)
+    }
+
+    /// As if the meetings folder panel returned `url` with this bookmark.
+    func chooseMeetingsFolderForTesting(url: URL, bookmark: Data) {
+        applyMeetingsFolder(.chosen(url: url, path: "", bookmark: bookmark))
+    }
+}
+#endif
 #endif

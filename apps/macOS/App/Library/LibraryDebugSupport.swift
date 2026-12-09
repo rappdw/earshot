@@ -12,18 +12,21 @@ extension MacLibraryModel {
     /// gives the transcription model a summary warmer (step 24q).
     static func forTesting(meetingsRoot: URL, applicationSupport: URL, host: String,
                            protocolClasses: [AnyClass], token: String,
-                           pasteboardName: String, warms: Bool = false) -> MacLibraryModel {
+                           pasteboardName: String, warms: Bool = false,
+                           contextFolders: ContextFolderAccess? = nil,
+                           watches: Bool = false) -> MacLibraryModel {
+        let access = contextFolders ?? ContextFolderAccess.forTesting()
         let transcription = MacTranscriptionModel.forTesting(
             meetingsRoot: meetingsRoot, applicationSupport: applicationSupport, host: host,
             protocolClasses: protocolClasses, token: token, userName: "Alex", glossary: "", language: nil,
-            warms: warms)
+            warms: warms, contextFolders: access)
         let endpoint = EarmarkEndpoint(string: "https://\(host)")
         let earmarkToken = EarmarkToken(token)
         let transport = URLSessionTransport(protocolClasses: protocolClasses)
         let relay = LibraryRelay()
         let summarizer = makeSummarizer(
             relay: relay, logger: AppLogger.app("library-test"),
-            root: { meetingsRoot },
+            layout: { await MainActor.run { access.layout(meetingsFolder: meetingsRoot) } },
             makeClient: {
                 guard let endpoint, let earmarkToken else { return nil }
                 return EarmarkClient(endpoint: endpoint, token: earmarkToken, transport: transport)
@@ -34,8 +37,15 @@ extension MacLibraryModel {
         let pasteboard = named ?? NSPasteboard.withUniqueName()
         let model = MacLibraryModel(
             transcription: transcription, summarizer: summarizer, relay: relay, support: applicationSupport,
-            timeZone: .current, watches: false, pasteboard: pasteboard,
-            root: { meetingsRoot }, usableRoot: { meetingsRoot }, isReady: { true },
+            timeZone: .current, watches: watches, pasteboard: pasteboard,
+            layout: { access.layout(meetingsFolder: meetingsRoot) },
+            scanLayout: {
+                access.resolve()
+                return access.layout(meetingsFolder: meetingsRoot)
+            },
+            usableRoot: { meetingsRoot },
+            pruneEarlier: { access.prune(emptyEarlierIDs: $0) },
+            isReady: { true },
             folderLost: {}, onTokenRejected: {})
         relay.set(model)
         return model
@@ -144,6 +154,13 @@ extension MacLibraryModel {
     func selectManyForTesting(_ keys: [String]) { selectMany(Set(keys)) }
     var selectedKeysForTesting: [String] { selectedKeys.sorted() }
     func setImportingForTesting(_ importing: Bool) { isImporting = { importing } }
+    func setDeliveringForTesting(_ on: Bool) { isDelivering = { on } }
+
+    /// The lines the library shows above its list for a current folder that cannot be found.
+    var folderNoticesForTesting: [String] { folderNotices }
+
+    /// The layout the actions use has no chosen folder.
+    var currentLayoutIsStandardForTesting: Bool { currentLayout?.isStandard ?? false }
 
     /// The file names the open meeting's player would open, in order.
     var detailPlaybackFileNamesForTesting: [String] {

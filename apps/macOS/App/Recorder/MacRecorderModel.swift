@@ -51,6 +51,10 @@ final class MacRecorderModel {
     private var eventNotice: MacRecordingNotice?
     /// The state of delivery: waiting for the meetings folder, or a move that failed.
     private var deliveryNotice: MacRecordingNotice?
+    /// The layout the record panel's line is read from; set at menu open, Start and each delivery pass.
+    private(set) var noticeLayout: MeetingsLayout?
+    /// The last delivery pass left a recording staged because its context folder cannot be reached.
+    private(set) var waitsForContextFolder = false
 
     let recorder: MacRecorder
     private let staging: MacRecordingStaging
@@ -59,7 +63,8 @@ final class MacRecorderModel {
     private let clock: any Clock
     private let timeZone: TimeZone
     private let logger: AppLogger
-    private let folderProvider: @MainActor () -> URL?
+    private let layoutProvider: @MainActor () -> MeetingsLayout?
+    private let noticeLayoutProvider: @MainActor () -> MeetingsLayout?
     private let onFolderLost: @MainActor () -> Void
     private let microphonePermission: @MainActor () -> MicrophonePermission
     private let requestMicrophone: @MainActor () async -> Void
@@ -78,6 +83,8 @@ final class MacRecorderModel {
     @ObservationIgnored private var orphanNoticeShown = false
     @ObservationIgnored private var pendingStop: PendingStop?
     @ObservationIgnored private var sleepObserver: (any NSObjectProtocol)?
+    @ObservationIgnored private var activeObserver: (any NSObjectProtocol)?
+    @ObservationIgnored private var mountObserver: (any NSObjectProtocol)?
     /// Called at the end of every delivery pass (transcription runs a pass then).
     @ObservationIgnored var onDeliveryPassFinished: (@MainActor () -> Void)?
     /// Called at the end of a stop that saved a recording.
@@ -92,6 +99,13 @@ final class MacRecorderModel {
     /// The preference store of a test model, so a test can change the settings.
     @ObservationIgnored var testPreferences: MemoryPreferenceStore?
     #endif
+
+    /// The record panel's line for the selected Save to destination, or nil.
+    var contextFolderNoticeText: String? {
+        noticeLayout.flatMap { ContextFolderNotice.recordLine(layout: $0, destination: form.destination) }
+    }
+    /// A delivery pass is running.
+    var isDelivering: Bool { deliveryTask != nil }
 
     var appearance: MenuBarAppearance { MenuBarAppearance.of(activity) }
     /// Both lines when both apply: what happened to the recording, then where it is.
@@ -112,7 +126,8 @@ final class MacRecorderModel {
 
     init(recorder: MacRecorder, staging: MacRecordingStaging, encoder: any FLACEncoding,
          preferences: any PreferenceStore, clock: any Clock, timeZone: TimeZone, logger: AppLogger,
-         folderProvider: @escaping @MainActor () -> URL?,
+         layoutProvider: @escaping @MainActor () -> MeetingsLayout?,
+         noticeLayoutProvider: @escaping @MainActor () -> MeetingsLayout?,
          onFolderLost: @escaping @MainActor () -> Void,
          microphonePermission: @escaping @MainActor () -> MicrophonePermission,
          requestMicrophone: @escaping @MainActor () async -> Void,
@@ -124,7 +139,8 @@ final class MacRecorderModel {
         self.clock = clock
         self.timeZone = timeZone
         self.logger = logger
-        self.folderProvider = folderProvider
+        self.layoutProvider = layoutProvider
+        self.noticeLayoutProvider = noticeLayoutProvider
         self.onFolderLost = onFolderLost
         self.microphonePermission = microphonePermission
         self.requestMicrophone = requestMicrophone
@@ -145,7 +161,8 @@ final class MacRecorderModel {
         let model = MacRecorderModel(
             recorder: recorder, staging: staging, encoder: FLACFileEncoder(),
             preferences: app.services.preferences, clock: SystemClock(), timeZone: .current, logger: logger,
-            folderProvider: { app.services.meetingsFolder.usableRoot() },
+            layoutProvider: { app.services.usableLayout() },
+            noticeLayoutProvider: { app.services.contextLayout() },
             onFolderLost: { app.meetingsFolderLost() },
             microphonePermission: { MacRecorderModel.systemMicrophonePermission() },
             requestMicrophone: { await MacRecorderModel.requestSystemMicrophone() },
@@ -158,6 +175,7 @@ final class MacRecorderModel {
             Task { await model?.deliverPass() }
         }
         model.observeSleep()
+        model.observeContextFolderReturn()
         return model
     }
 
@@ -180,6 +198,25 @@ final class MacRecorderModel {
                 await self?.stopTapped(reason: .interrupted, notice: .macWentToSleep)
             }
         }
+    }
+
+    /// A recording that waits for a context folder is tried again when the app
+    /// becomes active or a disk mounts.
+    private func observeContextFolderReturn() {
+        activeObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in await self?.deliverIfWaitingForContextFolder() }
+        }
+        mountObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didMountNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in await self?.deliverIfWaitingForContextFolder() }
+        }
+    }
+
+    /// Runs a delivery pass when a recording waits for a context folder. Returns after it.
+    func deliverIfWaitingForContextFolder() async {
+        guard waitsForContextFolder else { return }
+        await deliverPass()
     }
 
     private func settings() -> EarshotSettings { StoredConfiguration.settings(in: preferences) }
@@ -216,6 +253,7 @@ final class MacRecorderModel {
         form.refresh(settings: settings(), locked: !canChooseDestination)
         microphoneSnapshot = devices()
         microphoneChoice = MicrophoneChoice.load(from: preferences)
+        noticeLayout = noticeLayoutProvider()
     }
 
     // MARK: Record
@@ -245,6 +283,13 @@ final class MacRecorderModel {
         }
         guard MicrophoneGate.decide(permission) == .proceed else {
             startErrorText = MacRecordingStartError.microphoneDenied.message
+            return
+        }
+        let layout = layoutProvider()
+        noticeLayout = layout ?? noticeLayout
+        if let refusal = layout?.recordingRefusal(for: form.destination) {
+            startErrorText = refusal.message
+            logger.info("start refused: context folder")
             return
         }
         activity = .starting
@@ -392,19 +437,23 @@ final class MacRecorderModel {
     }
 
     private func runDeliveryPass() async {
-        let root = folderProvider()
+        let layout: MeetingsLayout? = layoutProvider()
+        if let layout { noticeLayout = layout }
         let staging = self.staging
         let report = await Task.detached(priority: .utility) {
-            RecordingDelivery.deliverAll(from: staging, to: root.map { MeetingsRoot(url: $0) })
+            RecordingDelivery.deliverAll(from: staging, to: layout)
         }.value
         waitingCount = report.waitingCount
-        logger.info("delivery delivered \(report.delivered.count), waiting \(report.waitingCount), failed \(report.failedCount)")
+        waitsForContextFolder = !report.unavailableContexts.isEmpty
+        logger.info("delivery delivered \(report.delivered.count), waiting \(report.waitingCount), failed \(report.failedCount), waiting for a context folder \(report.unavailableContexts.count)")
         folderUnavailable = report.folderUnavailable
         if report.folderUnavailable { onFolderLost() }
         if report.failedCount > 0 {
             deliveryNotice = .deliveryFailed
         } else if report.folderUnavailable {
             deliveryNotice = .waitingForMeetingsFolder
+        } else if waitsForContextFolder {
+            deliveryNotice = .waitingForContextFolder
         } else if report.orphanedCount > 0, !orphanNoticeShown {
             // Said once per run; after that the pass only logs it.
             orphanNoticeShown = true

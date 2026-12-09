@@ -2,6 +2,24 @@ import EarshotCore
 import Foundation
 import Observation
 
+/// One row of Settings' Folders section for a context.
+struct ContextFolderLine: Identifiable, Equatable {
+    /// "business" or "personal".
+    let id: String
+    /// "Business folder"
+    let title: String
+    /// The display path of the current folder.
+    let path: String
+    let isMissing: Bool
+}
+
+/// An earlier folder that cannot be reached, with a Remove button.
+struct EarlierFolderLine: Identifiable, Equatable {
+    /// The chosen id.
+    let id: String
+    let text: String
+}
+
 /// The settings screen. Edits go to a draft that Save validates.
 @MainActor @Observable
 final class SettingsViewModel {
@@ -11,6 +29,10 @@ final class SettingsViewModel {
     private let earmarkTransport: (any HTTPTransport)?
     private var editor: SettingsEditor
     private var folderIssue: SetupIssue?
+    /// Why the meetings folder chooser refused a folder that overlaps a context folder.
+    private var meetingsFolderRefusalText: String?
+    @ObservationIgnored private let onContextFoldersChanged: (@MainActor () -> Void)?
+    @ObservationIgnored private let logger = AppLogger.app("settings")
 
     private(set) var serverText: String = SettingsViewModel.notSetUpText
     private(set) var tokenStatusText: String = ""
@@ -19,11 +41,21 @@ final class SettingsViewModel {
     private(set) var hasStoredToken = false
     private(set) var meetingsFolderPath: String?
 
-    static let notSetUpText = "Not set up"
+    /// Empty on the iPhone.
+    private(set) var contextFolderLines: [ContextFolderLine] = []
+    private(set) var earlierFolderLines: [EarlierFolderLine] = []
+    /// The last refusal from a context folder Choose, shown in the Folders section.
+    private(set) var contextFolderMessage: String?
 
-    init(services: AppServices, earmarkTransport: (any HTTPTransport)? = nil) {
+    static let notSetUpText = "Not set up"
+    static let missingFolderText = "This folder cannot be found."
+    static let removeHelpText = "earshot forgets this folder. Nothing in it is changed or deleted."
+
+    init(services: AppServices, earmarkTransport: (any HTTPTransport)? = nil,
+         onContextFoldersChanged: (@MainActor () -> Void)? = nil) {
         self.services = services
         self.earmarkTransport = earmarkTransport
+        self.onContextFoldersChanged = onContextFoldersChanged
         self.editor = SettingsEditor(saved: StoredConfiguration.settings(in: services.preferences))
         refreshStored()
     }
@@ -61,7 +93,7 @@ final class SettingsViewModel {
 
     var showsMeetingsFolder: Bool { services.platform == .mac }
     var hasChanges: Bool { editor.hasChanges }
-    var message: String? { editor.message ?? folderIssue?.message }
+    var message: String? { editor.message ?? folderIssue?.message ?? meetingsFolderRefusalText }
 
     /// Reads the token state off the main actor (the Keychain blocks) and the
     /// stored values. Drops an unsaved draft.
@@ -71,6 +103,11 @@ final class SettingsViewModel {
         applyTokenState(state)
         editor = SettingsEditor(saved: StoredConfiguration.settings(in: services.preferences))
         folderIssue = nil
+        meetingsFolderRefusalText = nil
+        #if os(macOS)
+        // Reachability now, not as of the last scan.
+        _ = services.contextLayout()
+        #endif
         refreshStored()
         await loadHolder(state)
     }
@@ -103,21 +140,67 @@ final class SettingsViewModel {
     func revert() {
         editor.revert()
         folderIssue = nil
+        meetingsFolderRefusalText = nil
     }
 
     #if os(macOS)
     func changeMeetingsFolder() {
         guard let choice = services.meetingsFolder.choose() else { return }
+        applyMeetingsFolder(choice)
+    }
+
+    /// After the meetings folder panel: refuses a folder that overlaps a
+    /// context folder, else keeps it.
+    func applyMeetingsFolder(_ choice: MeetingsFolderAccess.Choice) {
+        meetingsFolderRefusalText = nil
         switch choice {
         case .failed(let issue):
             folderIssue = issue
-        case .chosen(_, _, let bookmark):
+        case .chosen(let url, _, let bookmark):
             folderIssue = nil
+            if let layout = services.layout(),
+               let refusal = ContextFolderChoice.meetingsFolderRefusal(url, layout: layout) {
+                meetingsFolderRefusalText = refusal.message(for: nil)
+                return
+            }
             if services.meetingsFolder.store(bookmark: bookmark) != .available {
                 folderIssue = .meetingsFolderNotKept
             }
             refreshStored()
         }
+    }
+
+    /// The panel for a context's folder, then applyContextFolder.
+    func chooseContextFolder(_ contextName: String) {
+        guard let context = MeetingContext(rawValue: contextName), let layout = services.contextLayout(),
+              let url = services.contextFolders.pickFolder(for: context, layout: layout) else { return }
+        applyContextFolder(url, contextName: contextName)
+    }
+
+    /// After the panel: adopt, message, hook, reload.
+    func applyContextFolder(_ url: URL, contextName: String) {
+        meetingsFolderRefusalText = nil
+        guard let context = MeetingContext(rawValue: contextName), let layout = services.contextLayout() else {
+            return
+        }
+        switch services.contextFolders.adopt(url, for: context, layout: layout) {
+        case .refused(let text):
+            contextFolderMessage = text
+        case .changed:
+            contextFolderMessage = nil
+            onContextFoldersChanged?()
+        case .unchanged:
+            contextFolderMessage = nil
+        }
+        refreshStored()
+    }
+
+    /// Forgets an earlier folder. No file is touched.
+    func removeEarlierFolder(id: String) {
+        guard services.contextFolders.remove(earlierID: id) else { return }
+        logger.info("earlier folder removed")
+        onContextFoldersChanged?()
+        refreshStored()
     }
     #endif
 
@@ -143,6 +226,18 @@ final class SettingsViewModel {
                 folder, home: MeetingsFolderAccess.realHomeDirectory())
         } else {
             meetingsFolderPath = nil
+        }
+        if let layout = services.layout() {
+            let home = MeetingsFolderAccess.realHomeDirectory()
+            contextFolderLines = ContextFolderRows.rows(layout: layout, home: home).map {
+                ContextFolderLine(id: $0.context.rawValue, title: $0.title, path: $0.path, isMissing: $0.isMissing)
+            }
+            earlierFolderLines = ContextFolderRows.unreachableEarlier(layout: layout).map {
+                EarlierFolderLine(id: $0.id, text: $0.text)
+            }
+        } else {
+            contextFolderLines = []
+            earlierFolderLines = []
         }
         #endif
     }

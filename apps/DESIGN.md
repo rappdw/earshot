@@ -520,8 +520,10 @@ Pinned by step 19 (Mac recording):
     to the current folder.
   - **Cleaning up** looks for `.earshot-incoming-*` in every reachable folder
     of the library's scan (4.6), earlier folders included.
-  - **More triggers** (app, step 24r2): after a context folder is chosen or
-    removed, and when the app becomes active while a recording waits.
+  - **More triggers** (app): after a context folder is chosen or removed in
+    Settings, and when the app becomes active or a volume mounts while a
+    recording waits for a context folder. The record panel's line is read when
+    the menu opens and after each delivery pass.
   - **Record** is refused before anything starts when the destination's
     current folder is a chosen one that cannot be reached: "The Business
     folder cannot be found. Reconnect its disk, or choose another folder for
@@ -701,18 +703,12 @@ Pinned by step 09:
 
 Pinned by step 24r (context folders, operator decision 10; Mac only):
 
-- **What is built and what is not.** Step 24r builds EarshotCore's side of
+- **What is built and what is not.** Step 24r built EarshotCore's side of
   everything in this block and in the other places 24r marks (4.3, 4.4, 4.6,
   4.11, 4.12, 4.15): the layout, the keys, the stored list, the refusals, the
-  delivery rules, and the layout-taking form of every Mac core type. **The
-  Mac app does not use any of it until step 24r2.** Until then the app passes
-  the meetings folder alone, which is the standard layout, so: there is no
-  Settings section and no Choose button, no bookmark is made, nothing is
-  written to `earshot.context-folders`, the library watches the meetings
-  folder only, no notice shows in the library or on the record panel, and a
-  user cannot choose a folder for Business or Personal. What this block says
-  about Settings, bookmarks, access, the watcher, notices and when an empty
-  earlier folder is dropped describes step 24r2.
+  delivery rules, and the layout-taking form of every Mac core type. Step
+  24r2 wires the Mac app: Settings, bookmarks, access, the watcher, the
+  notices and the dropping of empty earlier folders.
 - **The preference.** `earshot.context-folders` holds a list of contexts as
   UTF-8 JSON (`Data`), written compactly with sorted keys, no `/` escaped:
   `{"contexts":[{"current":{"bookmark":"<base64>","id":"0123456789ab",
@@ -741,7 +737,7 @@ Pinned by step 24r (context folders, operator decision 10; Mac only):
   even when empty: the CLI writes there and the library keeps showing what it
   writes. When a context's current folder is a chosen one, its standard
   folder is an earlier folder implicitly.
-- **Choosing** (step 24r2): Settings has a "Folders" section with the meetings
+- **Choosing**: Settings has a "Folders" section with the meetings
   folder, a "Business folder" and a "Personal folder" row, each showing its
   current folder and a Choose button (an open panel for folders, New Folder
   allowed). The picked folder is checked, then kept as a security-scoped
@@ -751,7 +747,13 @@ Pinned by step 24r (context folders, operator decision 10; Mac only):
   Trash, access starts, and it is an existing directory; otherwise it is
   unreachable and its access is released. Choosing a folder the context had
   before makes it current again with its old id. Choosing the context's
-  standard folder goes back to it.
+  standard folder goes back to it. The panel's message is "Choose the folder
+  for Business meetings." The decision is made against the layout with the
+  context folders resolved again and the meetings folder as held. Access is
+  held per folder, and a re-resolution that gives the same place keeps the
+  access it has. A chosen current folder that is missing shows "This folder
+  cannot be found." under its row, and Remove's help text is "earshot forgets
+  this folder. Nothing in it is changed or deleted."
 - **Refusals** (EarshotCore decides, nothing is changed, each with a plain
   message), in this order. The app first refuses a folder it cannot write
   to and one it could not keep a bookmark for. Then: in the Trash; the
@@ -781,10 +783,12 @@ Pinned by step 24r (context folders, operator decision 10; Mac only):
   4.15); the library and the other contexts keep working. The app never sends
   the user to the meetings folder chooser for a context folder.
 - **Earlier folders are dropped when empty** (decided by EarshotCore, done by
-  the app in 24r2): after a library scan, a chosen earlier folder that was
+  the app): after a library scan, a chosen earlier folder that was
   reachable, was listed and holds no meeting is removed from the list, when
   the scan's layout is still the layout now and no delivery, import or move
-  is running. Only the list changes: no file is touched. A current folder, a
+  and no rename, delete or move of the library window is running. A rescan
+  follows a drop, so the watcher lets go of the folder. Only the list changes:
+  no file is touched. A current folder, a
   standard folder, one that could not be listed and one that was not
   reachable are never dropped.
 - **Logging.** Nothing about a context folder logs a path, a folder name, an
@@ -1466,22 +1470,25 @@ Pinned by step 21. EarshotCore decides (`MacMeetingsLocation`,
   meetings folder or a context folder reloads the list. Since step 24r the
   rules in EarshotCore take a list of locations, and an event belongs to the
   longest location its path equals or is under, so the stream can watch the
-  meetings folder and every reachable chosen folder (app, step 24r2: one
-  stream over several paths); on the standard layout this is the rule above; hidden names are
+  meetings folder and every reachable chosen folder (the app: one stream
+  over the meetings folder and every reachable chosen folder, rebuilt when that
+  set changes, and a rescan on a volume mount or unmount); on the standard
+  layout this is the rule above; hidden names are
   ignored; a path outside the folder, coalesced or dropped events reload
   everything; a changed root resolves the bookmark again (a lost folder sends
-  the user to the folder chooser) and starts a new stream. Rescans are
+  the user to the folder chooser) and starts a new stream. A changed root that
+  leaves the meetings folder usable resolves the context folders again at the
+  rescan, and never opens the folder chooser. Rescans are
   coalesced (one runs, one more is queued). The list is also reloaded when the
   app becomes active. If the stream cannot start, the library also reloads
   every 60 seconds.
-- **A chosen folder that cannot be reached** (step 24r, app in 24r2): the
+- **A chosen folder that cannot be reached** (step 24r and 24r2): the
   library shows one line above the list for each context whose current folder
   is a chosen one and cannot be found, "The Business folder (<path>) cannot be
   found. Reconnect its disk, or choose the folder again in Settings. Recording
   to Business is off until then." and the record panel shows a line for the
   selected Save to destination, ending "Choose another place in Save to, or
-  reconnect the disk." Nothing else in the library changes. Until step 24r2
-  the app shows neither line.
+  reconnect the disk." Nothing else in the library changes.
 
 ### 4.13 Mac pending backlog
 

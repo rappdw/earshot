@@ -1,8 +1,8 @@
 import CoreServices
 import Foundation
 
-/// Reports changes under one folder, as FSEvents sees them: one event per
-/// changed directory, 1 second of coalescing, and a note when the watched
+/// Reports changes under one or more folders, as FSEvents sees them: one event per
+/// changed directory, 1 second of coalescing, and a note when a watched
 /// folder itself is renamed or removed. The only file that imports
 /// CoreServices. It reports; EarshotCore's LibraryChanges decides what an
 /// event means.
@@ -14,9 +14,17 @@ final class FolderWatcher: @unchecked Sendable {
     private let lock = NSLock()
     private var stream: FSEventStreamRef?
 
-    /// nil when the stream cannot be created or started. `handler` is called on
-    /// the watcher's private serial queue with Foundation-only values.
-    init?(path: String, latency: Double = 1.0,
+    /// One folder. See init?(paths:latency:handler:).
+    convenience init?(path: String, latency: Double = 1.0,
+                      handler: @escaping @Sendable ([(path: String, mustScanSubDirs: Bool, dropped: Bool, rootChanged: Bool)]) -> Void) {
+        self.init(paths: [path], latency: latency, handler: handler)
+    }
+
+    /// nil when the stream cannot be created or started. One stream covers all
+    /// the folders; a rename or removal of any of them is reported as a
+    /// changed root. `handler` is called on the watcher's private serial queue
+    /// with Foundation-only values.
+    init?(paths: [String], latency: Double = 1.0,
           handler: @escaping @Sendable ([(path: String, mustScanSubDirs: Bool, dropped: Bool, rootChanged: Bool)]) -> Void) {
         self.handler = handler
         var context = FSEventStreamContext(
@@ -30,7 +38,7 @@ final class FolderWatcher: @unchecked Sendable {
         let createFlags = FSEventStreamCreateFlags(
             kFSEventStreamCreateFlagUseCFTypes | kFSEventStreamCreateFlagWatchRoot)
         guard let created = FSEventStreamCreate(
-            kCFAllocatorDefault, callback, &context, [path] as CFArray,
+            kCFAllocatorDefault, callback, &context, paths as CFArray,
             FSEventStreamEventId(kFSEventStreamEventIdSinceNow), latency, createFlags) else {
             return nil
         }

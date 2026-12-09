@@ -97,6 +97,12 @@ struct RecorderMenuView: View {
             Text(RecordingDestination.context(.personal).title).tag(RecordingDestination.context(.personal))
             Text(RecordingDestination.meetingsFolder.title).tag(RecordingDestination.meetingsFolder)
         }
+        if let text = recorder.contextFolderNoticeText {
+            Text(verbatim: text)
+                .font(.footnote)
+                .foregroundStyle(.orange)
+                .fixedSize(horizontal: false, vertical: true)
+        }
         Text("Microphone: \(recorder.microphoneSummary)")
             .font(.callout)
         if recorder.isRecovering {

@@ -130,6 +130,8 @@ final class MacLibraryModel {
     private(set) var sidebar: [SidebarEntry] = []
     /// The selected section's raw value.
     private(set) var section = MacLibrarySection.all.rawValue
+    /// One line per context whose current folder cannot be reached, from the last scan.
+    private(set) var folderNotices: [String] = []
     var searchText = ""
     private(set) var searchRows: [SearchRow] = []
     private(set) var searchSummary = ""
@@ -150,6 +152,9 @@ final class MacLibraryModel {
     @ObservationIgnored var onScan: (@MainActor (LibraryScan) -> Void)?
     /// True while an import is writing (the window's importer); a move waits for it.
     @ObservationIgnored var isImporting: @MainActor () -> Bool = { false }
+    /// True while the recorder runs a delivery pass; set by the app delegate. An
+    /// earlier folder is not dropped meanwhile.
+    @ObservationIgnored var isDelivering: @MainActor () -> Bool = { false }
     /// Counts the selections the user made, so a move can tell if the user chose again meanwhile.
     @ObservationIgnored private var userSelectionChanges = 0
     /// Meetings a move, delete, Delete Recording or rename of this window is changing now.
@@ -160,8 +165,12 @@ final class MacLibraryModel {
     @ObservationIgnored let summarizer: PhoneSummarizer
     @ObservationIgnored private let support: URL
     @ObservationIgnored private let timeZone: TimeZone
-    @ObservationIgnored private let rootProvider: @MainActor () -> URL?
+    /// The layout as last resolved (actions).
+    @ObservationIgnored private let layoutProvider: @MainActor () -> MeetingsLayout?
+    /// The layout with the context folders resolved again (each scan).
+    @ObservationIgnored private let scanLayoutProvider: @MainActor () -> MeetingsLayout?
     @ObservationIgnored private let usableRootProvider: @MainActor () -> URL?
+    @ObservationIgnored private let pruneEarlier: @MainActor (Set<String>) -> Bool
     @ObservationIgnored private let isReady: @MainActor () -> Bool
     @ObservationIgnored private let folderLost: @MainActor () -> Void
     @ObservationIgnored let onTokenRejected: @MainActor () -> Void
@@ -177,13 +186,19 @@ final class MacLibraryModel {
     @ObservationIgnored private var detailTask: Task<Void, Never>?
     @ObservationIgnored private var detailGeneration = 0
     @ObservationIgnored private var watcher: FolderWatcher?
-    @ObservationIgnored private var watchedPath: String?
+    /// The folders the watcher covers, sorted, as FSEvents names them.
+    @ObservationIgnored private var watchedPaths: [String] = []
+    /// The layout the watcher's paths came from, for reading its events.
+    @ObservationIgnored private var watchedLayout: MeetingsLayout?
     @ObservationIgnored private var needsNewWatcher = false
     @ObservationIgnored private var loops: [Task<Void, Never>] = []
 
     init(transcription: MacTranscriptionModel, summarizer: PhoneSummarizer, relay: LibraryRelay,
          support: URL, timeZone: TimeZone, watches: Bool, pasteboard: NSPasteboard,
-         root: @escaping @MainActor () -> URL?, usableRoot: @escaping @MainActor () -> URL?,
+         layout: @escaping @MainActor () -> MeetingsLayout?,
+         scanLayout: @escaping @MainActor () -> MeetingsLayout?,
+         usableRoot: @escaping @MainActor () -> URL?,
+         pruneEarlier: @escaping @MainActor (Set<String>) -> Bool,
          isReady: @escaping @MainActor () -> Bool, folderLost: @escaping @MainActor () -> Void,
          onTokenRejected: @escaping @MainActor () -> Void) {
         self.transcription = transcription
@@ -193,8 +208,10 @@ final class MacLibraryModel {
         self.timeZone = timeZone
         self.watches = watches
         self.pasteboard = pasteboard
-        self.rootProvider = root
+        self.layoutProvider = layout
+        self.scanLayoutProvider = scanLayout
         self.usableRootProvider = usableRoot
+        self.pruneEarlier = pruneEarlier
         self.isReady = isReady
         self.folderLost = folderLost
         self.onTokenRejected = onTokenRejected
@@ -212,7 +229,7 @@ final class MacLibraryModel {
         }
         let summarizer = makeSummarizer(
             relay: relay, logger: logger,
-            root: { await MainActor.run { app.services.meetingsFolder.current } },
+            layout: { await MainActor.run { app.services.layout() } },
             makeClient: {
                 let endpoint = await MainActor.run { StoredConfiguration.endpoint(in: app.services.preferences) }
                 guard let endpoint, let token = try? KeychainTokenStore().read() else { return nil }
@@ -221,8 +238,10 @@ final class MacLibraryModel {
         let model = MacLibraryModel(
             transcription: transcription, summarizer: summarizer, relay: relay, support: support,
             timeZone: .current, watches: true, pasteboard: NSPasteboard.general,
-            root: { [weak app] in app?.services.meetingsFolder.current },
+            layout: { [weak app] in app?.services.layout() },
+            scanLayout: { [weak app] in app?.services.contextLayout() },
             usableRoot: { [weak app] in app?.services.meetingsFolder.usableRoot() },
+            pruneEarlier: { [weak app] ids in app?.services.contextFolders.prune(emptyEarlierIDs: ids) ?? false },
             isReady: { [weak app] in app?.screen == .ready },
             folderLost: { [weak app] in app?.meetingsFolderLost() },
             onTokenRejected: { [weak app] in app?.tokenRejected() })
@@ -233,11 +252,11 @@ final class MacLibraryModel {
     /// One summarizer over the Mac's meetings, by key.
     static func makeSummarizer(
         relay: LibraryRelay, logger: AppLogger,
-        root: @escaping @Sendable () async -> URL?,
+        layout: @escaping @Sendable () async -> MeetingsLayout?,
         makeClient: @escaping @Sendable () async -> EarmarkClient?
     ) -> PhoneSummarizer {
         PhoneSummarizer(environment: PhoneSummarizerEnvironment(
-            locator: .mac(root: root), passResumesOnlyAppJobs: true, clock: SystemClock(), timeZone: .current,
+            locator: .mac(layout: layout), passResumesOnlyAppJobs: true, clock: SystemClock(), timeZone: .current,
             logger: logger, makeClient: makeClient,
             statusChanged: { key, status in await relay.statusChanged(key, status) },
             notesWritten: { key in await relay.notesWritten(key) }))
@@ -278,6 +297,14 @@ final class MacLibraryModel {
             forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.runSummaryPass() }
         })
+        // A disk that was ejected or connected may hold a chosen folder. The
+        // watcher alone may not report it, so look again. The notification's details are not read.
+        for name in [NSWorkspace.didMountNotification, NSWorkspace.didUnmountNotification] {
+            observers.append(NSWorkspace.shared.notificationCenter.addObserver(
+                forName: name, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.volumesChanged() }
+            })
+        }
         // A summary that waits for an unreachable earmark is tried again every 300 seconds.
         loops.append(Task { [weak self] in
             while !Task.isCancelled {
@@ -294,6 +321,11 @@ final class MacLibraryModel {
                 self?.pollIfNotWatching()
             }
         })
+    }
+
+    private func volumesChanged() {
+        needsNewWatcher = true
+        refresh()
     }
 
     private func retrySummariesIfWaiting() {
@@ -325,8 +357,14 @@ final class MacLibraryModel {
 
     var isSearching: Bool { SearchQuery(searchText) != nil }
 
-    /// The meetings folder as the app holds it now; nil when there is none.
-    var meetingsRoot: URL? { rootProvider() }
+    /// The layout as last resolved; nil when there is no meetings folder.
+    var currentLayout: MeetingsLayout? { layoutProvider() }
+
+    /// A folder was chosen or removed: rebuild the watcher at the next scan, and rescan.
+    func contextFoldersChanged() {
+        needsNewWatcher = true
+        refresh()
+    }
 
     func selectSection(_ raw: String) {
         guard MacLibrarySection(rawValue: raw) != nil || raw == Self.pendingSectionID else { return }
@@ -375,17 +413,18 @@ final class MacLibraryModel {
     }
 
     private func scanOnce() async {
-        guard let root = rootProvider() else {
+        guard let layout = scanLayoutProvider() else {
             scan = nil
             libraryRows = []
             sidebar = []
+            folderNotices = []
             stopWatcher()
             return
         }
         let zone = timeZone
         let scanned = await Task.detached { () -> (scan: LibraryScan, survey: MacTranscribeAgainSurvey)? in
-            MacMeetingsLocation.sweepDeletionLeftovers(in: root)
-            guard let found = try? MeetingLibrary(roots: [MeetingsRoot(url: root)], timeZone: zone)
+            MacMeetingsLocation.sweepDeletionLeftovers(in: layout)
+            guard let found = try? MeetingLibrary(layout: layout, timeZone: zone)
                 .scan(isCancelled: { Task.isCancelled }) else { return nil }
             return (found, MacTranscribeAgainSurvey.make(from: found))
         }.value
@@ -402,6 +441,7 @@ final class MacLibraryModel {
             section = MacLibrarySection.all.rawValue
         }
         rebuildRows()
+        folderNotices = ContextFolderNotice.libraryLines(layout: layout)
         onScan?(result)
         if let key = selection {
             if result.entries.contains(where: { MacMeetingsLocation.key(for: $0) == key }) {
@@ -414,7 +454,18 @@ final class MacLibraryModel {
             let kept = selectedKeys.intersection(present)
             if kept != selectedKeys { setSelection(many: kept) }
         }
-        startWatcherIfNeeded(root: root)
+        dropEmptyEarlierFolders(of: layout, scan: result)
+        startWatcherIfNeeded(layout: layout)
+    }
+
+    /// An earlier folder that was reachable and listed with no meetings is
+    /// forgotten, unless a change of this window or the recorder is running. No
+    /// file is touched. One more scan follows, so the watcher lets go of it.
+    private func dropEmptyEarlierFolders(of layout: MeetingsLayout, scan result: LibraryScan) {
+        let empty = layout.emptyEarlierIDs(in: result)
+        guard !empty.isEmpty, layout == layoutProvider(), busyKeys.isEmpty, !isImporting(), !isDelivering()
+        else { return }
+        if pruneEarlier(empty) { refresh() }
     }
 
     /// Rescans, waits for the scan to end, then shows All meetings with `key` selected.
@@ -437,14 +488,24 @@ final class MacLibraryModel {
 
     // MARK: Watcher
 
-    private func startWatcherIfNeeded(root: URL) {
+    private func startWatcherIfNeeded(layout: MeetingsLayout) {
         guard watches else { return }
-        let path = FolderWatcher.resolvedPath(root.path)
-        if watcher != nil, watchedPath == path, !needsNewWatcher { return }
+        // The meetings folder and every reachable chosen folder, current or earlier.
+        let mapped = layout.mappingFolders {
+            URL(fileURLWithPath: FolderWatcher.resolvedPath($0.path), isDirectory: true)
+        }
+        var found: Set<String> = [mapped.meetingsFolder.path]
+        for location in mapped.locations where location.locationKey?.contains("@") == true {
+            found.insert(location.url.path)
+        }
+        let paths = found.sorted()
+        watchedLayout = mapped
+        if watcher != nil, watchedPaths == paths, !needsNewWatcher { return }
         stopWatcher()
+        watchedLayout = mapped
         needsNewWatcher = false
         let relay = self.relay
-        let made = FolderWatcher(path: path) { raw in
+        let made = FolderWatcher(paths: paths) { raw in
             let events = raw.map { event -> LibraryEvent in
                 var flags: LibraryEventFlags = []
                 if event.mustScanSubDirs { flags.insert(.mustScanSubDirs) }
@@ -456,7 +517,7 @@ final class MacLibraryModel {
         }
         if let made {
             watcher = made
-            watchedPath = path
+            watchedPaths = paths
         } else {
             logger.error("folder watcher could not start")
         }
@@ -465,13 +526,14 @@ final class MacLibraryModel {
     private func stopWatcher() {
         watcher?.stop()
         watcher = nil
-        watchedPath = nil
+        watchedPaths = []
+        watchedLayout = nil
     }
 
     /// What the watcher reported. Called on the main actor.
     func handle(_ events: [LibraryEvent]) {
-        guard let watchedPath else { return }
-        let changes = LibraryChanges.from(events, root: URL(fileURLWithPath: watchedPath, isDirectory: true))
+        guard let watchedLayout else { return }
+        let changes = LibraryChanges.from(events, locations: watchedLayout.locations)
         if changes.isEmpty { return }
         if changes.rootChanged {
             guard usableRootProvider() != nil else {
@@ -506,7 +568,7 @@ final class MacLibraryModel {
     /// The user's selection opened a meeting: warm the summary model if it has
     /// a transcript and no summary. Not called for file-change reloads.
     private func warmForOpened(_ key: String?) {
-        if let key, let root = rootProvider() { transcription.meetingOpened(key: key, root: root) }
+        if let key, let layout = layoutProvider() { transcription.meetingOpened(key: key, layout: layout) }
     }
 
     private func setSelection(_ key: String?) {
@@ -542,7 +604,7 @@ final class MacLibraryModel {
     }
 
     private func reloadDetail() {
-        guard let key = selection, let root = rootProvider() else {
+        guard let key = selection, let layout = layoutProvider() else {
             detail = nil
             return
         }
@@ -552,7 +614,7 @@ final class MacLibraryModel {
         let zone = timeZone
         detailTask = Task { [weak self] in
             let loaded = await Task.detached { () -> MacMeetingDetail? in
-                MacMeetingDetail.load(key: key, root: root, timeZone: zone)
+                MacMeetingDetail.load(key: key, layout: layout, timeZone: zone)
             }.value
             guard let self, generation == self.detailGeneration else { return }
             self.apply(loaded, forKey: key)
@@ -586,7 +648,7 @@ final class MacLibraryModel {
     /// Searches `searchText` over every meeting, after a short pause that the next keystroke cancels.
     func search() async {
         let text = searchText
-        guard SearchQuery(text) != nil, let root = rootProvider() else {
+        guard SearchQuery(text) != nil, let layout = layoutProvider() else {
             searchRows = []
             searchSummary = ""
             return
@@ -595,7 +657,7 @@ final class MacLibraryModel {
         if Task.isCancelled { return }
         let zone = timeZone
         let task = Task.detached { () -> LibrarySearchResults? in
-            try? MeetingSearchRows.search(text, root: root, timeZone: zone, isCancelled: { Task.isCancelled })
+            try? MeetingSearchRows.search(text, layout: layout, timeZone: zone, isCancelled: { Task.isCancelled })
         }
         let results = await withTaskCancellationHandler {
             await task.value
@@ -682,9 +744,9 @@ final class MacLibraryModel {
     }
 
     private func makeEditor() -> MacMeetingEditor? {
-        guard let root = rootProvider() else { return nil }
+        guard let layout = layoutProvider() else { return nil }
         return MacMeetingEditor(
-            root: root, staging: MacRecordingStaging(applicationSupport: support), timeZone: timeZone,
+            layout: layout, staging: MacRecordingStaging(applicationSupport: support), timeZone: timeZone,
             clock: SystemClock(), transcriber: transcription.transcriber, summarizer: summarizer,
             deletions: transcription.deletions)
     }
@@ -790,7 +852,9 @@ final class MacLibraryModel {
 
     /// The Move to submenu's entries for these meetings.
     func moveChoices(for keys: Set<String>) -> [MoveChoice] {
-        MeetingMoveMenu.choices(forKeys: Array(keys)).map {
+        let choices = layoutProvider().map { MeetingMoveMenu.choices(forKeys: Array(keys), layout: $0) }
+            ?? MeetingMoveMenu.choices(forKeys: Array(keys))
+        return choices.map {
             MoveChoice(id: $0.id, title: $0.title, isEnabled: $0.isEnabled)
         }
     }
@@ -819,17 +883,22 @@ final class MacLibraryModel {
             message = MacMeetingMoveError.beingChanged.message
             return false
         }
-        guard let root = rootProvider() else {
+        guard let layout = layoutProvider() else {
             message = MacMeetingMoveError.notFound.message
+            return false
+        }
+        let mover = MacMeetingMover(
+            layout: layout, staging: MacRecordingStaging(applicationSupport: support), timeZone: timeZone,
+            clock: SystemClock(), transcriber: transcription.transcriber, summarizer: summarizer)
+        // A destination whose folder cannot be reached refuses the whole move; nothing changes.
+        if let refusal = mover.destinationRefusal(destination) {
+            message = refusal.message
             return false
         }
         busyKeys.formUnion(keys)
         let ordered = inListOrder(keys)
         let before = selectedKeys
         let mark = userSelectionChanges
-        let mover = MacMeetingMover(
-            root: root, staging: MacRecordingStaging(applicationSupport: support), timeZone: timeZone,
-            clock: SystemClock(), transcriber: transcription.transcriber, summarizer: summarizer)
         let report = await Task.detached { await mover.move(keys: ordered, to: destination) }.value
         for _ in report.moved { logger.info("meeting moved") }
         for _ in report.refused { logger.info("meeting move refused") }
@@ -870,13 +939,13 @@ final class MacLibraryModel {
             message = MacMeetingMoveError.beingChanged.message
             return false
         }
-        guard let root = rootProvider() else {
+        guard let layout = layoutProvider() else {
             message = MacTranscribeAgainError.notFound.message
             return false
         }
         busyKeys.formUnion(keys)
         let actions = MacTranscribeAgainActions(
-            root: root, staging: MacRecordingStaging(applicationSupport: support), timeZone: timeZone,
+            layout: layout, staging: MacRecordingStaging(applicationSupport: support), timeZone: timeZone,
             clock: SystemClock(), transcriber: transcription.transcriber, summarizer: summarizer)
         let report = await Task.detached { await actions.request(keys: keys) }.value
         for _ in report.requested { logger.info("meeting marked to transcribe again") }
@@ -892,12 +961,16 @@ final class MacLibraryModel {
     // MARK: Finder and pasteboard
 
     func revealInFinder(key: String) {
-        guard let root = rootProvider(), let folder = MacMeetingsLocation.folder(key: key, in: root) else { return }
+        guard let layout = layoutProvider(), let folder = MacMeetingsLocation.folder(key: key, in: layout) else {
+            return
+        }
         NSWorkspace.shared.activateFileViewerSelecting([folder.url])
     }
 
     func copyRecordingPointer(key: String) {
-        guard let root = rootProvider(), let folder = MacMeetingsLocation.folder(key: key, in: root) else { return }
+        guard let layout = layoutProvider(), let folder = MacMeetingsLocation.folder(key: key, in: layout) else {
+            return
+        }
         pasteboard.clearContents()
         pasteboard.setString(RecordingPointer.line(for: folder.url), forType: .string)
     }

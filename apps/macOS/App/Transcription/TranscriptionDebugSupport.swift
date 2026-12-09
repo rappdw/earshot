@@ -13,7 +13,9 @@ extension MacTranscriptionModel {
     static func forTesting(meetingsRoot: URL, applicationSupport: URL, host: String,
                            protocolClasses: [AnyClass], token: String,
                            userName: String, glossary: String, language: String?,
-                           warms: Bool = false) -> MacTranscriptionModel {
+                           warms: Bool = false,
+                           contextFolders: ContextFolderAccess? = nil) -> MacTranscriptionModel {
+        let access = contextFolders ?? ContextFolderAccess.forTesting()
         let staging = MacTranscriptionLocation.uploadStaging(applicationSupport: applicationSupport)
         try? FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
         let endpoint = EarmarkEndpoint(string: "https://\(host)")
@@ -30,7 +32,7 @@ extension MacTranscriptionModel {
             })) : nil
         return make(
             relay: relay, support: applicationSupport,
-            root: { meetingsRoot },
+            layout: { await MainActor.run { access.layout(meetingsFolder: meetingsRoot) } },
             makeClient: {
                 guard let endpoint, let earmarkToken else { return nil }
                 return EarmarkClient(endpoint: endpoint, token: earmarkToken, transport: transport)

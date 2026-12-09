@@ -93,9 +93,9 @@ final class MacPendingModel {
     // MARK: Actions
 
     private func makeActions() -> MacPendingActions? {
-        guard let root = library.meetingsRoot else { return nil }
+        guard let layout = library.currentLayout else { return nil }
         return MacPendingActions(
-            root: root, staging: MacRecordingStaging(applicationSupport: support), timeZone: timeZone,
+            layout: layout, staging: MacRecordingStaging(applicationSupport: support), timeZone: timeZone,
             clock: SystemClock(), transcriber: transcription.transcriber)
     }
 

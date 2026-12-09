@@ -55,8 +55,10 @@ the planner's job, written to `apps/steps/NN-<slug>.md`.
 | 24p | Transcribe a call again | 24o | done |
 | 24q | Warm the summary model | 24p, G6 | done |
 | 24r | Context folders: layout and keys | 24q | done |
-| 24r2 | Context folders: the Mac app | 24r | todo |
+| 24r2 | Context folders: the Mac app | 24r | done |
 | 24s | Move a context's earlier meetings | 24r2 | todo |
+| 24u | Links: earmark client and iPhone library item | 24q, G7 | todo |
+| 24v | iPhone share extension | 24u, G8 | todo |
 | 25 | Retire the command-line tool | 23, 24c, G5 | todo |
 
 Status is `todo` or `done`. A step is ready when it is `todo` and everything it
@@ -79,6 +81,8 @@ never as part of a step.
 | G4a | The iPhone checks deferred or failed in the 2026-12-04 G4 sitting (listed in "G4 sitting record") pass on a TestFlight build, after issues #48 to #53 are dealt with | operator | waiting |
 | G5 | The Mac section of `apps/LIVE-CHECKLIST.md` passes on a TestFlight build | operator | waiting |
 | G6 | earmark's `POST /v1/summaries/warm` (contract 1.4, earmark step 42, `e0ca8be`) is live on the Spark: `GET /v1/whoami` says `"1.4"` and the route answers 202. The 1.4 text is already in `apps/contract/api-v1.md`. The operator ran both requests on 2026-12-08 after rebuilding the image: `"1.4"` and 202. Step 24q (issue #54) depends on it | operator | done |
+| G7 | earmark ships `POST /v1/links` (contract 1.5, agreed with earmark on 2026-12-08): on the Spark `GET /v1/whoami` says `"1.5"` and the route answers 202; `apps/contract/api-v1.md` is replaced with the 1.5 text. Steps 24u and 24v wait on it | earmark, then operator and main session | waiting |
+| G8 | The App Group and the share extension's App ID are registered in the Apple developer portal and the provisioning covers them, following the section step 24u adds to `apps/APPLE-SETUP.md`. Step 24v waits on it | operator | waiting |
 
 Status is `waiting` or `done`.
 
@@ -1886,6 +1890,117 @@ Settings screen and the sheet shown when a folder is chosen, tests,
 - App test code does not import EarshotCore (DEBUG seams only).
 - `make check` passes. `apps/LIVE-CHECKLIST.md` gains a "Step 24s" section
   with the device checks.
+
+## Step 24u: Links: earmark client and iPhone library item
+
+Added by the main session on 2026-12-08 from issue #67. The operator asked
+for earshot in the iPhone share sheet, so that a link (a YouTube video, a
+podcast episode) is transcribed by earmark and the transcript lands in the
+iPhone library; and said go the same day to earmark building contract 1.5,
+to two new iPhone entitlements, and to the extension sending at once
+(step 24v). This step is the half that needs no entitlement.
+
+**Open for the operator before this step is planned.** The main session
+asks; the planner does not decide these.
+- The wording for `apps/DESIGN.md` section 2, decision 1: only the link goes
+  to earmark, and the Spark then fetches from the media host.
+- Whether "Add Link…" inside the app is shown to users or is a DEBUG seam
+  only.
+
+**Goal.** earshot can send a link to earmark and keep the result: a library
+item with a transcript, a title and the source link, and no recording.
+
+**Build.** EarshotCore (the client for `POST /v1/links`, the version check,
+tracking a link job, the meeting folder for a link item), the iPhone app
+(the entry point decided above, the row and the meeting screen for an item
+with no audio), tests, `apps/DESIGN.md` (section 4), `apps/APPLE-SETUP.md`
+(the section the operator follows for gate G8, with the identifiers step
+24v will use) and `apps/LIVE-CHECKLIST.md`.
+
+**Acceptance.**
+- The request is `POST /v1/links` as contract 1.5 pins it: the URL, the
+  glossary prompt and the language, with the bearer token and nothing else.
+- When earmark's `api_version` is below 1.5, missing or unreadable, or the
+  route answers 404, nothing is sent again and the user sees one fixed
+  message that this earmark cannot transcribe links yet.
+- earmark's fixed refusal and failure texts are shown as it sends them.
+- A link job is tracked like an upload: it survives a relaunch, is polled,
+  and its transcript is stored. The row shows waiting, transcribing, done,
+  or the failure text. The same link is not submitted twice while a job for
+  it is known.
+- The result is a meeting folder with `meeting.json` and the transcript
+  files and no audio file. `meeting.json` carries the title, a new mode
+  value for a link, the source link, the context (the settings' default
+  context), the time it was added and the duration earmark reports. New
+  fields are additive.
+- The title earmark returns is untrusted text. It is shown as plain text on
+  one line, never as a link or markup, and the folder name is made from it
+  by the existing rules. With no title, the link's host is used.
+- Every existing reader copes with a link item: the library and search on
+  both platforms, Summarize, sharing as a bundle or as Markdown, the Mac's
+  bundle import and the CLI's scan. The planner shows which rules had to
+  change.
+- Playback, Delete Recording and audio retention are not offered for an
+  item with no audio.
+- The warm call (step 24q) applies to a link as to an upload.
+- Only `http` and `https` links are accepted in the app. The link goes only
+  to earmark and is never logged.
+- No new entitlement and no new dependency in this step.
+- App test code does not import EarshotCore (DEBUG seams only).
+- `make check` passes. `apps/LIVE-CHECKLIST.md` gains a "Step 24u" section
+  with the device checks.
+
+## Step 24v: iPhone share extension
+
+Added by the main session on 2026-12-08 from issue #67. The operator
+approved, on 2026-12-08, exactly two new iPhone entitlements for it: an App
+Group and a shared Keychain access group; and chose that the extension
+sends the link at once and queues it when earmark cannot be reached.
+
+**Goal.** earshot appears in the iPhone share sheet for a link. Sharing
+sends it to earmark at once, and the transcript is in the library when the
+user next opens earshot.
+
+**Build.** A share extension target in the iPhone project, the two
+entitlements on the app and the extension, the App Group handoff, the token
+in the shared Keychain group, `apps/ci/apple_config.py` and its tests,
+`apps/RELEASE.md`, `apps/APPLE-SETUP.md`, `apps/DESIGN.md` (sections 4 and
+5) and `apps/LIVE-CHECKLIST.md`.
+
+**Acceptance.**
+- earshot is offered in the share sheet for a web link, at least from
+  Safari, the YouTube app and Apple Podcasts, and not for photos, files or
+  plain text. The planner pins the activation rule and says why.
+- The app and the extension hold exactly the two approved entitlements
+  beyond what the app has now. The entitlement allowlist and its tests are
+  updated for them and for nothing else.
+- The extension reads the token from the shared Keychain group. The token
+  stays on the device (not synchronizable, this device only). An existing
+  install keeps working without the token being typed again; until earshot
+  has been opened once after the update, the extension says to open
+  earshot first.
+- On a share the extension sends `POST /v1/links` at once and shows one
+  short confirmation, or earmark's fixed refusal text. It records the job
+  in the App Group container, and the app tracks it from there as step 24u
+  tracks a link job.
+- When earmark cannot be reached within a short time the planner picks,
+  the extension saves the link in the App Group container and says that
+  earshot will send it later. The app sends saved links when it next
+  becomes active.
+- A link shared twice gives one library item.
+- The extension does nothing else: no polling after the submit, no
+  transcript handling, no other network request.
+- When earshot is not set up, the extension says to open earshot.
+- The App Group container holds only the saved links and the job handoff,
+  never the token. It is protected and excluded from backup as the
+  meetings folder is.
+- The extension has its privacy manifest; no iCloud key appears anywhere;
+  the apple config check passes.
+- The link is never logged.
+- The Mac is unchanged.
+- App test code does not import EarshotCore (DEBUG seams only).
+- `make check` passes. `apps/LIVE-CHECKLIST.md` gains a "Step 24v" section
+  with the device checks, and `apps/RELEASE.md` covers the extra target.
 
 ## Step 25: Retire the command-line tool
 

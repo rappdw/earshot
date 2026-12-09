@@ -8,6 +8,8 @@ public enum MacRecordingStartError: Error, Sendable, Equatable, CustomStringConv
     case systemAudioDenied
     case couldNotStartCapture(status: Int32)
     case couldNotCreateFolder
+    /// The chosen current folder of the context cannot be reached (an unplugged disk).
+    case contextFolderUnavailable(MeetingContext)
 
     public var message: String {
         switch self {
@@ -25,6 +27,8 @@ public enum MacRecordingStartError: Error, Sendable, Equatable, CustomStringConv
             return "earshot could not start recording (status \(status))."
         case .couldNotCreateFolder:
             return "earshot could not create the recording folder."
+        case .contextFolderUnavailable(let context):
+            return "The \(context.title) folder cannot be found. Reconnect its disk, or choose another folder for \(context.title) in earshot's Settings. Nothing was recorded."
         }
     }
 

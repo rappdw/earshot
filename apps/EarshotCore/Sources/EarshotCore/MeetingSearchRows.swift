@@ -39,7 +39,13 @@ public enum MeetingSearchRows {
     /// Searches the meetings under `root` with no context lines and the default limit.
     public static func search(_ query: String, root: URL, timeZone: TimeZone,
                               isCancelled: () -> Bool) throws -> LibrarySearchResults {
-        try MeetingLibrary(roots: [MeetingsRoot(url: root)], timeZone: timeZone)
+        try search(query, layout: .standard(root), timeZone: timeZone, isCancelled: isCancelled)
+    }
+
+    /// The same over every reachable folder of `layout`.
+    public static func search(_ query: String, layout: MeetingsLayout, timeZone: TimeZone,
+                              isCancelled: () -> Bool) throws -> LibrarySearchResults {
+        try MeetingLibrary(layout: layout, timeZone: timeZone)
             .search(query, contextLines: 0, limit: LibrarySearch.defaultLimit, isCancelled: isCancelled)
     }
 

@@ -299,12 +299,23 @@ public enum MeetingBundle {
                                     context: MeetingContext?,
                                     onCollision: MeetingBundleCollision = .refuse,
                                     limits: MeetingBundleLimits = .standard) throws -> MeetingBundleImport {
+        try importBundle(source, into: context.map { root.folder(for: $0) } ?? root.url, createParent: true,
+                         collisionFolders: [root.url, root.folder(for: .business), root.folder(for: .personal)],
+                         onCollision: onCollision, limits: limits)
+    }
+
+    /// The same into `parent` (a folder the user chose is never made:
+    /// `createParent` false throws when it is not a directory). The collision
+    /// check looks in every one of `collisionFolders`.
+    @discardableResult
+    public static func importBundle(_ source: any ByteSource, into parent: URL, createParent: Bool,
+                                    collisionFolders locations: [URL],
+                                    onCollision: MeetingBundleCollision = .refuse,
+                                    limits: MeetingBundleLimits = .standard) throws -> MeetingBundleImport {
         let checked = try check(source, limits: limits)
         let baseName = checked.contents.folderName
         let bundleName = baseName.description
         let fm = FileManager.default
-        let parent = context.map { root.folder(for: $0) } ?? root.url
-        let locations = [root.url, root.folder(for: .business), root.folder(for: .personal)]
 
         func name(_ n: Int) -> String { n == 1 ? bundleName : baseName.withCollisionSuffix(n).description }
         func firstExisting(_ n: Int) -> URL? {
@@ -332,7 +343,14 @@ public enum MeetingBundle {
             n = try nextFree(from: 2)
         }
 
-        try fm.createDirectory(at: parent, withIntermediateDirectories: true)
+        if createParent {
+            try fm.createDirectory(at: parent, withIntermediateDirectories: true)
+        } else {
+            var isDirectory: ObjCBool = false
+            guard fm.fileExists(atPath: parent.path, isDirectory: &isDirectory), isDirectory.boolValue else {
+                throw CocoaError(.fileNoSuchFile)
+            }
+        }
         let staging = parent.appendingPathComponent("\(importStagingPrefix)\(UUID().uuidString)", isDirectory: true)
         try fm.createDirectory(at: staging, withIntermediateDirectories: false)
         var moved = false

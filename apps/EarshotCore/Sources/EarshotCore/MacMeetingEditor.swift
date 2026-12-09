@@ -35,7 +35,7 @@ public enum MacMeetingEditError: Error, Sendable, Equatable, CaseIterable {
 
 /// Rename and delete of a Mac meeting, with every refusal. The app only calls it.
 public struct MacMeetingEditor: Sendable {
-    private let root: URL
+    private let layout: MeetingsLayout
     private let staging: MacRecordingStaging
     private let timeZone: TimeZone
     private let clock: any Clock
@@ -43,9 +43,16 @@ public struct MacMeetingEditor: Sendable {
     private let summarizer: PhoneSummarizer
     private let deletions: EarmarkDeletionQueue
 
+    /// The meetings folder with the standard business/ and personal/.
     public init(root: URL, staging: MacRecordingStaging, timeZone: TimeZone, clock: any Clock,
                 transcriber: MacTranscriber, summarizer: PhoneSummarizer, deletions: EarmarkDeletionQueue) {
-        self.root = root
+        self.init(layout: .standard(root), staging: staging, timeZone: timeZone, clock: clock,
+                  transcriber: transcriber, summarizer: summarizer, deletions: deletions)
+    }
+
+    public init(layout: MeetingsLayout, staging: MacRecordingStaging, timeZone: TimeZone, clock: any Clock,
+                transcriber: MacTranscriber, summarizer: PhoneSummarizer, deletions: EarmarkDeletionQueue) {
+        self.layout = layout
         self.staging = staging
         self.timeZone = timeZone
         self.clock = clock
@@ -54,9 +61,9 @@ public struct MacMeetingEditor: Sendable {
         self.deletions = deletions
     }
 
-    private func isStillRecording(_ folder: MeetingFolder, context: MeetingContext?) -> Bool {
-        let (entry, _) = MeetingLibrary(roots: [MeetingsRoot(url: root)], timeZone: timeZone)
-            .entry(for: folder.url, context: context)
+    private func isStillRecording(_ folder: MeetingFolder, parsed: MacMeetingKey) -> Bool {
+        let (entry, _) = MeetingLibrary(layout: layout, timeZone: timeZone)
+            .entry(for: folder.url, context: parsed.context, locationKey: parsed.locationKey)
         guard let entry else { return false }
         return LibraryPending.isStillRecording(entry, now: clock.now(), recording: [])
     }
@@ -64,11 +71,11 @@ public struct MacMeetingEditor: Sendable {
     /// Refusals that read only the disk, in order: not found, unfinished
     /// recording, the CLI still recording, being delivered.
     public func deletionRefusal(key: String) -> MacMeetingEditError? {
-        guard let parsed = MacMeetingsLocation.parse(key),
-              let folder = MacMeetingsLocation.folder(key: key, in: root) else { return .notFound }
+        guard let parsed = MacMeetingsLocation.parseKey(key),
+              let folder = MacMeetingsLocation.folder(key: key, in: layout) else { return .notFound }
         if RecordingFinisher.isUnfinished(folder) { return .stillRecording }
-        if isStillRecording(folder, context: parsed.context) { return .stillRecording }
-        if RecordingDelivery.isDelivering(folderName: parsed.name, destination: RecordingDestination(parsed.context),
+        if isStillRecording(folder, parsed: parsed) { return .stillRecording }
+        if RecordingDelivery.isDelivering(folderName: parsed.name, locationKey: parsed.locationKey,
                                           staging: staging) {
             return .beingDelivered
         }
@@ -78,11 +85,11 @@ public struct MacMeetingEditor: Sendable {
     /// Rewrites meeting.json's title only. Returns the stored title.
     @discardableResult
     public func rename(key: String, to title: String) throws -> String {
-        guard let parsed = MacMeetingsLocation.parse(key),
-              let folder = MacMeetingsLocation.folder(key: key, in: root) else {
+        guard let parsed = MacMeetingsLocation.parseKey(key),
+              let folder = MacMeetingsLocation.folder(key: key, in: layout) else {
             throw MacMeetingEditError.notFound
         }
-        if isStillRecording(folder, context: parsed.context) { throw MacMeetingEditError.stillRecording }
+        if isStillRecording(folder, parsed: parsed) { throw MacMeetingEditError.stillRecording }
         do {
             return try MeetingRename.rename(folder, to: title)
         } catch let error as MeetingEditError {
@@ -97,7 +104,7 @@ public struct MacMeetingEditor: Sendable {
     @discardableResult
     public func delete(key: String) async throws -> [JobID] {
         if let refusal = deletionRefusal(key: key) { throw refusal }
-        guard let folder = MacMeetingsLocation.folder(key: key, in: root) else { throw MacMeetingEditError.notFound }
+        guard let folder = MacMeetingsLocation.folder(key: key, in: layout) else { throw MacMeetingEditError.notFound }
         guard await transcriber.reserveForDeletion(id: key) else { throw MacMeetingEditError.beingTranscribed }
         await summarizer.forget(folderName: key)
         let ids: [JobID]
@@ -125,8 +132,8 @@ public struct MacMeetingEditor: Sendable {
             default: throw AudioRemovalError.notFound
             }
         }
-        guard let parsed = MacMeetingsLocation.parse(key),
-              let folder = MacMeetingsLocation.folder(key: key, in: root) else { throw AudioRemovalError.notFound }
+        guard let parsed = MacMeetingsLocation.parseKey(key),
+              let folder = MacMeetingsLocation.folder(key: key, in: layout) else { throw AudioRemovalError.notFound }
         guard await transcriber.reserveForDeletion(id: key) else { throw AudioRemovalError.beingTranscribed }
         do {
             let count = try MeetingAudioRemoval.removeAudio(folder, context: parsed.context, timeZone: timeZone)

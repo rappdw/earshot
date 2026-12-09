@@ -136,30 +136,37 @@ public enum MacPendingError: Error, Sendable, Equatable, CaseIterable {
 /// Transcribe, Ignore and Stop Ignoring for a pending meeting, with every
 /// refusal. The app only calls it.
 public struct MacPendingActions: Sendable {
-    private let root: URL
+    private let layout: MeetingsLayout
     private let staging: MacRecordingStaging
     private let timeZone: TimeZone
     private let clock: any Clock
     private let transcriber: MacTranscriber
 
+    /// The meetings folder with the standard business/ and personal/.
     public init(root: URL, staging: MacRecordingStaging, timeZone: TimeZone, clock: any Clock,
                 transcriber: MacTranscriber) {
-        self.root = root
+        self.init(layout: .standard(root), staging: staging, timeZone: timeZone, clock: clock,
+                  transcriber: transcriber)
+    }
+
+    public init(layout: MeetingsLayout, staging: MacRecordingStaging, timeZone: TimeZone, clock: any Clock,
+                transcriber: MacTranscriber) {
+        self.layout = layout
         self.staging = staging
         self.timeZone = timeZone
         self.clock = clock
         self.transcriber = transcriber
     }
 
-    private func entry(_ folder: MeetingFolder, context: MeetingContext?) -> LibraryEntry? {
-        MeetingLibrary(roots: [MeetingsRoot(url: root)], timeZone: timeZone)
-            .entry(for: folder.url, context: context).0
+    private func entry(_ folder: MeetingFolder, parsed: MacMeetingKey) -> LibraryEntry? {
+        MeetingLibrary(layout: layout, timeZone: timeZone)
+            .entry(for: folder.url, context: parsed.context, locationKey: parsed.locationKey).0
     }
 
     /// Refusals shared by Transcribe and Ignore: folder gone, unfinished, CLI still recording.
-    private func recordingRefusal(_ folder: MeetingFolder, context: MeetingContext?) -> MacPendingError? {
+    private func recordingRefusal(_ folder: MeetingFolder, parsed: MacMeetingKey) -> MacPendingError? {
         if RecordingFinisher.isUnfinished(folder) { return .stillRecording }
-        guard let entry = entry(folder, context: context) else { return .notFound }
+        guard let entry = entry(folder, parsed: parsed) else { return .notFound }
         if LibraryPending.isStillRecording(entry, now: clock.now(), recording: []) { return .stillRecording }
         return nil
     }
@@ -167,11 +174,11 @@ public struct MacPendingActions: Sendable {
     /// Refusal or nil, reading only the disk: not found, unfinished, the CLI
     /// recording, being delivered, has a transcript, ignored, no audio.
     public func transcribeRefusal(key: String) -> MacPendingError? {
-        guard let parsed = MacMeetingsLocation.parse(key),
-              let folder = MacMeetingsLocation.folder(key: key, in: root) else { return .notFound }
-        if let refusal = recordingRefusal(folder, context: parsed.context) { return refusal }
-        guard let entry = entry(folder, context: parsed.context) else { return .notFound }
-        if RecordingDelivery.isDelivering(folderName: parsed.name, destination: RecordingDestination(parsed.context),
+        guard let parsed = MacMeetingsLocation.parseKey(key),
+              let folder = MacMeetingsLocation.folder(key: key, in: layout) else { return .notFound }
+        if let refusal = recordingRefusal(folder, parsed: parsed) { return refusal }
+        guard let entry = entry(folder, parsed: parsed) else { return .notFound }
+        if RecordingDelivery.isDelivering(folderName: parsed.name, locationKey: parsed.locationKey,
                                           staging: staging) {
             return .beingDelivered
         }
@@ -187,9 +194,9 @@ public struct MacPendingActions: Sendable {
     }
 
     public func ignore(key: String) async throws {
-        guard let parsed = MacMeetingsLocation.parse(key),
-              let folder = MacMeetingsLocation.folder(key: key, in: root) else { throw MacPendingError.notFound }
-        if let refusal = recordingRefusal(folder, context: parsed.context) { throw refusal }
+        guard let parsed = MacMeetingsLocation.parseKey(key),
+              let folder = MacMeetingsLocation.folder(key: key, in: layout) else { throw MacPendingError.notFound }
+        if let refusal = recordingRefusal(folder, parsed: parsed) { throw refusal }
         guard await transcriber.reserveForDeletion(id: key) else { throw MacPendingError.beingTranscribed }
         await transcriber.withdraw(id: key)
         do {
@@ -202,7 +209,7 @@ public struct MacPendingActions: Sendable {
     }
 
     public func stopIgnoring(key: String) throws {
-        guard let folder = MacMeetingsLocation.folder(key: key, in: root) else { throw MacPendingError.notFound }
+        guard let folder = MacMeetingsLocation.folder(key: key, in: layout) else { throw MacPendingError.notFound }
         do {
             try folder.clearIgnored()
         } catch {

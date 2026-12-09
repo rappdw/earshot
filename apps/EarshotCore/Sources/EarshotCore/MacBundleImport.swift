@@ -50,6 +50,8 @@ public enum MacBundleImportFailure: Error, Sendable, Equatable {
     case invalid(MeetingBundleError)
     case collision(existingName: String)
     case couldNotWrite
+    /// The destination's current folder is one the user chose and it cannot be reached.
+    case folderUnavailable(MeetingContext)
 
     public var message: String {
         switch self {
@@ -63,6 +65,8 @@ public enum MacBundleImportFailure: Error, Sendable, Equatable {
             return "A meeting named " + name + " is already in the library."
         case .couldNotWrite:
             return "earshot could not add the meeting to the meetings folder. Nothing was added to the library."
+        case .folderUnavailable(let context):
+            return "The \(context.title) folder cannot be found. Reconnect its disk, or choose the folder again in Settings. Nothing was added to the library."
         }
     }
 
@@ -76,11 +80,16 @@ public enum MacBundleImportFailure: Error, Sendable, Equatable {
 /// Previews and imports a `.earshotmeeting` file into the meetings folder
 /// through step 07's checks. The app only calls it.
 public struct MacBundleImporter: Sendable {
-    private let root: URL
+    private let layout: MeetingsLayout
     private let timeZone: TimeZone
 
+    /// The meetings folder with the standard business/ and personal/.
     public init(root: URL, timeZone: TimeZone) {
-        self.root = root
+        self.init(layout: .standard(root), timeZone: timeZone)
+    }
+
+    public init(layout: MeetingsLayout, timeZone: TimeZone) {
+        self.layout = layout
         self.timeZone = timeZone
     }
 
@@ -129,7 +138,12 @@ public struct MacBundleImporter: Sendable {
     public func importBundle(_ url: URL, to destination: RecordingDestination,
                              onCollision: MeetingBundleCollision) -> Result<MacBundleImported, MacBundleImportFailure> {
         guard Self.isBundleFile(url) else { return .failure(.notABundleFile) }
-        Self.sweepImportLeftovers(in: root)
+        Self.sweepImportLeftovers(in: layout)
+        let target = layout.target(for: destination)
+        guard case .folder(let parent, let locationKey, let create) = target else {
+            if case .unavailable(let context) = target { return .failure(.folderUnavailable(context)) }
+            return .failure(.couldNotWrite)
+        }
         let source: FileByteSource
         do {
             source = try FileByteSource(url: url)
@@ -137,11 +151,17 @@ public struct MacBundleImporter: Sendable {
             return .failure(.unreadable)
         }
         do {
-            let imported = try MeetingBundle.importBundle(source, into: MeetingsRoot(url: root),
-                                                          context: destination.context, onCollision: onCollision)
+            // A standard folder, or the meetings folder, is made when missing as it always was.
+            // A chosen folder is never made: missing means unplugged or deleted.
+            if !create, let context = destination.context, !Self.isDirectory(parent) {
+                return .failure(.folderUnavailable(context))
+            }
+            let imported = try MeetingBundle.importBundle(
+                source, into: parent, createParent: create || destination.context == nil,
+                collisionFolders: layout.locations.map(\.url), onCollision: onCollision)
             let name = imported.folder.name
             return .success(MacBundleImported(
-                key: MacMeetingsLocation.key(folderName: name, context: destination.context),
+                key: MacMeetingsLocation.key(folderName: name, locationKey: locationKey),
                 folderName: name, renamedFrom: imported.renamedFrom))
         } catch let error as MeetingBundleError {
             return .failure(Self.failure(for: error))
@@ -155,12 +175,21 @@ public struct MacBundleImporter: Sendable {
         return .invalid(error)
     }
 
+    private static func isDirectory(_ url: URL) -> Bool {
+        var flag: ObjCBool = false
+        return FileManager.default.fileExists(atPath: url.path, isDirectory: &flag) && flag.boolValue
+    }
+
     /// Removes directories named MeetingBundle.importStagingPrefix + "*"
     /// directly in `root`, root/business and root/personal. Nothing else.
     public static func sweepImportLeftovers(in root: URL) {
+        sweepImportLeftovers(in: .standard(root))
+    }
+
+    /// The same in every reachable location of `layout`.
+    public static func sweepImportLeftovers(in layout: MeetingsLayout) {
         let fm = FileManager.default
-        let parents = [root] + MeetingContext.allCases.map { MeetingsRoot(url: root).folder(for: $0) }
-        for parent in parents {
+        for parent in layout.locations.map(\.url) {
             guard let names = try? fm.contentsOfDirectory(atPath: parent.path) else { continue }
             for name in names where name.hasPrefix(MeetingBundle.importStagingPrefix) {
                 let url = parent.appendingPathComponent(name, isDirectory: true)

@@ -191,16 +191,23 @@ public struct MacTranscribeAgainReport: Sendable, Equatable {
 /// Asks for Transcribe Again: keeps the transcript, marks the meeting, and
 /// runs a transcriber pass (DESIGN 4.16).
 public struct MacTranscribeAgainActions: Sendable {
-    private let root: URL
+    private let layout: MeetingsLayout
     private let staging: MacRecordingStaging
     private let timeZone: TimeZone
     private let clock: any Clock
     private let transcriber: MacTranscriber
     private let summarizer: PhoneSummarizer
 
+    /// The meetings folder with the standard business/ and personal/.
     public init(root: URL, staging: MacRecordingStaging, timeZone: TimeZone, clock: any Clock,
                 transcriber: MacTranscriber, summarizer: PhoneSummarizer) {
-        self.root = root
+        self.init(layout: .standard(root), staging: staging, timeZone: timeZone, clock: clock,
+                  transcriber: transcriber, summarizer: summarizer)
+    }
+
+    public init(layout: MeetingsLayout, staging: MacRecordingStaging, timeZone: TimeZone, clock: any Clock,
+                transcriber: MacTranscriber, summarizer: PhoneSummarizer) {
+        self.layout = layout
         self.staging = staging
         self.timeZone = timeZone
         self.clock = clock
@@ -208,21 +215,21 @@ public struct MacTranscribeAgainActions: Sendable {
         self.summarizer = summarizer
     }
 
-    private func entry(of folder: MeetingFolder, context: MeetingContext?) -> LibraryEntry? {
-        MeetingLibrary(roots: [MeetingsRoot(url: root)], timeZone: timeZone)
-            .entry(for: folder.url, context: context).0
+    private func entry(of folder: MeetingFolder, parsed: MacMeetingKey) -> LibraryEntry? {
+        MeetingLibrary(layout: layout, timeZone: timeZone)
+            .entry(for: folder.url, context: parsed.context, locationKey: parsed.locationKey).0
     }
 
     /// Disk only, in order: notFound, stillRecording (unfinished, or the CLI is recording), beingDelivered.
     public func refusal(key: String) -> MacTranscribeAgainError? {
-        guard let parsed = MacMeetingsLocation.parse(key),
-              let folder = MacMeetingsLocation.folder(key: key, in: root) else { return .notFound }
+        guard let parsed = MacMeetingsLocation.parseKey(key),
+              let folder = MacMeetingsLocation.folder(key: key, in: layout) else { return .notFound }
         if RecordingFinisher.isUnfinished(folder) { return .stillRecording }
-        if let found = entry(of: folder, context: parsed.context),
+        if let found = entry(of: folder, parsed: parsed),
            LibraryPending.isStillRecording(found, now: clock.now(), recording: []) {
             return .stillRecording
         }
-        if RecordingDelivery.isDelivering(folderName: parsed.name, destination: RecordingDestination(parsed.context),
+        if RecordingDelivery.isDelivering(folderName: parsed.name, locationKey: parsed.locationKey,
                                           staging: staging) {
             return .beingDelivered
         }
@@ -253,9 +260,9 @@ public struct MacTranscribeAgainActions: Sendable {
     /// With both reservations held: the disk is read again, then the transcript
     /// is kept and the request file written.
     private func keepAndMark(key: String) throws {
-        guard let parsed = MacMeetingsLocation.parse(key),
-              let folder = MacMeetingsLocation.folder(key: key, in: root),
-              let found = entry(of: folder, context: parsed.context) else { throw MacTranscribeAgainError.notFound }
+        guard let parsed = MacMeetingsLocation.parseKey(key),
+              let folder = MacMeetingsLocation.folder(key: key, in: layout),
+              let found = entry(of: folder, parsed: parsed) else { throw MacTranscribeAgainError.notFound }
         if folder.isTranscribeAgainRequested { throw MacTranscribeAgainError.alreadyRequested }
         if !found.hasTranscript { throw MacTranscribeAgainError.noTranscript }
         if found.mode == .inPerson || !MacTranscribeAgain.isCall(folder) { throw MacTranscribeAgainError.notACall }
@@ -279,9 +286,9 @@ public struct MacTranscribeAgainActions: Sendable {
     }
 
     private func title(for key: String) -> String {
-        guard let parsed = MacMeetingsLocation.parse(key) else { return key }
-        if let folder = MacMeetingsLocation.folder(key: key, in: root),
-           let title = entry(of: folder, context: parsed.context)?.title, !title.isEmpty {
+        guard let parsed = MacMeetingsLocation.parseKey(key) else { return key }
+        if let folder = MacMeetingsLocation.folder(key: key, in: layout),
+           let title = entry(of: folder, parsed: parsed)?.title, !title.isEmpty {
             return title
         }
         return parsed.name

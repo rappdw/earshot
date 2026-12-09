@@ -2,7 +2,8 @@ import Foundation
 
 /// One row of the Mac's transcription list.
 public struct MacTranscriptionItem: Sendable, Equatable, Identifiable {
-    /// "business/<folder>", "personal/<folder>" or "<folder>".
+    /// "business/<folder>", "personal/<folder>" or "<folder>"; in a folder the
+    /// user chose, "business@<id>/<folder>" (MacMeetingsLocation).
     public let id: String
     /// LibraryEntry.title, else the folder name. User text; show verbatim.
     public let title: String
@@ -20,8 +21,7 @@ public struct MacTranscriptionItem: Sendable, Equatable, Identifiable {
     }
 
     public static func key(for entry: LibraryEntry) -> String {
-        guard let context = entry.context else { return entry.folder.name }
-        return context.rawValue + "/" + entry.folder.name
+        MacMeetingsLocation.key(for: entry)
     }
 
     /// startedAt descending (nil last), then id descending.
@@ -55,8 +55,8 @@ public enum MacTranscriptWriteStep: Sendable {
 }
 
 public struct MacTranscriberEnvironment: Sendable {
-    /// The meetings folder as the app holds it now (no re-resolve); nil when unavailable.
-    public var root: @Sendable () async -> URL?
+    /// The layout as the app holds it now (no re-resolve); nil when the meetings folder is unavailable.
+    public var layout: @Sendable () async -> MeetingsLayout?
     /// <Application Support>/Transcription/Uploads
     public var stagingDirectory: URL
     public var clock: any Clock
@@ -82,7 +82,27 @@ public struct MacTranscriberEnvironment: Sendable {
     /// the transcriber never waits for the call. Default: nothing.
     public var warmSummaryModel: @Sendable (SummaryWarmTrigger) -> Void
 
+    /// The meetings folder with the standard business/ and personal/ only.
     public init(root: @escaping @Sendable () async -> URL?, stagingDirectory: URL, clock: any Clock,
+                timeZone: TimeZone, policy: JobRunnerPolicy = JobRunnerPolicy(), logger: AppLogger,
+                makeClient: @escaping @Sendable () async -> EarmarkClient?,
+                settings: @escaping @Sendable () async -> EarshotSettings,
+                notify: @escaping @Sendable (TranscriptReadyNotice) async -> Void,
+                itemChanged: @escaping @Sendable (MacTranscriptionItem) async -> Void,
+                deletions: EarmarkDeletionQueue,
+                writeHook: (@Sendable (MacTranscriptWriteStep) -> Void)? = nil,
+                linkFile: (@Sendable (String, String) -> Int32)? = nil,
+                converter: any UploadAudioConverting = NoUploadConverter(),
+                callAudio: any CallAudioReading = NoCallAudioReader(),
+                warmSummaryModel: @escaping @Sendable (SummaryWarmTrigger) -> Void = { _ in }) {
+        self.init(layout: { await root().map(MeetingsLayout.standard) }, stagingDirectory: stagingDirectory,
+                  clock: clock, timeZone: timeZone, policy: policy, logger: logger, makeClient: makeClient,
+                  settings: settings, notify: notify, itemChanged: itemChanged, deletions: deletions,
+                  writeHook: writeHook, linkFile: linkFile, converter: converter, callAudio: callAudio,
+                  warmSummaryModel: warmSummaryModel)
+    }
+
+    public init(layout: @escaping @Sendable () async -> MeetingsLayout?, stagingDirectory: URL, clock: any Clock,
                 timeZone: TimeZone, policy: JobRunnerPolicy = JobRunnerPolicy(), logger: AppLogger,
                 makeClient: @escaping @Sendable () async -> EarmarkClient?,
                 settings: @escaping @Sendable () async -> EarshotSettings,
@@ -99,7 +119,7 @@ public struct MacTranscriberEnvironment: Sendable {
         self.callAudio = callAudio
         self.linkFile = linkFile
         self.writeHook = writeHook
-        self.root = root
+        self.layout = layout
         self.stagingDirectory = stagingDirectory
         self.clock = clock
         self.timeZone = timeZone
@@ -261,14 +281,14 @@ public actor MacTranscriber {
 
     private func performPass(retrying: Set<String>) async {
         guard let client = await env.makeClient() else { return }
-        guard let root = await env.root(), Self.isDirectory(root) else { return }
+        guard let layout = await env.layout(), Self.isDirectory(layout.meetingsFolder) else { return }
         let settings = await env.settings()
         if tasks.isEmpty { sweepStaging() }
         startDrain(client)
 
         let scan: LibraryScan
         do {
-            scan = try MeetingLibrary(roots: [MeetingsRoot(url: root)], timeZone: env.timeZone).scan()
+            scan = try MeetingLibrary(layout: layout, timeZone: env.timeZone).scan()
         } catch {
             return
         }

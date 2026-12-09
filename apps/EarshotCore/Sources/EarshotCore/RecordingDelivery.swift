@@ -101,6 +101,9 @@ public enum DeliveryOutcome: Sendable, Equatable {
     case folderUnavailable
     /// The move failed for another reason; the recording stays staged.
     case failed
+    /// The destination's current folder is one the user chose and it cannot be
+    /// reached. The recording stays staged and the pass goes on.
+    case contextFolderUnavailable(MeetingContext)
 }
 
 public struct DeliveryReport: Sendable, Equatable {
@@ -111,14 +114,18 @@ public struct DeliveryReport: Sendable, Equatable {
     public let waitingCount: Int
     /// Hidden incoming folders found with no staged source. They are kept, never deleted.
     public let orphanedCount: Int
+    /// Contexts whose chosen current folder could not be reached, so a finished
+    /// recording of theirs was left staged. Each once, in the order met.
+    public let unavailableContexts: [MeetingContext]
 
     public init(delivered: [MeetingFolder], folderUnavailable: Bool, failedCount: Int, waitingCount: Int,
-                orphanedCount: Int = 0) {
+                orphanedCount: Int = 0, unavailableContexts: [MeetingContext] = []) {
         self.delivered = delivered
         self.folderUnavailable = folderUnavailable
         self.failedCount = failedCount
         self.waitingCount = waitingCount
         self.orphanedCount = orphanedCount
+        self.unavailableContexts = unavailableContexts
     }
 }
 
@@ -236,31 +243,64 @@ public enum RecordingDelivery {
         }
     }
 
-    /// "<staging folder name of the destination>\n<final folder name>"
-    private static func markerText(_ destination: RecordingDestination, _ finalName: String) -> Data {
-        Data("\(destination.stagingFolderName)\n\(finalName)".utf8)
+    /// "<staging folder name of the destination>\n<final folder name>", and for
+    /// a folder the user chose a third line, its location key
+    /// ("business@<id>"). The standard folders keep the two-line form.
+    private static func markerText(_ destination: RecordingDestination, _ finalName: String,
+                                   chosenLocationKey: String?) -> Data {
+        var text = "\(destination.stagingFolderName)\n\(finalName)"
+        if let chosenLocationKey { text += "\n" + chosenLocationKey }
+        return Data(text.utf8)
     }
 
-    /// The final folder name the marker of `staged` names, or nil when there is
-    /// no marker or it does not name a folder of this recording's destination.
-    private static func markedName(_ staged: StagedRecording) -> String? {
+    /// What a staged recording's marker names.
+    private struct Marker {
+        let name: String
+        /// The third line: a chosen location key; nil for a two-line marker.
+        let chosenLocationKey: String?
+    }
+
+    /// The marker of `staged`, or nil when there is none or it does not name a
+    /// folder of this recording's destination: 2 or 3 lines, line 1 the
+    /// destination's staging name, a valid final name, and with 3 lines a
+    /// chosen location key of the destination's context.
+    private static func marker(of staged: StagedRecording) -> Marker? {
         guard let data = FileManager.default.contents(atPath: staged.folder.fileURL(deliveringMarkerName).path),
               let text = String(data: data, encoding: .utf8) else { return nil }
         let parts = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
-        guard parts.count == 2, parts[0] == staged.destination.stagingFolderName else { return nil }
+        guard parts.count == 2 || parts.count == 3, parts[0] == staged.destination.stagingFolderName else { return nil }
         let name = parts[1]
         guard !name.isEmpty, !name.hasPrefix("."), !name.contains("/") else { return nil }
-        return name
+        guard parts.count == 3 else { return Marker(name: name, chosenLocationKey: nil) }
+        let key = parts[2]
+        guard key.contains("@"), let parsed = MacMeetingsLocation.parseKey(key + "/x"),
+              parsed.context != nil, parsed.context == staged.destination.context else { return nil }
+        return Marker(name: name, chosenLocationKey: key)
     }
 
-    /// True when a staged recording of `destination` holds a `.earshot-delivering`
-    /// marker naming `folderName` (markedName's rules): the meeting has been placed
-    /// but its staged source is not yet removed. Every staged recording counts.
-    public static func isDelivering(folderName: String, destination: RecordingDestination,
+    /// The location key a marker names: its third line, else the destination's
+    /// standard one (nil for the meetings folder itself).
+    private static func locationKey(of marker: Marker, _ staged: StagedRecording) -> String? {
+        marker.chosenLocationKey ?? staged.destination.context?.rawValue
+    }
+
+    /// True when a staged recording holds a `.earshot-delivering` marker
+    /// naming `folderName` in the location `locationKey` (nil is the meetings
+    /// folder, "business" the standard business folder, "business@<id>" a
+    /// chosen one): the meeting has been placed but its staged source is not
+    /// yet removed. Every staged recording counts.
+    public static func isDelivering(folderName: String, locationKey: String?,
                                     staging: MacRecordingStaging) -> Bool {
         staging.recordings().contains { staged in
-            staged.destination == destination && markedName(staged) == folderName
+            guard let marker = marker(of: staged) else { return false }
+            return marker.name == folderName && Self.locationKey(of: marker, staged) == locationKey
         }
+    }
+
+    /// The same for a destination's standard location.
+    public static func isDelivering(folderName: String, destination: RecordingDestination,
+                                    staging: MacRecordingStaging) -> Bool {
+        isDelivering(folderName: folderName, locationKey: destination.context?.rawValue, staging: staging)
     }
 
     /// Removes the files, then the marker, then the folder, so a kill in the
@@ -299,14 +339,15 @@ public enum RecordingDelivery {
 
     /// Chooses the first free name, writes the marker naming it into `source`,
     /// then renames `hidden` to it. Returns nil (marker removed) when no name works.
-    private static func place(hidden: URL, name: String, in parent: URL, source: StagedRecording) -> URL? {
+    private static func place(hidden: URL, name: String, in parent: URL, chosenLocationKey: String?,
+                              source: StagedRecording) -> URL? {
         let fm = FileManager.default
         let marker = source.folder.fileURL(deliveringMarkerName)
         for candidate in candidateNames(name) {
             let target = parent.appendingPathComponent(candidate, isDirectory: true)
             if fm.fileExists(atPath: target.path) { continue }
             do {
-                try AtomicFile.write(markerText(source.destination, candidate), to: marker)
+                try AtomicFile.write(markerText(source.destination, candidate, chosenLocationKey: chosenLocationKey), to: marker)
                 try fm.moveItem(at: hidden, to: target)
                 return target
             } catch let error as CocoaError where error.code == .fileWriteFileExists {
@@ -319,20 +360,43 @@ public enum RecordingDelivery {
         return nil
     }
 
-    /// `copy` is a seam for tests; the default is FileManager's copy.
-    /// `afterRename` is a seam for tests, called with the source and the placed
-    /// folder after the rename and before the source is removed.
+    /// The meetings folder with the standard business/ and personal/.
     public static func deliver(_ staged: StagedRecording, to root: MeetingsRoot,
                                copy: (URL, URL) throws -> Void = { try FileManager.default.copyItem(at: $0, to: $1) },
                                afterRename: (URL, URL) -> Void = { _, _ in })
         -> DeliveryOutcome {
+        deliver(staged, to: MeetingsLayout.standard(root.url), copy: copy, afterRename: afterRename)
+    }
+
+    /// Delivers to the destination's current folder in `layout`, decided now.
+    /// `copy` is a seam for tests; the default is FileManager's copy.
+    /// `afterRename` is a seam for tests, called with the source and the placed
+    /// folder after the rename and before the source is removed.
+    public static func deliver(_ staged: StagedRecording, to layout: MeetingsLayout,
+                               copy: (URL, URL) throws -> Void = { try FileManager.default.copyItem(at: $0, to: $1) },
+                               afterRename: (URL, URL) -> Void = { _, _ in })
+        -> DeliveryOutcome {
         let fm = FileManager.default
-        guard isDirectory(root.url) else { return .folderUnavailable }
-        let parent = staged.destination.context.map { root.folder(for: $0) } ?? root.url
-        do {
-            try fm.createDirectory(at: parent, withIntermediateDirectories: true)
-        } catch {
-            return .folderUnavailable
+        guard isDirectory(layout.meetingsFolder) else { return .folderUnavailable }
+        let parent: URL
+        let chosenLocationKey: String?
+        switch layout.target(for: staged.destination) {
+        case .unavailable(let context):
+            return .contextFolderUnavailable(context)
+        case .folder(let url, let locationKey, let create):
+            parent = url
+            chosenLocationKey = (locationKey?.contains("@") ?? false) ? locationKey : nil
+            if create {
+                do {
+                    try fm.createDirectory(at: parent, withIntermediateDirectories: true)
+                } catch {
+                    return .folderUnavailable
+                }
+            } else if !isDirectory(parent) {
+                // A chosen folder is never made: missing means unplugged or deleted.
+                if let context = staged.destination.context { return .contextFolderUnavailable(context) }
+                return .folderUnavailable
+            }
         }
         let name = staged.folder.name
         let source = staged.folder.url
@@ -354,7 +418,7 @@ public enum RecordingDelivery {
             try? fm.removeItem(at: hidden)
             return .failed
         }
-        guard let placed = place(hidden: hidden, name: name, in: parent, source: staged) else {
+        guard let placed = place(hidden: hidden, name: name, in: parent, chosenLocationKey: chosenLocationKey, source: staged) else {
             try? fm.removeItem(at: hidden)
             return .failed
         }
@@ -365,33 +429,70 @@ public enum RecordingDelivery {
         return .delivered(MeetingFolder(url: placed))
     }
 
-    /// cleanUpIncoming, then deliver every finished staged recording in order.
-    /// After the first folderUnavailable nothing more is tried. A nil root (no
-    /// usable meetings folder) delivers nothing and reports folderUnavailable
-    /// when a finished recording is waiting.
+    /// The meetings folder with the standard business/ and personal/.
     public static func deliverAll(from staging: MacRecordingStaging, to root: MeetingsRoot?,
                                   copy: (URL, URL) throws -> Void = { try FileManager.default.copyItem(at: $0, to: $1) })
         -> DeliveryReport {
-        guard let root else {
+        deliverAll(from: staging, to: root.map { MeetingsLayout.standard($0.url) }, copy: copy)
+    }
+
+    /// cleanUpIncoming, then deliver every finished staged recording in order.
+    /// After the first folderUnavailable nothing more is tried. A nil layout (no
+    /// usable meetings folder) delivers nothing and reports folderUnavailable
+    /// when a finished recording is waiting. A recording whose context has a
+    /// chosen current folder that cannot be reached, or whose marker names a
+    /// chosen folder that cannot be reached, stays staged; its context goes
+    /// into unavailableContexts and the pass goes on.
+    ///
+    /// Disfavoured so that a literal nil still means "no root" at old call sites.
+    @_disfavoredOverload
+    public static func deliverAll(from staging: MacRecordingStaging, to layout: MeetingsLayout?,
+                                  copy: (URL, URL) throws -> Void = { try FileManager.default.copyItem(at: $0, to: $1) })
+        -> DeliveryReport {
+        guard let layout else {
             let waiting = staging.recordings().filter(\.isFinished).count
             return DeliveryReport(delivered: [], folderUnavailable: waiting > 0, failedCount: 0,
                                   waitingCount: waiting)
         }
-        let orphans = cleanUpIncoming(in: root, staging: staging)
+        let orphans = cleanUpIncoming(in: layout, staging: staging)
         var delivered: [MeetingFolder] = []
         var unavailable = false
+        var unavailableContexts: [MeetingContext] = []
         var failed = 0
+        func noteUnavailable(_ context: MeetingContext) {
+            if !unavailableContexts.contains(context) { unavailableContexts.append(context) }
+        }
         for staged in staging.recordings() where staged.isFinished {
-            switch deliver(staged, to: root, copy: copy) {
+            if let marker = marker(of: staged), let key = marker.chosenLocationKey,
+               layout.location(forKey: key) == nil, knows(layout, locationKey: key) {
+                // Placed in a chosen folder that cannot be reached now: delivering again would make a duplicate.
+                if let context = staged.destination.context { noteUnavailable(context) }
+                continue
+            }
+            switch deliver(staged, to: layout, copy: copy) {
             case .delivered(let folder): delivered.append(folder)
             case .folderUnavailable: unavailable = true
             case .failed: failed += 1
+            case .contextFolderUnavailable(let context): noteUnavailable(context)
             }
             if unavailable { break }
         }
         let waiting = staging.recordings().filter(\.isFinished).count
         return DeliveryReport(delivered: delivered, folderUnavailable: unavailable, failedCount: failed,
-                              waitingCount: waiting, orphanedCount: orphans)
+                              waitingCount: waiting, orphanedCount: orphans,
+                              unavailableContexts: unavailableContexts)
+    }
+
+    /// True when `locationKey` names a chosen folder the layout holds, reachable or not.
+    private static func knows(_ layout: MeetingsLayout, locationKey: String) -> Bool {
+        for folders in layout.contexts {
+            var all = folders.earlier
+            if case .chosen(let chosen) = folders.current { all.append(chosen) }
+            if all.contains(where: {
+                MacMeetingsLocation.locationKey(context: folders.context, chosenID: $0.id) == locationKey
+            }) { return true }
+        }
+        return false
     }
 
     /// Repairs what a kill left behind. Returns the number of hidden folders
@@ -408,21 +509,28 @@ public enum RecordingDelivery {
     ///   marker removed).
     @discardableResult
     public static func cleanUpIncoming(in root: MeetingsRoot, staging: MacRecordingStaging) -> Int {
+        cleanUpIncoming(in: MeetingsLayout.standard(root.url), staging: staging)
+    }
+
+    /// The same over every reachable location of `layout`, earlier folders
+    /// included, so a copy cut short before a folder change is still cleaned.
+    /// A marker that names a chosen folder the layout holds but cannot reach
+    /// is left alone with its source; one that names a chosen folder the
+    /// layout no longer holds (forgotten) is removed, so the recording is
+    /// delivered again to the current folder.
+    @discardableResult
+    public static func cleanUpIncoming(in layout: MeetingsLayout, staging: MacRecordingStaging) -> Int {
         let fm = FileManager.default
-        let places: [(parent: URL, destination: RecordingDestination)] = [
-            (root.url, .meetingsFolder),
-            (root.folder(for: .business), .context(.business)),
-            (root.folder(for: .personal), .context(.personal)),
-        ]
         var orphans = 0
-        for place in places {
-            let names = ((try? fm.contentsOfDirectory(atPath: place.parent.path)) ?? []).sorted()
+        for location in layout.locations {
+            let destination = RecordingDestination(location.context)
+            let names = ((try? fm.contentsOfDirectory(atPath: location.url.path)) ?? []).sorted()
             for entry in names where entry.hasPrefix(incomingPrefix) {
-                let hidden = place.parent.appendingPathComponent(entry, isDirectory: true)
+                let hidden = location.url.appendingPathComponent(entry, isDirectory: true)
                 guard isDirectory(hidden) else { continue }
                 let name = String(entry.dropFirst(incomingPrefix.count))
                 guard !name.isEmpty else { continue }
-                let source = staging.parent(for: place.destination).appendingPathComponent(name, isDirectory: true)
+                let source = staging.parent(for: destination).appendingPathComponent(name, isDirectory: true)
                 if fm.fileExists(atPath: source.path) {
                     try? fm.removeItem(at: hidden)
                 } else {
@@ -431,7 +539,6 @@ public enum RecordingDelivery {
             }
         }
         for staged in staging.recordings() where staged.isFinished {
-            let parent = staged.destination.context.map { root.folder(for: $0) } ?? root.url
             let marker = staged.folder.fileURL(deliveringMarkerName)
             // A kill during the marker write leaves a temporary file.
             removeMarkerTemporaries(in: staged.folder.url)
@@ -441,12 +548,27 @@ public enum RecordingDelivery {
                 removeStagedSource(staged.folder.url)
                 continue
             }
-            guard let finalName = markedName(staged) else {
+            guard let named = Self.marker(of: staged) else {
                 // No marker, or one that names nothing: never delivered, whatever else exists.
                 try? fm.removeItem(at: marker)
                 continue
             }
-            let final = parent.appendingPathComponent(finalName, isDirectory: true)
+            let parent: URL
+            if let key = named.chosenLocationKey {
+                if let location = layout.location(forKey: key) {
+                    parent = location.url
+                } else if knows(layout, locationKey: key) {
+                    // Placed in a folder that cannot be reached now: keep the marker and the source.
+                    continue
+                } else {
+                    // The folder was forgotten: deliver again to the current folder.
+                    try? fm.removeItem(at: marker)
+                    continue
+                }
+            } else {
+                parent = staged.destination.context.map { layout.standardFolder(of: $0) } ?? layout.meetingsFolder
+            }
+            let final = parent.appendingPathComponent(named.name, isDirectory: true)
             // The named folder must be a real directory, not a link, and not the source itself.
             if isRealDirectory(final), !sameObject(final, staged.folder.url), contains(final, all: staged.folder.url) {
                 removeStagedSource(staged.folder.url)

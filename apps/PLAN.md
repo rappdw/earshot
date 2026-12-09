@@ -54,6 +54,9 @@ the planner's job, written to `apps/steps/NN-<slug>.md`.
 | 24o | Call transcript from the mix | 24n | done |
 | 24p | Transcribe a call again | 24o | done |
 | 24q | Warm the summary model | 24p, G6 | done |
+| 24r | Context folders: layout and keys | 24q | done |
+| 24r2 | Context folders: the Mac app | 24r | todo |
+| 24s | Move a context's earlier meetings | 24r2 | todo |
 | 25 | Retire the command-line tool | 23, 24c, G5 | todo |
 
 Status is `todo` or `done`. A step is ready when it is `todo` and everything it
@@ -1724,6 +1727,165 @@ touched) and `apps/LIVE-CHECKLIST.md`.
 - `make check` passes. `apps/LIVE-CHECKLIST.md` gains a "Step 24q" section
   with the device checks, including one that shows a summary tapped soon
   after a submit does not wait for a model load.
+
+## Step 24r: Context folders: layout and keys
+
+Added by the main session on 2026-12-08 at the operator's request ("we need
+to specify directory per type of call/recording"; "per context anywhere on
+disk, just for business and personal now, possibly my own named types in the
+future"). The operator decided the open points the same day: meetings left
+in an earlier folder stay in the library until moved, and decision 10 in
+`apps/DESIGN.md` section 2 was amended by the main session on the operator's
+word. The bulk move is step 24s, not this step.
+
+**Goal.** On the Mac, Business and Personal each have a folder the user can
+choose anywhere on the Mac. New meetings of a context go to its current
+folder. A folder the context had before stays in the library, with its
+meetings, until they are moved.
+
+**Build.** EarshotCore (settings, the library scan and its keys, and every
+rule that names `business/` or `personal/`), the Mac app (Settings, the
+record panel, library, pending, search, move, import, Transcribe Again),
+tests, `apps/DESIGN.md` (section 4 only), `apps/APPLE-SETUP.md` and
+`apps/LIVE-CHECKLIST.md`.
+
+**Split (2026-12-08).** The planner found the step too wide to verify safely
+as one (about 20 EarshotCore files and 15 app files) and proposed two steps;
+the main session adopted that. The plan for both is
+`apps/steps/24r-context-folders.md`.
+
+- **Step 24r is Part A of that plan:** the layout, the keys, the stored
+  list, the choosing rules and refusals, the per-context delivery, and the
+  layout-taking forms of every Mac core type, all in EarshotCore.
+- **Step 24r2 is Part B:** the Mac app.
+
+**Acceptance for step 24r alone.**
+- EarshotCore holds everything Part A lists, with tests that fail without
+  it.
+- The Mac app still passes the meetings folder, so users see no change. On
+  the default layout the keys, markers, preferences and files are byte for
+  byte what they were, and no existing test is edited (or the plan names
+  each one and why).
+- `apps/DESIGN.md` section 4 describes the contracts Part A pins and says
+  plainly which of them the app does not reach until step 24r2.
+- No folder path is logged. No new entitlement, no new dependency.
+- `make check` passes. Step 24r owes no device checks of its own.
+
+**Acceptance for steps 24r and 24r2 together.**
+- The Mac's Settings shows a folder for Business and one for Personal, each
+  with a Choose button. They default to `business/` and `personal/` inside
+  the meetings folder.
+- An install that never chooses sees no change: the same folders, the same
+  stored settings and state files, the same behaviour in every screen, and
+  nothing is rewritten on upgrade. The existing tests for the default
+  layout pass unchanged, or the plan names each one it must change and why.
+- A chosen folder is kept as a security-scoped bookmark, as the meetings
+  folder is. No new entitlement.
+- After a choice, the context's current folder is where its new meetings
+  go: recordings from the Save to picker, bundle imports, and Move to
+  Context.
+- The folder the context had before becomes an earlier folder of that
+  context and stays in the library. Its meetings are listed under that
+  context and work in place: read, search, the pending list and transcribe,
+  Transcribe Again, Summarize, rename, delete, Delete Recording and
+  playback. Changing the folder again keeps every earlier folder that still
+  holds meetings.
+- The library reloads on changes in a current or an earlier folder, as it
+  does for the meetings folder and its two subfolders now.
+- An earlier folder that holds no meetings is dropped from the list by
+  itself, with no file touched. An earlier folder that cannot be reached is
+  not an error in the library: Settings shows one line naming it, with a
+  Remove button that only forgets it.
+- Move to Context sends a meeting to the destination context's current
+  folder, and a meeting in an earlier folder can be moved to its own
+  context's current folder. The move is still one `rename(2)` and still
+  refuses another volume (DESIGN 4.15), with a message that names the
+  reason.
+- Two meetings with the same folder name in different folders are both
+  shown, and every action reaches the right one. The planner defines the
+  keys so that, on the default layout, existing job state, queues and
+  reservations keep working without migration.
+- Choosing a folder is refused, with a message and nothing changed, at
+  least for: the meetings folder itself, the other context's current
+  folder, and a folder inside a meeting. The planner lists every refusal.
+- A current folder that is missing (an unplugged drive) is reported in the
+  library and at Record the way a missing meetings folder is now. Recording
+  to that context is refused with a message; the other context and the
+  meetings folder itself keep working.
+- Contexts are stored as a list (name, current folder, earlier folders), so
+  more named contexts later need no migration. This step offers Business and
+  Personal only, and no screen to add one.
+- "Meetings folder" stays as the third Save to choice, and meetings at the
+  top level of the meetings folder are shown as now.
+- The iPhone is unchanged. The CLI is unchanged; DESIGN says that it sees
+  only the meetings folder and its two subfolders.
+- The app does not check whether a chosen folder is in a synced place.
+  `apps/APPLE-SETUP.md`'s warning about iCloud Drive, Desktop and Documents
+  is extended to the context folders.
+- No folder path is logged.
+- No new entitlement, no new dependency.
+- App test code does not import EarshotCore (DEBUG seams only).
+- `make check` passes. `apps/LIVE-CHECKLIST.md` gains a "Step 24r" section
+  with the device checks.
+
+## Step 24r2: Context folders: the Mac app
+
+Added by the main session on 2026-12-08 when step 24r was split. It is Part
+B of `apps/steps/24r-context-folders.md`: the bookmarks, the Settings
+section, the record panel and library notices, the watcher over several
+folders, the import and move wiring, the app tests, `apps/APPLE-SETUP.md`
+and the "Step 24r" section of `apps/LIVE-CHECKLIST.md`.
+
+**Goal.** What step 24r built in EarshotCore is reachable in the Mac app.
+
+**Acceptance.** Every item of "Acceptance for steps 24r and 24r2 together"
+under step 24r holds. The planner writes
+`apps/steps/24r2-context-folders-app.md` from Part B, corrected for what
+step 24r actually built, and says where it differs.
+
+## Step 24s: Move a context's earlier meetings
+
+Added by the main session on 2026-12-08 at the operator's request ("a
+button/menu item/something that moves all prior meetings (according to tag)
+to the new folder selected"). The operator chose on 2026-12-08 that the
+move stays on one volume: it is step 24k's rename, and a folder on another
+volume is left to Finder.
+
+**Goal.** One action moves every meeting from a context's earlier folders
+into its current folder.
+
+**Build.** EarshotCore (the bulk move, on step 24k's mover), the Mac
+Settings screen and the sheet shown when a folder is chosen, tests,
+`apps/DESIGN.md` and `apps/LIVE-CHECKLIST.md`.
+
+**Acceptance.**
+- When the user chooses a new folder for a context and an earlier folder of
+  that context holds meetings, a sheet asks whether to move the N existing
+  meetings to the new folder, with Move and Not Now. It says that meetings
+  not moved stay in the library where they are.
+- While any earlier folder of a context holds meetings, Settings shows a
+  "Move Meetings Here…" button beside that context, with the count. It
+  takes meetings from every earlier folder of that context that can be
+  reached. It is not shown when there is nothing to move.
+- Each meeting moves with step 24k's mover: one `rename(2)`, the same
+  refusals in the same order, the job state following the meeting.
+  `meeting.json` is not rewritten when its context is already right.
+  Nothing is copied and nothing is deleted.
+- Meetings move one at a time and the window stays responsive. At the end
+  one message says "Moved M of N meetings to <folder name>." with one line
+  per meeting not moved (its title, verbatim, and the reason).
+- An earlier folder on another volume gives one line for the folder, which
+  says to move its meetings in Finder, not one line per meeting.
+- The action can be run again and then takes only what is still left. An
+  earlier folder is left in place when empty (step 24r then drops it from
+  the list).
+- The move is refused as a whole while an import is writing, as DESIGN 4.15
+  says for a move.
+- No folder path is logged.
+- No new entitlement, no new dependency.
+- App test code does not import EarshotCore (DEBUG seams only).
+- `make check` passes. `apps/LIVE-CHECKLIST.md` gains a "Step 24s" section
+  with the device checks.
 
 ## Step 25: Retire the command-line tool
 

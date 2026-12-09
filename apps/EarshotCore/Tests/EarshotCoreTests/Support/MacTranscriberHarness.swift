@@ -37,6 +37,7 @@ final class MacTranscriberHarness: @unchecked Sendable {
     private var hook: (@Sendable (MacTranscriptWriteStep) -> Void)?
     private var linker: (@Sendable (String, String) -> Int32)?
     private var warmHandler: (@Sendable (SummaryWarmTrigger) -> Void)?
+    private var layoutValue: MeetingsLayout?
 
     init() throws {
         let fm = FileManager.default
@@ -65,6 +66,12 @@ final class MacTranscriberHarness: @unchecked Sendable {
     var token: EarmarkToken {
         get { lock.withLock { currentToken } }
         set { lock.withLock { currentToken = newValue } }
+    }
+
+    /// A layout for transcribers built afterwards, in place of the standard one over `root`.
+    var layoutOverride: MeetingsLayout? {
+        get { lock.withLock { layoutValue } }
+        set { lock.withLock { layoutValue = newValue } }
     }
 
     var rootAvailable: Bool {
@@ -181,7 +188,7 @@ final class MacTranscriberHarness: @unchecked Sendable {
                      converter: (any UploadAudioConverting)? = nil,
                      callAudio: (any CallAudioReading)? = nil) -> MacTranscriber {
         MacTranscriber(environment: MacTranscriberEnvironment(
-            root: { [self] in rootAvailable ? root : nil },
+            layout: { [self] in rootAvailable ? (layoutOverride ?? .standard(root)) : nil },
             stagingDirectory: staging, clock: clock, timeZone: timeZone, policy: policy,
             logger: AppLogger(category: "test", sink: sink),
             makeClient: { [self] in

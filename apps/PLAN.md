@@ -58,7 +58,7 @@ the planner's job, written to `apps/steps/NN-<slug>.md`.
 | 24r2 | Context folders: the Mac app | 24r | done |
 | 24w | Call microphone after Start | 24r2 | done |
 | 24s | Move a context's earlier meetings | 24r2 | done |
-| 24u | Links: earmark client and iPhone library item | 24q, G7 | todo |
+| 24u | Links: earmark client and iPhone library item | 24q, G7 | done |
 | 24v | iPhone share extension | 24u, G8 | todo |
 | 25 | Retire the command-line tool | 23, 24c, G5 | todo |
 
@@ -1967,26 +1967,43 @@ iPhone library; and said go the same day to earmark building contract 1.5,
 to two new iPhone entitlements, and to the extension sending at once
 (step 24v). This step is the half that needs no entitlement.
 
-**Open for the operator before this step is planned.** The main session
-asks; the planner does not decide these.
-- The wording for `apps/DESIGN.md` section 2, decision 1: only the link goes
-  to earmark, and the Spark then fetches from the media host.
-- Whether "Add Link…" inside the app is shown to users or is a DEBUG seam
-  only.
+**Operator answers (2026-12-08).** The operator said go to all three:
+- `apps/DESIGN.md` section 2, decision 1 gains two sentences about links
+  (the main session wrote them in on the operator's word): only the link
+  goes to earmark, and earmark then fetches the audio from the link's host.
+- "Add Link…" is a visible feature in the iPhone library, not a test seam.
+- This step and step 24v run ahead of the end-of-call prompt.
+
+Gate G7 is done: the operator ran earmark's link check on the Spark on
+2026-12-08. From earmark's notes on contract 1.5 (section 19 of
+`apps/contract/api-v1.md`), which the planner should read in full:
+- A link job has `kind` "transcription"; `source` ("apple_podcasts",
+  "youtube" or "url") is what marks it as a link. `source` and `title` are
+  present and null on upload, call and summary jobs.
+- A link job can end `skipped` as well as `failed` or `done`, each with a
+  fixed text; section 19 lists all 32 texts the route can return.
+- A repeat of the same link inside earmark's dedupe window returns the same
+  job; after it, the link is transcribed again.
+- A link is sent exactly as the user gave it. The app does not escape or
+  re-encode it.
 
 **Goal.** earshot can send a link to earmark and keep the result: a library
 item with a transcript, a title and the source link, and no recording.
 
 **Build.** EarshotCore (the client for `POST /v1/links`, the version check,
 tracking a link job, the meeting folder for a link item), the iPhone app
-(the entry point decided above, the row and the meeting screen for an item
+("Add Link…" in the library, the row and the meeting screen for an item
 with no audio), tests, `apps/DESIGN.md` (section 4), `apps/APPLE-SETUP.md`
 (the section the operator follows for gate G8, with the identifiers step
 24v will use) and `apps/LIVE-CHECKLIST.md`.
 
 **Acceptance.**
-- The request is `POST /v1/links` as contract 1.5 pins it: the URL, the
-  glossary prompt and the language, with the bearer token and nothing else.
+- The iPhone library offers "Add Link…". It takes a link the user pastes
+  or types, and offers the link on the clipboard only through the system's
+  paste control, so earshot never reads the clipboard on its own.
+- The request is `POST /v1/links` as contract 1.5 pins it: the URL exactly
+  as given, the glossary prompt and the language, with the bearer token and
+  nothing else.
 - When earmark's `api_version` is below 1.5, missing or unreadable, or the
   route answers 404, nothing is sent again and the user sees one fixed
   message that this earmark cannot transcribe links yet.

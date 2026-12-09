@@ -2087,3 +2087,66 @@ existing library. Console open with a filter on subsystem `earshot`.
       Settings. → When the move ends, its result is still shown, at the
       latest when the Setup sheet is closed, and the Folders buttons are
       enabled again.
+
+## Step 24u: Links
+
+Run with a TestFlight iPhone build made after step 24u was merged, against
+the Spark at contract 1.5. Console open with a filter on subsystem
+`earshot`.
+
+- [ ] **U1. A YouTube video.** Library > Add Link…, type a YouTube video
+      link, Add. → The sheet closes; a row with the host shows "Sending to
+      earmark", then "Waiting", then "Transcribing". When done, the row is
+      replaced by a meeting row with the video's title on one line, "Link",
+      the duration and "Business" (the default context). Tap it. → The
+      transcript shows, with "Link: <the link>" on one line where the
+      player would be; no player, no "Audio removed". The link is not
+      tappable; long-press selects and copies it.
+- [ ] **U2. An Apple Podcasts episode.** Copy an episode's link in the
+      Podcasts app (Share > Copy Link), then U1 with the Paste button. →
+      As U1, with the episode's title.
+- [ ] **U3. The clipboard.** Copy a link in Safari. Open earshot and Add
+      Link…. → No "Allow Paste" alert and no pasted text until you tap the
+      Paste button; then the field holds the link. Long-press the empty
+      field > Paste also works with no alert. If the Paste button does
+      nothing for a link copied in Safari, note it: the sheet then needs
+      the URL form of the button (see the step plan, section 5.8).
+- [ ] **U4. A refusal.** Add a YouTube channel link. → The row says "This
+      YouTube link is not a single video. Share a video, not a channel,
+      playlist or search." in red, with Retry. Swipe > Remove > confirm. →
+      The row is gone.
+- [ ] **U5. Not a web link.** Type `youtu.be/abc` → "earshot sends links
+      that start with https:// or http://." under the field; Add is
+      disabled; nothing is added.
+- [ ] **U6. The same link twice.** Add the U1 link again while it is
+      transcribing. → "This link is already in the list." in the sheet.
+- [ ] **U7. Relaunch.** Add a long podcast episode; while it is
+      Transcribing, swipe earshot away in the app switcher and open it
+      again. → The row comes back with its status and the meeting appears
+      when earmark is done.
+- [ ] **U8. No connection.** Turn on Airplane Mode, Add a link. → After a
+      short while "Waiting for earmark. earshot tries again when you open
+      it." Turn Airplane Mode off and open earshot again. → It goes on.
+- [ ] **U9. Summarize and search.** Summarize the U1 item. → A summary.
+      Search for a word from its transcript. → The item is a result, its
+      title on one line.
+- [ ] **U10. No audio actions.** Long-press the U1 item. → Open Transcript,
+      Rename, Share, Delete Meeting; no Play Recording, no Delete
+      Recording. Settings > audio retention changes nothing about it.
+- [ ] **U11. Share.** Share the U1 item: "Send to earshot on a Mac" shows no
+      Include audio switch and no "Audio removed". AirDrop it to the Mac and
+      import. → The Mac library lists it; its detail shows "Link: <the
+      link>" and no player or "Audio removed". In Terminal `earshot list`
+      shows it with audio `-`; `earshot pending` does not list it.
+- [ ] **U12. Warm and notify.** With notifications allowed, add a link
+      and stay in earshot. → Console shows `summary warm submit:` once
+      after the row leaves "Sending to earmark", and `summary warm
+      transcript:` once when the meeting appears, with a "Transcript
+      ready" banner "A link has been transcribed. Open earshot to read it."
+- [ ] **U13. Logs.** In Console over U1 to U8: no link, host or title in
+      any earshot line; only fixed lines such as `link added`, `link sent`,
+      `link meeting made`.
+- [ ] **U14. Old earmark (only if a server at 1.4 is at hand).** Point a
+      test install at it and add a link. → "This earmark cannot transcribe
+      links yet. Update earmark, then tap Retry."; earmark's log shows no
+      `POST /v1/links`.

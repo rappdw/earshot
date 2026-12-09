@@ -1,0 +1,40 @@
+{
+  "schema": 1,
+  "title": "The roadmap, explained",
+  "backend": "earmark",
+  "model": null,
+  "language": "en",
+  "languages": {
+    "far": "en"
+  },
+  "channels": {
+    "transcribed": [
+      "far"
+    ],
+    "skipped": {},
+    "harmonized_drops": 0,
+    "duration_s": {
+      "far": 9.8
+    }
+  },
+  "warnings": [],
+  "generated_at": "2026-12-08T10:10:07+01:00",
+  "segments": [
+    {
+      "speaker": "SPEAKER",
+      "channel": "far",
+      "start": 0.0,
+      "end": 4.2,
+      "text": "Here is the roadmap.",
+      "words": null
+    },
+    {
+      "speaker": "SPEAKER",
+      "channel": "far",
+      "start": 4.2,
+      "end": 9.8,
+      "text": "It has three parts.",
+      "words": null
+    }
+  ]
+}

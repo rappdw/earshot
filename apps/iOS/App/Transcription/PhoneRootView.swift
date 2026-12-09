@@ -7,6 +7,7 @@ struct PhoneRootView: View {
     let retention: RetentionModel
     @Environment(TranscriptionModel.self) private var transcriptions
     @Environment(LibraryModel.self) private var library
+    @Environment(LinkModel.self) private var links
     @Environment(PlaybackModel.self) private var playback
     @Environment(\.scenePhase) private var scenePhase
 
@@ -17,10 +18,12 @@ struct PhoneRootView: View {
                 case .active:
                     transcriptions.runPass()
                     library.runPass()
+                    links.runPass()
                 case .background:
                     playback.enteredBackground()
                     transcriptions.enteredBackground()
                     library.enteredBackground()
+                    links.enteredBackground()
                 default: break
                 }
             }
@@ -32,6 +35,7 @@ struct PhoneRootView: View {
             .onChange(of: model.route) {
                 transcriptions.runPass()
                 library.runPass()
+                links.runPass()
             }
     }
 }

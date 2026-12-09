@@ -24,6 +24,10 @@ struct RecordingRow: Identifiable, Equatable, Sendable {
     let hasTranscriptionJob: Bool
     /// "Business", "Personal" or "".
     let contextText: String
+    /// The meeting is a link item (no recording, never any audio).
+    let isLink: Bool
+    /// "Link" for a link item, else "".
+    let kindText: String
 }
 
 /// One entry of a row's long-press menu, as Foundation values.
@@ -420,7 +424,7 @@ final class RecorderModel {
                          hasTranscript: row.hasTranscript, hasNotes: row.hasNotes, canEdit: row.canEdit,
                          audioRemoved: row.audioRemoved, hasAudio: row.hasAudio,
                          hasTranscriptionJob: row.hasTranscriptionJob,
-                         contextText: row.contextText)
+                         contextText: row.contextText, isLink: row.isLink, kindText: row.kindText)
         }
     }
 

@@ -6,6 +6,7 @@ struct PhoneHomeView: View {
     @Environment(RecorderModel.self) private var model
     @Environment(TranscriptionModel.self) private var transcriptions
     @Environment(LibraryModel.self) private var library
+    @Environment(LinkModel.self) private var links
     @Environment(\.openURL) private var openURL
     @State private var pendingDelete: RenameTarget?
     @State private var renaming: RenameTarget?
@@ -14,6 +15,8 @@ struct PhoneHomeView: View {
     @State private var pendingAudioDelete: RenameTarget?
     @State private var openRoute: MeetingRoute?
     @State private var playing: PlayTarget?
+    @State private var addingLink = false
+    @State private var pendingLinkRemove: String?
     @FocusState private var titleFocused: Bool
 
     var body: some View {
@@ -63,9 +66,12 @@ struct PhoneHomeView: View {
                 }
             } else {
                 Section("Recordings") {
-                    if model.rows.isEmpty {
+                    if model.rows.isEmpty && links.rows.isEmpty {
                         Text("No recordings yet.")
                             .foregroundStyle(.secondary)
+                    }
+                    ForEach(links.rows) { row in
+                        linkRowView(row)
                     }
                     ForEach(model.rows) { row in
                         rowView(row)
@@ -76,6 +82,12 @@ struct PhoneHomeView: View {
         .scrollDismissesKeyboard(.immediately)
         .searchable(text: $libraryBinding.searchText, prompt: "Search transcripts and notes")
         .task(id: library.searchText) { await library.search() }
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Button("Add Link…") { addingLink = true }
+                    .accessibilityIdentifier("add-link")
+            }
+        }
         .navigationDestination(for: MeetingRoute.self) { route in
             MeetingScreen(route: route)
         }
@@ -94,6 +106,16 @@ struct PhoneHomeView: View {
         }
         .sheet(item: $playing) { target in
             PlayerSheet(target: target)
+        }
+        .sheet(isPresented: $addingLink) {
+            AddLinkSheet()
+        }
+        .confirmationDialog(LinkText.removeTitle, isPresented: linkRemoveDialogShown, titleVisibility: .visible,
+                            presenting: pendingLinkRemove) { id in
+            Button("Remove", role: .destructive) { Task { await links.remove(id: id) } }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text(verbatim: LinkText.removeMessage)
         }
         .confirmationDialog(MeetingAudioRemoval.confirmationTitle, isPresented: audioDialogShown,
                             titleVisibility: .visible, presenting: pendingAudioDelete) { target in
@@ -118,6 +140,10 @@ struct PhoneHomeView: View {
 
     private var deleteDialogShown: Binding<Bool> {
         Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } })
+    }
+
+    private var linkRemoveDialogShown: Binding<Bool> {
+        Binding(get: { pendingLinkRemove != nil }, set: { if !$0 { pendingLinkRemove = nil } })
     }
 
     private var audioDialogShown: Binding<Bool> {
@@ -146,6 +172,7 @@ struct PhoneHomeView: View {
     @ViewBuilder private func searchRowView(_ row: LibraryModel.SearchRow) -> some View {
         let content = VStack(alignment: .leading, spacing: 2) {
             Text(verbatim: row.title)
+                .lineLimit(row.isLink ? 1 : nil)
             if !row.dateText.isEmpty {
                 Text(verbatim: row.dateText)
                     .font(.footnote)
@@ -162,6 +189,46 @@ struct PhoneHomeView: View {
             NavigationLink(value: MeetingRoute(folderName: row.folderName, title: row.title)) { content }
         } else {
             content
+        }
+    }
+
+    /// A link that is not yet a meeting: its host, when it was added, and where it stands.
+    /// earmark's failure text is shown verbatim.
+    @ViewBuilder private func linkRowView(_ row: LinkModel.Row) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(verbatim: row.title)
+                .lineLimit(1)
+            Text(verbatim: row.dateText)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            Text(verbatim: row.statusText)
+                .font(.footnote)
+                .foregroundStyle(row.isFailure ? Color.red : Color.secondary)
+            if row.canRetry {
+                Button("Retry") { links.retry(id: row.id) }
+                    .buttonStyle(.borderless)
+            }
+        }
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            Button(role: .destructive) {
+                pendingLinkRemove = row.id
+            } label: {
+                Label("Remove", systemImage: "trash")
+            }
+        }
+        .contextMenu {
+            if row.canRetry {
+                Button {
+                    links.retry(id: row.id)
+                } label: {
+                    Label("Retry", systemImage: "arrow.clockwise")
+                }
+            }
+            Button(role: .destructive) {
+                pendingLinkRemove = row.id
+            } label: {
+                Label("Remove", systemImage: "trash")
+            }
         }
     }
 
@@ -227,11 +294,15 @@ struct PhoneHomeView: View {
         let summaryText = library.summaryRowText(folderName: row.folderName, hasNotes: row.hasNotes)
         let content = VStack(alignment: .leading, spacing: 2) {
             Text(verbatim: row.title)
+                .lineLimit(row.isLink ? 1 : nil)
             HStack {
                 Text(verbatim: row.dateText)
                 Text(verbatim: row.durationText)
                 if !row.contextText.isEmpty {
                     Text(verbatim: row.contextText)
+                }
+                if !row.kindText.isEmpty {
+                    Text(verbatim: row.kindText)
                 }
                 if !row.statusText.isEmpty {
                     Text(verbatim: row.statusText)

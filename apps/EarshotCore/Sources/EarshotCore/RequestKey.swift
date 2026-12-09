@@ -58,4 +58,12 @@ public enum RequestKey {
             + "\(prompt ?? "")|\(language ?? "")|\(harmonize ? "true" : "false")"
         return String(PortableSHA256.hexDigest(Array(text.utf8)).prefix(length))
     }
+
+    /// The key of a link sent to /v1/links (DESIGN 4.17): SHA-256 (first 16 hex digits)
+    /// of the UTF-8 bytes "link|<url>|<prompt>|<language>", nil as "". Not a CLI key:
+    /// the CLI never makes a link job.
+    public static func link(url: String, prompt: String?, language: String?) -> String {
+        let text = "link|\(url)|\(prompt ?? "")|\(language ?? "")"
+        return String(PortableSHA256.hexDigest(Array(text.utf8)).prefix(length))
+    }
 }

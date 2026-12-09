@@ -22,8 +22,18 @@ struct MeetingDetailView: View {
         let panel = model.summaryPanel(key: detail.key, hasNotes: detail.hasNotes)
         VStack(alignment: .leading, spacing: 8) {
             header(panel)
-            PlaybackControls(model: playback)
-                .padding(.horizontal)
+            if let source = detail.sourceText {
+                // A link item has no audio: its link is shown as plain, selectable text, never opened.
+                Text(verbatim: LinkText.sourcePrefix + source)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .textSelection(.enabled)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal)
+            } else {
+                PlaybackControls(model: playback)
+                    .padding(.horizontal)
+            }
             Picker("Show", selection: $page) {
                 Text("Transcript").tag(Page.transcript)
                 Text("Notes").tag(Page.notes)

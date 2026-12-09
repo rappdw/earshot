@@ -8,6 +8,8 @@ struct EarshotiOSApp: App {
     @State private var recorder: RecorderModel
     /// The summaries, search, rename and delete of the meetings list.
     @State private var library: LibraryModel
+    /// Links being sent to earmark and followed until they are meetings.
+    @State private var links: LinkModel
     /// Share preparation, and the removal of a share's files.
     @State private var share: ShareModel
     /// Plays a meeting's audio; stops when a recording starts or the app leaves the foreground.
@@ -23,6 +25,8 @@ struct EarshotiOSApp: App {
         let retention = RetentionModel.live(recorder: recorder)
         let library = LibraryModel.live(transcriptions: TranscriptionModel.shared, retention: retention.retention)
         library.connect(app: app, recorder: recorder)
+        let links = LinkModel.live(transcriptions: TranscriptionModel.shared)
+        links.connect(app: app, recorder: recorder)
         let playback = PlaybackModel.live(recorder: recorder)
         recorder.onWillStartRecording = { [weak playback] in playback?.recordingWillStart() }
         let share = ShareModel.live(retention: retention.retention)
@@ -33,6 +37,7 @@ struct EarshotiOSApp: App {
         _model = State(initialValue: app)
         _recorder = State(initialValue: recorder)
         _library = State(initialValue: library)
+        _links = State(initialValue: links)
     }
 
     var body: some Scene {
@@ -41,6 +46,7 @@ struct EarshotiOSApp: App {
                 .environment(recorder)
                 .environment(TranscriptionModel.shared)
                 .environment(library)
+                .environment(links)
                 .environment(share)
                 .environment(playback)
         }

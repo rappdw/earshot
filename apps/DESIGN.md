@@ -31,7 +31,10 @@ earmark.
    to the configured earmark and stay on the device otherwise. No iCloud
    (Drive, CloudKit, Keychain sync, backup), no analytics, no crash reporting,
    no third-party service. Apple receives the app binary through TestFlight
-   and nothing else.
+   and nothing else. A link shared to earmark is sent only to earmark.
+   earmark then fetches the audio from the link's host, so that host sees
+   the Spark's address. *(The last two sentences were added by the operator
+   on 2026-12-08 with step 24u.)*
 2. **Audience.** The operator plus a few family members, personal use. They
    share the operator's earmark and reach it over the operator's WireGuard.
 3. **Per-person tokens.** Each person has their own earmark token, issued and
@@ -140,7 +143,7 @@ built binaries (step 22a).
 
 ### 4.1 earmark
 
-`apps/contract/api-v1.md` is earmark's contract (version 1.4). The Python client
+`apps/contract/api-v1.md` is earmark's contract (version 1.5). The Python client
 in `python/earmark.py` and `python/summarize.py` is the working reference for
 behaviour until the CLI is retired.
 
@@ -177,6 +180,19 @@ behaviour until the CLI is retired.
   user sees (4.5). On the iPhone it is an ordinary foreground request,
   never the background upload session. It never starts a summary and
   Summarize never waits for it (decision 15).
+- Links (contract 1.5, gate G7, step 24u): `POST /v1/links` (JSON: `url`,
+  `initial_prompt`, `language`), then the usual job view, transcript and
+  DELETE. The link is sent as the user gave it, with only surrounding
+  whitespace removed (earmark strips it too); nothing inside it is escaped
+  or re-encoded, and JSON is written without escaping `/`. The glossary is
+  trimmed as for an upload and left out when empty; the language is
+  lowercased and left out when detected. Before each submit the client asks
+  `GET /v1/whoami` and sends nothing when it answers 404, when its
+  `api_version` is missing or not a version, or when it is below 1.5; a 404
+  from `POST /v1/links` itself counts the same. All of these give one fixed
+  message, "This earmark cannot transcribe links yet. Update earmark, then
+  tap Retry." A link job's `source` and `title` (contract section 5) are
+  read from the job view; the title is untrusted text (4.17).
 - Calls (contract 1.2, gate G1): `POST /v1/calls` (multipart: `near`, `far`,
   `initial_prompt`, `language`, `harmonize`). The transcript adds a `channel`
   per segment, a `channels` block and a `harmonize` block.
@@ -235,7 +251,7 @@ skills keep working:
 
 | File | Content |
 |---|---|
-| `meeting.json` | Title, mode (`call` or `in-person`), start time, duration, device names, files. The CLI's fields are kept; new fields are additive. |
+| `meeting.json` | Title, mode (`call`, `in-person`, or `link` for a link item, 4.17), start time, duration, device names, files. The CLI's fields are kept; new fields are additive. |
 | `near_me.flac` | The recorder's mic (calls only). |
 | `far_remote.flac` | The call audio, or the room in an in-person recording. |
 | `transcript.json` | `schema: 1`, as `python/transcribe.py` writes it. |
@@ -1035,6 +1051,13 @@ the archive and what is pending:
   subfolders**, so it does not list a meeting in a chosen folder. The scan also
   reads `meeting.json`'s optional `context` (4.2, step 24f) as the entry's
   record context; it changes no rule here.
+- **A link item** (4.17) is a meeting by its `meeting.json` and
+  `transcript.json`. It has no audio, so it is never pending, retention and
+  Delete Recording have nothing to remove, and playback has nothing to play.
+  Its `mode` is `link`; every rule here that reads `mode` already treats a
+  value other than `in-person` as "not in person", and none of them is
+  reached without audio. The CLI's scan (`python/meetings.py`) lists it and
+  never counts it as pending (step 24u checks this in `apps/ci`).
 - **A meeting** is a folder holding any of `meeting.json`, `transcript.json`,
   `far_remote.wav`, `far_remote.flac` as a file. Hidden entries and the
   `business` and `personal` folders are passed over silently; any other folder
@@ -1172,6 +1195,11 @@ Pinned by step 15. EarshotCore decides; the app wires it.
   called after a transcript is stored and after a finished job's
   `.earmark.json` is cleared), so a row that turns Done opens on the first
   tap.
+- **Links** (step 24u, 4.17). The list's toolbar has "Add Link…". Links
+  that are not yet a meeting are rows of their own above the meetings,
+  newest first: the link's host, the time it was added, and its status.
+  A link item that is done is an ordinary meeting row: its title on one
+  line, "Link" in place of a recorder state, and never "Audio removed".
 - **Row menu** (step 24e). A long press on a row shows EarshotCore's
   `MeetingRowMenu`, in this order: Open Transcript (with `transcript.json`),
   Play Recording (with channel audio; disabled while a recording is in
@@ -1227,7 +1255,8 @@ the app wires them.
   default when the meeting has audio) and "Share as text" (copies of
   `transcript.md` and `notes.md`, bytes unchanged, named
   `<folder name>-transcript.md` and `<folder name>-notes.md`, only those that
-  exist). Refused while the recording is unfinished.
+  exist). Refused while the recording is unfinished. A link item (4.17)
+  has no audio: the switch is not shown, and neither is "Audio removed".
 - **Outgoing files.** Each share is prepared in
   `<tmp>/Outgoing/<UUID>/`. `Outgoing` and the share's folder are excluded
   from backup and protected until first unlock before any file is written,
@@ -1253,7 +1282,8 @@ the app wires them.
   becomes active and at least 86,400 seconds have passed since this
   process's last sweep (the first activation always sweeps; a clock moved
   back counts as due), and an hourly check while the app stays active runs
-  the same test. A row shows "Audio removed" when the meeting has
+  the same test. A row shows "Audio removed" when the meeting is not a link
+  item (4.17) and has
   `transcript.json` and no `far_remote` or `near_me` audio. Delete Recording
   (4.14) removes the same files, through the same `PhoneAudioRetention`
   actor, so it never runs during a sweep or while a share holds the meeting.
@@ -1498,6 +1528,10 @@ Pinned by step 21. EarshotCore decides (`MacMeetingsLocation`,
   while the files are removed), then 4.14's removal. Delete is otherwise
   unchanged. The Pending view's "Delete Recording…" (4.13) still deletes the
   whole folder: those meetings have no transcript.
+- **Link items** (step 24u, 4.17). The detail of a meeting whose
+  `meeting.json` has `mode` `link` shows "Link: <source_url>" (verbatim,
+  one line, selectable, never a link) in place of the player, and never
+  "Audio removed".
 - **Player** (step 24e). The detail shows 4.14's player above the
   Transcript / Notes picker, or "Audio removed" when the meeting has no
   channel audio. A click on a transcript line's `[HH:MM:SS]` jumps there.
@@ -1604,7 +1638,8 @@ Pinned by step 24e. EarshotCore decides (`MeetingAudioRemoval`,
   what is removed and what is kept.
 - **Which files play.** `far_remote` then `near_me`, each `find_audio`'s
   file (4.2), only local files. Nothing is fetched from earmark or any
-  other host. With none, the player is replaced by "Audio removed".
+  other host. With none, the player is replaced by "Audio removed", except
+  for a link item (4.17), which shows its source link instead.
 - **Player.** Play and pause, a scrub bar, elapsed and total time
   (`RecordingTimeText.elapsed`), back and forward 15 seconds. Total is the
   longest channel. A call's channels are `AVAudioPlayer`s started together
@@ -1841,6 +1876,92 @@ again from the mix, from the audio the Mac kept. The iPhone is unchanged.
   transcription. The new log lines are fixed text with no title, name or
   words.
 
+### 4.17 Links (iPhone)
+
+Pinned by step 24u. EarshotCore decides (`LinkAddress`, `LinkTitle`,
+`LinkJob`, `LinkLedger`, `LinkTranscriber`, `LinkPlan`, `LinkStatus`,
+`LinkMeeting`, the link half of `EarmarkClient`); the app wires it. The Mac
+has no Add Link, but reads a link item that arrives in a bundle (4.4).
+
+- **Add Link…** in the iPhone list's toolbar opens a sheet with a text
+  field (URL keyboard, no autocorrection or capitalization) and the
+  system's paste control (`PasteButton`). earshot never reads the
+  clipboard itself: no `UIPasteboard` call exists in the iPhone app.
+  The sheet says that only the link goes to earmark, and that earmark then
+  fetches the audio from the link's site, which sees the Spark's address
+  (decision 1).
+- **Which links.** After surrounding whitespace is removed: at most 2048
+  Unicode code points; starts with `http://` or `https://` (any case); a
+  non-empty host; no whitespace, control, or line or paragraph separator
+  anywhere in it. Anything else is refused in the sheet with a fixed
+  message and nothing is saved or sent. Everything else is earmark's to
+  judge (4.1). The text that passed is what is sent, stored and shown.
+- **The ledger.** A link that is not yet a meeting is an entry of
+  `Meetings/.earshot-links.json` (hidden, so the library never lists it;
+  excluded from backup and protected like the meetings folder):
+  `{"links":[{"added_at","context","folder","id","initial_prompt","job",
+  "language","url"}],"schema":1}`, keys sorted, written atomically. `id`
+  is a UUID; `job` is a job state as in `.earmark.json` (4.2); `context`,
+  `initial_prompt` and `language` are fixed when the link is added (the
+  settings' default context, mapped as the record panel maps it, 4.3; the
+  trimmed glossary; the lowercased language), so a job started elsewhere
+  keeps its key. An entry with `job.phase` `submitting` and no job id is a
+  link waiting to be sent; one with a job id is a job to follow, whoever
+  sent it. A file that exists and cannot be read, or has another `schema`,
+  is never overwritten; one that is not JSON reads as empty. An entry
+  with a bad id or a link that fails the rule above is dropped.
+- **One entry per link and per job.** Add refuses a link whose text is
+  already an entry. When a submit answers with a job id another entry
+  already holds (earmark's dedupe, contract section 19), the later entry
+  is removed and the job is followed once.
+- **The job.** `JobRunner` drives it with the entry as its state store,
+  exactly as an upload's job: polled while the app runs, resumed after a
+  relaunch, resubmitted on 404 or 410 at most 3 times. The submit is an
+  ordinary foreground request through `TokenRejectionWatch`, never the
+  background session. The request key is the SHA-256 (first 16 hex
+  digits) of the UTF-8 bytes `link|<url>|<prompt>|<language>`.
+- **Statuses.** Sending to earmark, Waiting, Transcribing, Waiting for
+  earmark (unreachable, or the token was refused; retried on the next
+  pass), or a failure. A failure shows earmark's text verbatim when earmark
+  gave one (a job's `error` when it ended `failed` or `skipped`, a refusal's
+  `detail`), else a fixed text; a version too old shows 4.1's fixed message
+  and nothing is sent again until Retry. A failed row offers Retry (which
+  starts over with the settings now) and Remove. Remove, on any link row
+  and after a confirmation, forgets the entry and queues its job id for
+  deletion (4.9).
+- **The meeting.** When the job is done, earshot builds the meeting in a
+  hidden `Meetings/.link-<id>` folder (protected and excluded from backup
+  before anything is written) and renames it into place under the first
+  free name (4.2's rules, from the time the link was added and the title),
+  then deletes the job on earmark and removes the entry. The folder name
+  is saved in the entry before the rename, so a kill at any point never
+  makes a second meeting. It holds `meeting.json`, `transcript.json` and
+  `transcript.md`, and no audio. `meeting.json` has the CLI's fields in
+  the CLI's order: `title` (below), `profile` `iphone`, `mode` `link`,
+  `far_device`, `near_device`, `sample_rate`, `far_channels`,
+  `near_channels` and `stop_reason` `null`, `started_at` the time the link
+  was added, `ended_at` the time the meeting was made, `duration_sec`
+  earmark's `duration_s` in whole seconds (rounded down; `null` when
+  unknown), `files` with three `null`s; then `context`, `source_url` (the
+  link as sent) and `source` (earmark's kind when it is 1 to 32 of `a-z`,
+  `0-9` and `_`, else `null`). The transcript is 4.8's single-channel
+  transcript of the far channel with the speaker `SPEAKER` (the CLI's
+  label for a file that is not a recording).
+- **The title** is earmark's job `title`, cleaned: control characters,
+  line and paragraph separators and bidirectional controls removed, other
+  whitespace made one space, stripped, at most 200 code points. With
+  none, the link's host (lowercased, without user, password or port). It
+  is shown as plain text on one line, never as a link or markup.
+- **When.** A pass runs when the app becomes active with the server and
+  token set up, when the route becomes ready, after Add and on Retry.
+- **Warm and notify.** `warmSummaryModel(.submit)` when a submit is
+  accepted in a run, `(.transcript)` after the meeting is made (4.1). The
+  notification "Transcript ready", "A link has been transcribed. Open
+  earshot to read it." when the meeting is made and notifications are
+  allowed.
+- **Privacy.** The link goes only to earmark. No log line holds the link,
+  its host or its title; the log has fixed text and counts.
+
 ## 5. Privacy and security rules
 
 Every step is held to these. The verifier checks them.
@@ -1964,6 +2085,16 @@ These are not the operator's. A planner may change one with a reason.
   often and relaunches earshot for background-session events, so a limit
   kept only in memory would let one open-and-relaunch send two calls in a
   minute. The file holds a time only.
+- Links (step 24u, 4.17) are tracked in a ledger file, not in a meeting
+  folder, and the meeting is made only when the transcript is ready: the
+  folder is named from earmark's title, which is not known when the link
+  is sent, and folder names never change after they are made (the iPhone's
+  Rename changes only the title). The submit is a small JSON request in
+  the foreground beside `PhoneTranscriber`, which stays as it is: the
+  background session exists for large uploads that must outlive the app,
+  and a link job is followed by polling, as an upload's is after its
+  answer. A link's transcript is labelled `SPEAKER`, as the CLI labels a
+  file that is not a recording, since `ROOM` would be wrong for a podcast.
 - Transcribe Again (step 24p, 4.16) runs one job at a time, so a backlog
   selected at once never stages more than one mix or decodes more than one
   call, and it posts no notification, so a backlog does not raise one per

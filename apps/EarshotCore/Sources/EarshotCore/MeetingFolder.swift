@@ -104,6 +104,11 @@ public struct MeetingFolder: Sendable, Hashable {
         ((try? readRecord()) ?? nil)?.isInPerson ?? false
     }
 
+    /// readRecord()?.sourceURL; nil on any problem.
+    public func linkSource() -> String? {
+        ((try? readRecord()) ?? nil)?.sourceURL
+    }
+
     public func speakerLabel(for channel: MeetingChannel, userName: String?) -> String {
         SpeakerLabel.label(for: channel, isInPerson: isInPerson(), userName: userName)
     }

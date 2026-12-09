@@ -56,6 +56,8 @@ final class LibraryModel {
         let snippet: String
         let countText: String
         let hasTranscript: Bool
+        /// A link item: its title is shown on one line.
+        let isLink: Bool
     }
 
     static let unreadableNotesText = "The summary could not be read."
@@ -198,6 +200,15 @@ final class LibraryModel {
         }.value
     }
 
+    /// The link a link item was made from (meeting.json source_url); nil for a recorded meeting
+    /// and when the folder is gone. Read off the main actor.
+    func linkSource(folderName: String) async -> String? {
+        let root = self.root
+        return await Task.detached { () -> String? in
+            PhoneMeetingsLocation.folder(named: folderName, in: root)?.linkSource()
+        }.value
+    }
+
     // MARK: Rename and delete
 
     func canRename(_ text: String) -> Bool {
@@ -306,7 +317,8 @@ final class LibraryModel {
         searchRows = MeetingSearchRows.rows(from: results).map { row in
             SearchRow(id: row.id, folderName: row.folderName, title: row.title,
                       dateText: row.startedAt?.formatted(date: .abbreviated, time: .shortened) ?? "",
-                      snippet: row.snippet, countText: row.matchCountText, hasTranscript: row.hasTranscript)
+                      snippet: row.snippet, countText: row.matchCountText, hasTranscript: row.hasTranscript,
+                      isLink: row.isLink)
         }
         searchSummary = MeetingSearchRows.summaryText(results)
     }

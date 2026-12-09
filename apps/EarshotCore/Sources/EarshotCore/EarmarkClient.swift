@@ -426,3 +426,103 @@ extension EarmarkClient {
         return normalized
     }
 }
+
+// MARK: Links (contract section 19)
+
+public struct LinkOptions: Sendable, Equatable {
+    /// The raw glossary; trimmed by the client.
+    public var initialPrompt: String?
+    /// Any case; nil or blank means detect.
+    public var language: String?
+
+    public init(initialPrompt: String? = nil, language: String? = nil) {
+        self.initialPrompt = initialPrompt
+        self.language = language
+    }
+}
+
+public struct PreparedLinkRequest: Sendable, Equatable {
+    /// POST <base>/v1/links, body .bytes(JSON), headers set.
+    public let request: HTTPRequest
+    /// What initial_prompt carries; nil when left out.
+    public let initialPrompt: String?
+    /// What language carries (lowercased); nil when left out.
+    public let language: String?
+    public let promptWasTrimmed: Bool
+}
+
+extension EarmarkClient {
+    private struct LinkRequestBody: Encodable {
+        let url: String
+        let initialPrompt: String?
+        let language: String?
+
+        private enum CodingKeys: String, CodingKey {
+            case url, initialPrompt = "initial_prompt", language
+        }
+    }
+
+    /// Builds the request. No network. Throws EarmarkRequestError.unknownLanguage.
+    /// The link is sent exactly as `link.text`, never escaped or re-encoded.
+    public func prepareLinkRequest(_ link: LinkAddress,
+                                   options: LinkOptions = LinkOptions()) throws -> PreparedLinkRequest {
+        let language = try WhisperLanguage.normalize(options.language)
+        let trimmed = InitialPrompt.trim(options.initialPrompt)
+        var promptText: String?
+        if let text = trimmed.text, !text.isEmpty { promptText = text }
+
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        let data: Data
+        do {
+            data = try encoder.encode(LinkRequestBody(url: link.text, initialPrompt: promptText,
+                                                      language: language))
+        } catch {
+            throw EarmarkRequestError.invalidForm("the link request could not be encoded")
+        }
+        var headers = baseHeaders()
+        headers["Content-Type"] = "application/json"
+        let request = HTTPRequest(method: .post, url: endpoint.url(path: "/v1/links"),
+                                  headers: headers, body: .bytes(data), timeout: Self.requestTimeout)
+        return PreparedLinkRequest(request: request, initialPrompt: promptText, language: language,
+                                   promptWasTrimmed: trimmed.wasTrimmed)
+    }
+
+    /// As requireCalls(): whoami, then the version. Throws LinksUnsupportedError for
+    /// a 404, an unexpected-response (body not an object), a missing or unparsable
+    /// api_version, or one below 1.5. Every other error is rethrown as is.
+    public func requireLinks() async throws -> EarmarkAPIVersion {
+        let identity: EarmarkIdentity
+        do {
+            identity = try await whoami()
+        } catch let error as EarmarkError {
+            if error.reason == .notFound || error.reason == .unexpectedResponse {
+                throw LinksUnsupportedError(serverVersion: nil)
+            }
+            throw error
+        }
+        guard let version = identity.apiVersion else { throw LinksUnsupportedError(serverVersion: nil) }
+        guard version.supportsLinks else { throw LinksUnsupportedError(serverVersion: version) }
+        return version
+    }
+
+    /// 200/201/202: the job. 404: LinksUnsupportedError(serverVersion: nil).
+    /// Any other status: EarmarkError (token redacted). 2xx with an unreadable
+    /// body: EarmarkError.unexpectedResponse(route: "POST /v1/links").
+    public func acceptedLinkJob(from response: HTTPResponse) throws -> AcceptedJob {
+        if response.status == 404 { throw LinksUnsupportedError(serverVersion: nil) }
+        return try decode(AcceptedJob.self, from: response, accepted: [200, 201, 202],
+                          route: "POST /v1/links")
+    }
+
+    /// Checks the language, then requireLinks(), then prepares, sends, reads the answer.
+    public func submitLink(_ link: LinkAddress,
+                           options: LinkOptions = LinkOptions()) async throws -> AcceptedJob {
+        try Task.checkCancellation()
+        _ = try WhisperLanguage.normalize(options.language)
+        _ = try await requireLinks()
+        let prepared = try prepareLinkRequest(link, options: options)
+        let response = try await send(prepared.request)
+        return try acceptedLinkJob(from: response)
+    }
+}

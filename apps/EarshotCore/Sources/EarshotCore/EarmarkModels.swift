@@ -146,11 +146,18 @@ public struct EarmarkJob: Sendable, Equatable, Decodable {
     public let durationSeconds: Double?
     public let purgedAt: Date?
     public let isPurged: Bool
+    /// "source": "apple_podcasts", "youtube", "url" or a later value on a link job;
+    /// nil on an upload, a call and a summary, and when absent or not a string. Raw.
+    public let source: String?
+    /// "title": a link job's title, untrusted third-party text, raw. nil when absent,
+    /// null or not a string.
+    public let title: String?
 
     public init(jobID: JobID, kind: JobKind? = nil, status: JobStatus, stage: String? = nil,
                 error: String? = nil, createdAt: Date? = nil, updatedAt: Date? = nil,
                 language: String? = nil, durationSeconds: Double? = nil,
-                purgedAt: Date? = nil, isPurged: Bool = false) {
+                purgedAt: Date? = nil, isPurged: Bool = false,
+                source: String? = nil, title: String? = nil) {
         self.jobID = jobID
         self.kind = kind
         self.status = status
@@ -162,12 +169,15 @@ public struct EarmarkJob: Sendable, Equatable, Decodable {
         self.durationSeconds = durationSeconds
         self.purgedAt = purgedAt
         self.isPurged = isPurged
+        self.source = source
+        self.title = title
     }
 
     private enum CodingKeys: String, CodingKey {
         case jobID = "job_id", kind, status, stage, error
         case createdAt = "created_at", updatedAt = "updated_at"
         case language, durationSeconds = "duration_s", purgedAt = "purged_at"
+        case source, title
     }
 
 
@@ -185,6 +195,9 @@ public struct EarmarkJob: Sendable, Equatable, Decodable {
         let purged = try c.decodeIfPresent(String.self, forKey: .purgedAt)
         purgedAt = parseEarmarkDate(purged)
         isPurged = purged != nil
+        // Lenient: a wrong type never makes the job view unreadable.
+        source = (try? c.decodeIfPresent(String.self, forKey: .source)) ?? nil
+        title = (try? c.decodeIfPresent(String.self, forKey: .title)) ?? nil
     }
 }
 

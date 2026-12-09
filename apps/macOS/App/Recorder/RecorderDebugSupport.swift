@@ -30,6 +30,60 @@ final class SilenceNotificationBox: @unchecked Sendable {
     var bodies: [String] { lock.withLock { stored } }
 }
 
+/// A clock that is the system clock plus an offset the test moves forward.
+final class TestClock: Clock, @unchecked Sendable {
+    private let lock = NSLock()
+    private var offset: TimeInterval = 0
+    private var frozenBase: Date?
+
+    /// The system clock plus the offset; after `freeze()`, a fixed base plus the offset.
+    func now() -> Date {
+        lock.withLock { (frozenBase ?? Date()).addingTimeInterval(offset) }
+    }
+
+    /// Stops real time from moving this clock: only `advance(by:)` does from now on.
+    /// A test that asserts on time asks for this; other tests keep the system clock.
+    func freeze() {
+        lock.withLock {
+            frozenBase = Date()
+            offset = 0
+        }
+    }
+
+    func sleep(seconds: TimeInterval) async throws {
+        try Task.checkCancellation()
+        guard seconds.isFinite && seconds > 0 else { return }
+        try await Task.sleep(for: .seconds(seconds))
+    }
+
+    func advance(by seconds: TimeInterval) { lock.withLock { offset += seconds } }
+}
+
+/// What the test model's end-of-call notifier did.
+final class CallEndNotificationBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var allowed = true
+    private var preparedCount = 0
+    private var postedIDs: [String] = []
+    private var withdrawalCount = 0
+
+    /// False mirrors MacNotifications' check: nothing is posted.
+    var notificationsAllowed: Bool {
+        get { lock.withLock { allowed } }
+        set { lock.withLock { allowed = newValue } }
+    }
+    var prepared: Int { lock.withLock { preparedCount } }
+    /// The question ids posted, only while notifications were allowed.
+    var posted: [String] { lock.withLock { postedIDs } }
+    var withdrawals: Int { lock.withLock { withdrawalCount } }
+
+    func notePrepared() { lock.withLock { preparedCount += 1 } }
+    func notePost(_ id: String) {
+        lock.withLock { if allowed { postedIDs.append(id) } }
+    }
+    func noteWithdrawal() { lock.withLock { withdrawalCount += 1 } }
+}
+
 /// A MacCaptureInput that feeds 48 kHz sine waves through the real
 /// RecorderChannelOutput and resampler, so a test exercises the whole path from
 /// the capture's samples to the files without a microphone.
@@ -43,6 +97,8 @@ final class SyntheticCaptureInput: MacCaptureInput, @unchecked Sendable {
     private var scriptedNotice: CallMicrophoneNotice?
     private var sink: (any MacCaptureSink)?
     private var otherAppMicrophone: String?
+    private var otherAppPlaying = false
+    private var reads = 0
     private var switchScripted = false
 
     init() {}
@@ -50,11 +106,31 @@ final class SyntheticCaptureInput: MacCaptureInput, @unchecked Sendable {
     /// While a name is set, another app is using a microphone of that name.
     func setOtherAppMicrophone(_ name: String?) { lock.withLock { otherAppMicrophone = name } }
 
+    /// While set, and no microphone name is, another app plays audio without a microphone.
+    func setOtherAppPlaying(_ playing: Bool) { lock.withLock { otherAppPlaying = playing } }
+
+    /// How many times audioActivity was called.
+    var activityReads: Int { lock.withLock { reads } }
+
     /// The next switchMicrophone returns false without touching the sink.
     func failNextSwitch() { lock.withLock { switchScripted = true } }
 
     func audioActivity() -> AudioActivitySnapshot {
-        guard let name = lock.withLock({ otherAppMicrophone }) else { return .empty }
+        let state = lock.withLock { () -> (name: String?, playing: Bool) in
+            reads += 1
+            return (otherAppMicrophone, otherAppPlaying)
+        }
+        if state.name == nil, state.playing {
+            let devices = [
+                AudioDeviceInfo(objectID: 1, uid: "test-microphone", name: "Test Microphone", inputStreamCount: 1),
+                AudioDeviceInfo(objectID: 2, uid: "other-microphone", name: "Other Microphone", inputStreamCount: 1),
+            ]
+            let player = AudioProcessInputUse(pid: 2, isRunningInput: false, isRunningOutput: true,
+                                              inputDevices: [])
+            return AudioActivitySnapshot(processes: [player], devices: devices, defaultUID: "test-microphone",
+                                         ownPID: 1)
+        }
+        guard let name = state.name else { return .empty }
         let devices = [
             AudioDeviceInfo(objectID: 1, uid: "test-microphone", name: "Test Microphone", inputStreamCount: 1),
             AudioDeviceInfo(objectID: 2, uid: name, name: name, inputStreamCount: 1),
@@ -174,15 +250,17 @@ extension MacRecorderModel {
         preferences.set(EarshotSettings(defaultContext: context).encoded(), forKey: PreferenceKey.settings)
         let input = SyntheticCaptureInput()
         let silenceBox = SilenceNotificationBox()
+        let callEndBox = CallEndNotificationBox()
+        let clock = TestClock()
         let logger = AppLogger.app("recording-test")
         let stagingFolder = MacRecordingStaging(url: staging)
         let recorder = MacRecorder(
-            staging: stagingFolder, input: input, clock: SystemClock(), timeZone: .current, logger: logger,
+            staging: stagingFolder, input: input, clock: clock, timeZone: .current, logger: logger,
             onStopRequest: { _, _ in })
         let box = MeetingsRootBox(meetingsRoot)
         let model = MacRecorderModel(
             recorder: recorder, staging: stagingFolder, encoder: FLACFileEncoder(), preferences: preferences,
-            clock: SystemClock(), timeZone: .current, logger: logger,
+            clock: clock, timeZone: .current, logger: logger,
             layoutProvider: {
                 box.url.map { root -> MeetingsLayout in
                     access.resolve()
@@ -199,9 +277,15 @@ extension MacRecorderModel {
             microphonePermission: { .granted },
             requestMicrophone: {},
             devices: { MicrophoneDevices(devices: [], defaultUID: nil) },
-            notifySilence: { silenceBox.add($0.notificationBody) })
+            notifySilence: { silenceBox.add($0.notificationBody) },
+            callEndNotifier: CallEndNotifier(
+                prepare: { callEndBox.notePrepared() },
+                post: { callEndBox.notePost($0) },
+                withdraw: { callEndBox.noteWithdrawal() }))
         model.syntheticInput = input
         model.silenceBox = silenceBox
+        model.testClock = clock
+        model.callEndBox = callEndBox
         model.followTicksEnabled = false
         model.meetingsRootBox = box
         model.testPreferences = preferences
@@ -292,6 +376,42 @@ extension MacRecorderModel {
 
     /// The bodies of the silence notifications posted so far.
     var silenceNotificationsForTesting: [String] { silenceBox?.bodies ?? [] }
+
+    /// Fixes the test clock: real time no longer moves it, only passTimeForTesting does.
+    func freezeClockForTesting() { testClock?.freeze() }
+
+    /// Moves the clock `seconds` forward and feeds `seconds` of audio to every
+    /// track, in one synchronous step (so the stall check never sees a gap).
+    func passTimeForTesting(seconds: Double) {
+        testClock?.advance(by: seconds)
+        syntheticInput?.push(seconds: seconds)
+    }
+
+    /// Another app plays audio without a microphone (only while no microphone name is set).
+    func setOtherAppPlayingForTesting(_ playing: Bool) {
+        syntheticInput?.setOtherAppPlaying(playing)
+    }
+
+    /// How many times the input was asked for an activity snapshot.
+    var activityReadsForTesting: Int { syntheticInput?.activityReads ?? 0 }
+
+    /// Runs the poll loop's body for tick `n` with watching on, then waits for a look it started.
+    func pollTickForTesting(_ n: Int) async {
+        pollTick(n, watching: true)
+        await followTask?.value
+    }
+
+    /// Waits for the posting and withdrawal work started so far.
+    func settleCallEndNotificationsForTesting() async { await callEndNotifyTask?.value }
+
+    /// The question ids the test notifier posted.
+    var callEndPostedForTesting: [String] { callEndBox?.posted ?? [] }
+    /// How many times the test notifier withdrew the notification.
+    var callEndWithdrawalsForTesting: Int { callEndBox?.withdrawals ?? 0 }
+    /// How many times the test notifier was prepared.
+    var callEndPreparedForTesting: Int { callEndBox?.prepared ?? 0 }
+
+    func setNotificationsAllowedForTesting(_ allowed: Bool) { callEndBox?.notificationsAllowed = allowed }
 
     /// Drops the recorder and its input without stopping, as a crash would.
     func abandonForTesting() {

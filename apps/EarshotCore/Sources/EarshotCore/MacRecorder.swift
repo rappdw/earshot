@@ -83,10 +83,12 @@ public struct MacRecordingStatus: Sendable, Equatable {
     public let silenceWarning: MacRecordingWarning?
     /// Explicit choice, near silent: the name of the microphone "Switch to" moves to.
     public let microphoneOffer: String?
+    /// The open end-of-call question's id; nil when none (and always when idle or in person).
+    public let callEndQuestion: String?
 
     public init(phase: MacRecorderPhase, frames: Int64, folderName: String?, mode: CaptureMode?,
                 microphoneNotice: CallMicrophoneNotice? = nil, silenceWarning: MacRecordingWarning? = nil,
-                microphoneOffer: String? = nil) {
+                microphoneOffer: String? = nil, callEndQuestion: String? = nil) {
         self.phase = phase
         self.frames = frames
         self.folderName = folderName
@@ -94,6 +96,7 @@ public struct MacRecordingStatus: Sendable, Equatable {
         self.microphoneNotice = microphoneNotice
         self.silenceWarning = silenceWarning
         self.microphoneOffer = microphoneOffer
+        self.callEndQuestion = callEndQuestion
     }
 
     public var elapsedSeconds: Double { Double(frames) / Double(CaptureLayout.sampleRate) }
@@ -151,6 +154,8 @@ public final class MacRecorder: MacCaptureSink, @unchecked Sendable {
         var nearPeakMagnitude = 0
         /// The rule for looking again and switching (Call recordings only).
         var follower: CallMicrophoneFollower?
+        /// The end-of-call rule (Call recordings only, step 24t).
+        var callEnd: CallEndWatch?
         /// Silence is measured from this near frame (the last switch).
         var nearSilenceFromFrame: Int64 = 0
         /// Frames of the next near audio to drop (an overlap at a switch).
@@ -348,6 +353,7 @@ public final class MacRecorder: MacCaptureSink, @unchecked Sendable {
                 s.follower = CallMicrophoneFollower(
                     choice: request.microphone, startNotice: devices.microphoneNotice,
                     currentUID: devices.microphoneUID, currentName: devices.microphone)
+                s.callEnd = CallEndWatch(recordingID: UUID().uuidString)
             }
         }
         return folder
@@ -439,7 +445,8 @@ public final class MacRecorder: MacCaptureSink, @unchecked Sendable {
             MacRecordingStatus(
                 phase: s.phase, frames: s.frames.values.max() ?? 0, folderName: s.folder?.name, mode: s.mode,
                 microphoneNotice: s.microphoneNotice, silenceWarning: Self.warning(s),
-                microphoneOffer: Self.nearSilent(s) ? s.follower?.offer?.name : nil)
+                microphoneOffer: Self.nearSilent(s) ? s.follower?.offer?.name : nil,
+                callEndQuestion: s.phase == .recording ? s.callEnd?.openQuestionID : nil)
         }
     }
 
@@ -452,26 +459,75 @@ public final class MacRecorder: MacCaptureSink, @unchecked Sendable {
     /// one says so. Blocking; call off the main actor. Does nothing when not
     /// recording, in person, after a switch, or while a switch is pending.
     public func followCallMicrophone() {
-        let wanted = locked { s -> Bool in
-            guard s.phase == .recording, let follower = s.follower else { return false }
-            return follower.needsLook(nearSilent: Self.nearSilent(s))
+        look(watchingCallEnd: false)
+    }
+
+    /// The model's 2 s look (steps 24w and 24t): one HAL read serves both.
+    /// Reads when 24w's follower would look, or in any Call recording. Blocking;
+    /// call off the main actor. Does nothing when not recording or in person.
+    public func watchCall() {
+        look(watchingCallEnd: true)
+    }
+
+    private func look(watchingCallEnd: Bool) {
+        let plan = locked { s -> (follow: Bool, end: Bool, recordingID: String?) in
+            guard s.phase == .recording, let follower = s.follower else { return (false, false, nil) }
+            let follow = follower.needsLook(nearSilent: Self.nearSilent(s))
+            let end = watchingCallEnd && s.callEnd != nil
+            return (follow, end, s.callEnd?.recordingID)
         }
-        guard wanted else { return }
+        guard plan.follow || plan.end else { return }
         let snapshot = input.audioActivity()
-        let decision = locked { s -> (action: MicrophoneFollowAction, logCount: Bool) in
-            guard s.phase == .recording, var follower = s.follower else { return (.none, false) }
+        let now = clock.now()
+        let decision = locked { s -> (action: MicrophoneFollowAction, logCount: Bool,
+                                      event: CallEndEvent, seen: Int) in
+            guard s.phase == .recording, var follower = s.follower else { return (.none, false, .none, 0) }
             let logCount = !s.lookLogged
             s.lookLogged = true
-            let action = follower.observe(snapshot, nearSilent: Self.nearSilent(s))
-            s.follower = follower
-            return (action, logCount)
+            var action = MicrophoneFollowAction.none
+            if plan.follow {
+                action = follower.observe(snapshot, nearSilent: Self.nearSilent(s))
+                s.follower = follower
+            }
+            var event = CallEndEvent.none
+            var seen = 0
+            if plan.end, var watch = s.callEnd, watch.recordingID == plan.recordingID {
+                event = watch.observe(snapshot, at: now)
+                seen = watch.seenCount
+                s.callEnd = watch
+            }
+            return (action, logCount, event, seen)
         }
         if decision.logCount {
             logger.info("call audio look, other process objects \(snapshot.otherProcessCount)")
         }
+        switch decision.event {
+        case .none: break
+        case .asked: logger.info("call end asked, call apps seen \(decision.seen)")
+        case .withdrawn: logger.info("call end question withdrawn")
+        case .rearmed: logger.info("call end watch rearmed")
+        }
         if case .switchTo(let target, let rule) = decision.action {
             performSwitch(target, rule: rule)
         }
+    }
+
+    /// The user's answer. .stopRecording leaves the recording running: the caller
+    /// stops it as the Stop button does. .ignored when not recording or the id is
+    /// not the open question of this recording.
+    public func answerCallEnd(_ answer: CallEndAnswer, questionID: String) -> CallEndAnswerOutcome {
+        let outcome = locked { s -> CallEndAnswerOutcome in
+            guard s.phase == .recording, var watch = s.callEnd else { return .ignored }
+            let result = watch.answer(answer, questionID: questionID)
+            s.callEnd = watch
+            return result
+        }
+        if outcome == .ignored {
+            logger.info("call end answer ignored")
+        } else {
+            logger.info("call end answer \(answer)")
+        }
+        return outcome
     }
 
     /// Explicit choice: switches to the offered microphone. Blocking. True when

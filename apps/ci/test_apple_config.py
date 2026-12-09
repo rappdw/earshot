@@ -19,6 +19,11 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(EARSHOT_BUNDLE_ID_PREFIX).earshot.ios
         CODE_SIGN_ENTITLEMENTS: iOS/Support/EarshotiOS.entitlements
+  EarshotShare:
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(EARSHOT_BUNDLE_ID_PREFIX).earshot.ios.share
+        CODE_SIGN_ENTITLEMENTS: iOS/Support/EarshotShare.entitlements
   EarshotMac:
     settings:
       base:
@@ -31,12 +36,18 @@ EXAMPLE = "EARSHOT_BUNDLE_ID_PREFIX = com.example\nDEVELOPMENT_TEAM = ABCDE12345
 MAC_KEYS = sorted(ac.ALLOWED_ENTITLEMENTS["macOS"])
 MAC_GROUP = ac.APP_ID_PREFIX + "$(EARSHOT_BUNDLE_ID_PREFIX).earshot.mac"
 MAC_BUNDLE = "com.example.earshot.mac"
+IOS_KEYCHAIN_GROUP = ac.APP_ID_PREFIX + "$(EARSHOT_BUNDLE_ID_PREFIX).earshot.ios"
+IOS_APP_GROUP = "group.$(EARSHOT_BUNDLE_ID_PREFIX).earshot.ios"
 
 
 def mac_source() -> dict:
     data = {k: True for k in MAC_KEYS}
     data[ac.KEYCHAIN_GROUPS] = [MAC_GROUP]
     return data
+
+
+def ios_source() -> dict:
+    return {ac.KEYCHAIN_GROUPS: [IOS_KEYCHAIN_GROUP], ac.APP_GROUPS: [IOS_APP_GROUP]}
 
 
 def manifest(reasons):
@@ -68,11 +79,14 @@ def make_tree(tmp) -> Path:
     put(apps / "project.yml", PROJECT_YML)
     put(apps / "Earshot.xcconfig", XCCONFIG)
     put(apps / "local.xcconfig.example", EXAMPLE)
-    put_plist(apps / ac.ENTITLEMENT_FILES["iOS"], {})
+    put_plist(apps / ac.ENTITLEMENT_FILES["iOS"], ios_source())
+    put_plist(apps / ac.ENTITLEMENT_FILES["iOSShare"], ios_source())
     put_plist(apps / ac.ENTITLEMENT_FILES["macOS"], mac_source())
     put_plist(apps / ac.MANIFESTS["iOS"], manifest(["C617.1"]))
+    put_plist(apps / ac.MANIFESTS["iOSShare"], manifest(["C617.1"]))
     put_plist(apps / ac.MANIFESTS["macOS"], manifest(["C617.1", "3B52.1"]))
     put_plist(apps / "iOS/Support/Info.plist", {"ITSAppUsesNonExemptEncryption": False})
+    put_plist(apps / "iOS/Support/EarshotShare-Info.plist", {"EarshotAppGroup": IOS_APP_GROUP})
     put(apps / "Shared/Sources/A.swift", "import Foundation\n")
     put(apps / "EarshotCore/Sources/EarshotCore/B.swift", "import Foundation\n")
     return root
@@ -93,6 +107,13 @@ class TreeTests(unittest.TestCase):
         self.assertTrue(
             any(all(n in p for n in needles) for p in found),
             f"no problem mentioning {needles}: {found}")
+
+    def ios_entitlements(self, platform, mutate):
+        path = self.apps / ac.ENTITLEMENT_FILES[platform]
+        with path.open("rb") as f:
+            data = plistlib.load(f)
+        mutate(data)
+        put_plist(path, data)
 
     def mac_entitlements(self, mutate):
         path = self.apps / ac.ENTITLEMENT_FILES["macOS"]
@@ -143,9 +164,92 @@ class TreeTests(unittest.TestCase):
     def test_mac_keychain_group_without_prefix_fails(self):
         self.group_problem(["$(EARSHOT_BUNDLE_ID_PREFIX).earshot.mac"])
 
-    def test_ios_keychain_group_fails(self):
-        put_plist(self.apps / ac.ENTITLEMENT_FILES["iOS"], {ac.KEYCHAIN_GROUPS: [MAC_GROUP]})
-        self.assertProblem(ac.KEYCHAIN_GROUPS, "EarshotiOS.entitlements", "not allowed for iOS")
+    def test_ios_groups_pass(self):
+        self.assertEqual(self.problems(), [])
+
+    def test_ios_keychain_group_wrong_value_fails(self):
+        for platform, file in (("iOS", "EarshotiOS.entitlements"), ("iOSShare", "EarshotShare.entitlements")):
+            with self.subTest(platform):
+                self.ios_entitlements(platform, lambda d: d.__setitem__(
+                    ac.KEYCHAIN_GROUPS, [ac.APP_ID_PREFIX + "com.example.other"]))
+                self.assertProblem(ac.KEYCHAIN_GROUPS, file, "the iPhone app's group")
+                self.ios_entitlements(platform, lambda d: d.__setitem__(ac.KEYCHAIN_GROUPS, [IOS_KEYCHAIN_GROUP]))
+                self.assertEqual(self.problems(), [])
+
+    def test_ios_keychain_group_missing_fails(self):
+        self.ios_entitlements("iOS", lambda d: d.pop(ac.KEYCHAIN_GROUPS))
+        self.assertProblem(ac.KEYCHAIN_GROUPS, "is missing", "EarshotiOS.entitlements")
+
+    def test_ios_app_group_wrong_value_fails(self):
+        for value in (["group.com.example.other"], ["group.*"], IOS_APP_GROUP, [], True,
+                      [IOS_KEYCHAIN_GROUP], ["$(EARSHOT_BUNDLE_ID_PREFIX).earshot.ios"]):
+            with self.subTest(value=value):
+                self.ios_entitlements("iOS", lambda d: d.__setitem__(ac.APP_GROUPS, value))
+                self.assertProblem(ac.APP_GROUPS, "EarshotiOS.entitlements", "the iPhone app's group")
+                self.ios_entitlements("iOS", lambda d: d.__setitem__(ac.APP_GROUPS, [IOS_APP_GROUP]))
+
+    def test_ios_app_group_missing_fails(self):
+        self.ios_entitlements("iOS", lambda d: d.pop(ac.APP_GROUPS))
+        self.assertProblem(ac.APP_GROUPS, "is missing", "EarshotiOS.entitlements")
+
+    def test_ios_app_group_second_value_fails(self):
+        self.ios_entitlements("iOS", lambda d: d.__setitem__(
+            ac.APP_GROUPS, [IOS_APP_GROUP, "group.com.example.shared"]))
+        self.assertProblem(ac.APP_GROUPS, "EarshotiOS.entitlements")
+
+    def test_ios_keychain_group_second_value_fails(self):
+        self.ios_entitlements("iOS", lambda d: d.__setitem__(
+            ac.KEYCHAIN_GROUPS, [IOS_KEYCHAIN_GROUP, ac.APP_ID_PREFIX + "com.example.shared"]))
+        self.assertProblem(ac.KEYCHAIN_GROUPS, "EarshotiOS.entitlements")
+
+    def test_share_groups_must_match_the_app(self):
+        self.ios_entitlements("iOSShare", lambda d: d.__setitem__(ac.APP_GROUPS, ["group.com.example.share"]))
+        self.assertProblem(ac.APP_GROUPS, "EarshotShare.entitlements")
+        self.ios_entitlements("iOSShare", lambda d: d.__setitem__(ac.APP_GROUPS, [IOS_APP_GROUP]))
+        # the extension's own app id is not the app's group
+        self.ios_entitlements("iOSShare", lambda d: d.__setitem__(
+            ac.KEYCHAIN_GROUPS, [ac.APP_ID_PREFIX + "$(EARSHOT_BUNDLE_ID_PREFIX).earshot.ios.share"]))
+        self.assertProblem(ac.KEYCHAIN_GROUPS, "EarshotShare.entitlements")
+
+    def test_share_missing_group_fails(self):
+        self.ios_entitlements("iOSShare", lambda d: d.pop(ac.APP_GROUPS))
+        self.assertProblem(ac.APP_GROUPS, "is missing", "EarshotShare.entitlements")
+
+    def test_share_extra_entitlement_fails(self):
+        self.ios_entitlements("iOSShare", lambda d: d.update({"com.apple.security.network.client": True}))
+        self.assertProblem("EarshotShare.entitlements", "network.client", "not allowed")
+        self.ios_entitlements("iOSShare", lambda d: d.pop("com.apple.security.network.client"))
+        self.ios_entitlements("iOSShare", lambda d: d.update({"aps-environment": "production"}))
+        self.assertProblem("EarshotShare.entitlements", "aps-environment")
+
+    def test_ios_extra_entitlement_fails(self):
+        self.ios_entitlements("iOS", lambda d: d.update({"com.apple.developer.associated-domains": ["x"]}))
+        self.assertProblem("EarshotiOS.entitlements", "associated-domains")
+
+    def test_share_entitlements_not_wired_fails(self):
+        text = "\n".join(l for l in PROJECT_YML.splitlines() if "EarshotShare.entitlements" not in l)
+        put(self.apps / "project.yml", text + "\n")
+        self.assertProblem("CODE_SIGN_ENTITLEMENTS", "EarshotShare.entitlements")
+
+    def test_missing_share_entitlements_fails(self):
+        (self.apps / ac.ENTITLEMENT_FILES["iOSShare"]).unlink()
+        self.assertProblem("EarshotShare.entitlements", "missing")
+
+    def test_ios_groups_follow_project_yml(self):
+        put(self.apps / "project.yml", PROJECT_YML.replace(
+            "earshot.ios\n", "earshot.phone\n"))
+        self.assertProblem(ac.KEYCHAIN_GROUPS, "EarshotiOS.entitlements")
+        self.assertProblem(ac.APP_GROUPS, "EarshotShare.entitlements")
+        for platform in ("iOS", "iOSShare"):
+            self.ios_entitlements(platform, lambda d: d.update({
+                ac.KEYCHAIN_GROUPS: [ac.APP_ID_PREFIX + "$(EARSHOT_BUNDLE_ID_PREFIX).earshot.phone"],
+                ac.APP_GROUPS: ["group.$(EARSHOT_BUNDLE_ID_PREFIX).earshot.phone"]}))
+        self.assertEqual(self.problems(), [])
+
+    def test_ios_bundle_id_missing_fails(self):
+        text = "\n".join(l for l in PROJECT_YML.splitlines() if not l.endswith(").earshot.ios"))
+        put(self.apps / "project.yml", text + "\n")
+        self.assertProblem("cannot find EarshotiOS's PRODUCT_BUNDLE_IDENTIFIER")
 
     def test_mac_keychain_group_follows_project_yml(self):
         put(self.apps / "project.yml", PROJECT_YML.replace(
@@ -207,7 +311,7 @@ class TreeTests(unittest.TestCase):
         self.assertProblem("network.client", "true")
 
     def test_ios_entitlement_fails(self):
-        put_plist(self.apps / ac.ENTITLEMENT_FILES["iOS"], {"com.apple.security.network.client": True})
+        self.ios_entitlements("iOS", lambda d: d.update({"com.apple.security.network.client": True}))
         self.assertProblem("EarshotiOS.entitlements", "network.client")
 
     def test_mac_without_sandbox_fails(self):
@@ -250,6 +354,28 @@ class TreeTests(unittest.TestCase):
     def test_missing_tracking_key_fails(self):
         self.manifest_edit("iOS", lambda d: d.pop("NSPrivacyTracking"))
         self.assertProblem("iOS/App/PrivacyInfo.xcprivacy", "NSPrivacyTracking")
+
+    def test_share_manifest_missing_fails(self):
+        (self.apps / ac.MANIFESTS["iOSShare"]).unlink()
+        self.assertProblem("iOS/Share/PrivacyInfo.xcprivacy", "missing")
+
+    def test_share_manifest_wrong_reasons_fails(self):
+        self.manifest_edit("iOSShare", lambda d: d["NSPrivacyAccessedAPITypes"][0][
+            "NSPrivacyAccessedAPITypeReasons"].append("3B52.1"))
+        self.assertProblem("iOS/Share/PrivacyInfo.xcprivacy", "reasons")
+
+    def test_share_manifest_tracking_fails(self):
+        self.manifest_edit("iOSShare", lambda d: d.update({"NSPrivacyTracking": True}))
+        self.assertProblem("iOS/Share/PrivacyInfo.xcprivacy", "NSPrivacyTracking")
+
+    def test_second_share_manifest_fails(self):
+        put_plist(self.apps / "iOS/Share/Other/PrivacyInfo.xcprivacy", manifest(["C617.1"]))
+        self.assertProblem("unexpected privacy manifest")
+
+    def test_icloud_in_share_info_plist_fails(self):
+        put_plist(self.apps / "iOS/Support/EarshotShare-Info.plist",
+                  {"EarshotAppGroup": IOS_APP_GROUP, "NSUbiquitousContainers": {}})
+        self.assertProblem("iOS/Support/EarshotShare-Info.plist", "forbidden service name")
 
     def test_wrong_timestamp_reasons_fails(self):
         self.manifest_edit("iOS", lambda d: d["NSPrivacyAccessedAPITypes"][0][
@@ -490,9 +616,17 @@ class BundleIdTests(unittest.TestCase):
         self.assertEqual(ac.target_bundle_id(text, "EarshotMacTests"),
                          "$(EARSHOT_BUNDLE_ID_PREFIX).earshot.mac.tests")
 
+    def test_finds_the_iphone_app_not_its_extension(self):
+        text = (HERE.parent / "project.yml").read_text(encoding="utf-8")
+        self.assertEqual(ac.target_bundle_id(text, "EarshotiOS"), "$(EARSHOT_BUNDLE_ID_PREFIX).earshot.ios")
+        self.assertEqual(ac.target_bundle_id(text, "EarshotShare"), "$(EARSHOT_BUNDLE_ID_PREFIX).earshot.ios.share")
+        self.assertEqual(ac.ios_groups(text), ("$(AppIdentifierPrefix)$(EARSHOT_BUNDLE_ID_PREFIX).earshot.ios",
+                                               "group.$(EARSHOT_BUNDLE_ID_PREFIX).earshot.ios"))
+
     def test_missing_target_is_none(self):
         self.assertIsNone(ac.target_bundle_id(PROJECT_YML, "Nope"))
         self.assertIsNone(ac.mac_keychain_group("name: x\n"))
+        self.assertIsNone(ac.ios_groups("name: x\n"))
 
 
 class SignedTests(unittest.TestCase):

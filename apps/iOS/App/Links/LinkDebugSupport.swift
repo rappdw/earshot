@@ -7,10 +7,10 @@ extension LinkModel {
     /// URLSessionTransport(protocolClasses:) with `token`, with no waiting between
     /// polls, and settings with the given glossary, language and default context
     /// (a MeetingContext raw value or nil). It has no app or recorder model, so
-    /// runPass always runs.
+    /// runPass always runs. `sharesFolder` is the App Group's Shares folder (nil: no share import).
     static func forTesting(root: URL, host: String, protocolClasses: [AnyClass], token: String,
                            glossary: String? = nil, language: String? = nil,
-                           defaultContext: String? = "business") -> LinkModel {
+                           defaultContext: String? = "business", sharesFolder: URL? = nil) -> LinkModel {
         let logger = AppLogger.app("links")
         try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let endpoint = EarmarkEndpoint(string: "https://\(host)")
@@ -31,7 +31,8 @@ extension LinkModel {
             notify: { _ in },
             rowsChanged: { _ in },
             deletions: queue,
-            protectFolder: { folder in try DeviceFileProtection.protectFolder(folder) })
+            protectFolder: { folder in try DeviceFileProtection.protectFolder(folder) },
+            shareInbox: sharesFolder.map { ShareInbox(folder: $0) })
         return LinkModel(tracker: LinkTranscriber(environment: environment), root: root, needsSetup: false)
     }
 
@@ -58,6 +59,28 @@ extension LinkModel {
     func runPassAndWaitForTesting() async {
         await tracker.runPass()
         await waitForIdleForTesting()
+    }
+}
+
+extension ShareSetupPublisher {
+    /// sync over a FilePreferenceStore at `preferencesFile` holding `server` and settings with
+    /// `glossary` and `language`, into the item of `service`; returns the item's text afterwards
+    /// (nil when there is none).
+    static func syncForTesting(ready: Bool?, service: String, preferencesFile: URL, server: String?,
+                               glossary: String, language: String?) -> String? {
+        try? FileManager.default.createDirectory(at: preferencesFile.deletingLastPathComponent(),
+                                                 withIntermediateDirectories: true)
+        let store = FilePreferenceStore(fileURL: preferencesFile, logger: AppLogger.app("preferences"))
+        if let server {
+            store.set(server, forKey: PreferenceKey.serverURL)
+        } else {
+            store.removeObject(forKey: PreferenceKey.serverURL)
+        }
+        store.set(EarshotSettings(glossary: glossary, language: language).encoded(), forKey: PreferenceKey.settings)
+        let item = KeychainItem(service: service, account: "share-setup")
+        sync(ready: ready, item: item, preferences: store)
+        guard let data = try? item.read() else { return nil }
+        return String(data: data, encoding: .utf8)
     }
 }
 #endif

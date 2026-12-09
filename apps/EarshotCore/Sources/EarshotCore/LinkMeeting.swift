@@ -89,6 +89,20 @@ public enum LinkMeeting {
         return record.isLink && record.sourceURL == link.text
     }
 
+    /// The identity of source_url of every visible folder directly in root whose meeting.json is a link.
+    /// A source_url that no longer passes LinkAddress.check is skipped.
+    public static func madeLinks(in root: URL) -> Set<LinkIdentity> {
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: root.path) else { return [] }
+        var found: Set<LinkIdentity> = []
+        for name in names where !name.hasPrefix(".") {
+            if let source = PhoneMeetingsLocation.folder(named: name, in: root)?.linkSource(),
+               case .success(let link) = LinkAddress.check(source) {
+                found.insert(link.identity)
+            }
+        }
+        return found
+    }
+
     /// Removes every directory root/.link-<id> whose id is not in `keeping`.
     public static func sweepStaging(in root: URL, keeping: Set<String>) {
         let fm = FileManager.default

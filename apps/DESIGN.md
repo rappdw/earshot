@@ -871,10 +871,31 @@ Pinned by step 11:
   app's own app ID (operator decision, 2026-12-02; step 24a). As the first
   group it is the default group, and it equals the app ID, so the item is
   stored where it was before and the code still names no group. No other app
-  shares it. `apple_config.py --check` requires this value on the Mac and
-  refuses the key on the iPhone, whose entitlements stay empty. An Xcode
-  build and a TestFlight build of the Mac app have the same app ID and share
-  the token.
+  shares it. `apple_config.py --check` requires this value on the Mac. An
+  Xcode build and a TestFlight build of the Mac app have the same app ID and
+  share the token.
+- **The iPhone's groups** (step 24v, 4.18). The iPhone app and its share
+  extension carry exactly two entitlements, the same in both:
+  `keychain-access-groups` with exactly
+  `$(AppIdentifierPrefix)$(EARSHOT_BUNDLE_ID_PREFIX).earshot.ios` (the
+  iPhone app's own app ID) and `com.apple.security.application-groups`
+  with exactly `group.$(EARSHOT_BUNDLE_ID_PREFIX).earshot.ios`. As the
+  app's first group the Keychain group is its default group and equals its
+  app ID, so the token stays where every earlier build stored it, nothing
+  moves it, and the code still names no group: a query without
+  `kSecAttrAccessGroup` searches all of a process's groups, so the
+  extension finds the token in the app's group. The Team ID is written
+  nowhere; `$(AppIdentifierPrefix)` is filled in at signing.
+  `apple_config.py --check` requires both values in both files and refuses
+  any other iPhone entitlement.
+- **The share setup** (step 24v). A second generic password beside the
+  token, service `earshot.earmark`, account `share-setup`, with the same
+  attributes (device-only, not synchronizable, after first unlock): JSON
+  `{"initial_prompt","language","schema":1,"server"}`, the earmark URL and
+  the options Add Link would send (4.17). The app writes it when it is
+  ready and removes it when it is not; the extension reads it with the
+  token. It is the only copy of a setting outside the preferences file,
+  and it never holds the token.
 
 Pinned by step 12:
 
@@ -1973,7 +1994,9 @@ has no Add Link, but reads a link item that arrives in a bundle (4.4).
   none, the link's host (lowercased, without user, password or port). It
   is shown as plain text on one line, never as a link or markup.
 - **When.** A pass runs when the app becomes active with the server and
-  token set up, when the route becomes ready, after Add and on Retry.
+  token set up, when the route becomes ready, after Add and on Retry. A
+  pass first imports what the share extension left in the App Group
+  (4.18).
 - **Warm and notify.** `warmSummaryModel(.submit)` when a submit is
   accepted in a run, `(.transcript)` after the meeting is made (4.1). The
   notification "Transcript ready", "A link has been transcribed. Open
@@ -1981,6 +2004,70 @@ has no Add Link, but reads a link item that arrives in a bundle (4.4).
   allowed.
 - **Privacy.** The link goes only to earmark. No log line holds the link,
   its host or its title; the log has fixed text and counts.
+
+### 4.18 Share extension (iPhone)
+
+Pinned by step 24v. EarshotCore decides (`ShareSetup`, `ShareHandoff`,
+`ShareInbox`, `ShareSender`, `ShareImport`, `ShareText`); the extension and
+the app wire it. The Mac has no share extension.
+
+- **The target.** `EarshotShare`, an app extension of the iPhone app,
+  bundle ID `<prefix>.earshot.ios.share`, extension point
+  `com.apple.share-services`. Its name in the share sheet is the app's
+  display name (`INFOPLIST_KEY_CFBundleDisplayName`, set once for the
+  project). It links EarshotCore and four files of `Shared/Sources`
+  (Keychain item, transport, log sink, file protection).
+- **When it is offered.** The activation rule is exactly
+  `NSExtensionActivationSupportsWebURLWithMaxCount` = 1: one web (`http`
+  or `https`) URL. No text, image, movie, file or web-page key, so it is
+  not offered for photos, files or plain text.
+- **What it does.** It takes the first URL the host app hands it, checks it
+  with 4.17's rule, reads the token and the share setup (4.5), writes a
+  handoff file, sends one `POST /v1/links` (no `whoami` first; a 404 means
+  an earmark older than 1.5) with a 10-second request timeout, and shows
+  one line: sent; earmark's refusal text verbatim (413, 415, 422; the
+  file is then removed); or, for anything else (no answer in time, 5xx,
+  401, 404), that earshot will send the link later (the file stays). With
+  no token, no share setup, or no App Group folder it says to open
+  earshot first and sends nothing. It never polls, never fetches a
+  transcript, and makes no other request.
+- **The App Group** `group.<prefix>.earshot.ios` holds one folder,
+  `Library/Application Support/Shares/`, made and protected by the app on
+  a pass (excluded from backup, "complete until first user
+  authentication", as the meetings folder). The extension never makes it:
+  a missing folder means earshot has not been set up since it was
+  installed. It holds one file per share, `<id>.json`,
+  `{"id","initial_prompt","job_id","language","schema":1,"shared_at",
+  "url"}` (keys sorted, written atomically): `job_id` `null` is a link
+  waiting to be sent, else a job to follow. Nothing else, never the
+  token. The extension writes the file before the request and rewrites it
+  with the job id after a 202; only the extension writes these files and
+  only the app deletes them.
+- **The import.** At the start of a pass the app reads every handoff,
+  oldest first, and compares links by their identity (below). For each:
+  a job id another entry follows is dropped; a link already in the ledger
+  is merged (dropped, its job queued for deletion when the entry follows
+  another job; an entry still waiting to be sent takes the handoff's job
+  when its prompt and language match and it is not running; while it is
+  running the file waits for the next pass); a link that is already a
+  meeting (`source_url`) is dropped, its job queued for deletion; anything
+  else becomes a ledger entry with the handoff's
+  id, time, prompt and language, `waiting` with its job id or
+  `submitting` without. The file is removed once the ledger holds the
+  result. So a link shared twice, or shared and added, is one item.
+- **Link identity** (`LinkIdentity`), what earmark treats as the same link
+  (contract section 19): a YouTube video's 11-character id (hosts
+  `youtu.be`, `youtube.com`, `www.`, `m.` and `music.youtube.com`,
+  `youtube-nocookie.com`; forms `youtu.be/<id>`, `watch?v=<id>`,
+  `/shorts/`, `/live/`, `/embed/`, `/v/`; other query items ignored); an
+  Apple Podcasts episode's store, show and episode
+  (`podcasts.apple.com` or `itunes.apple.com`,
+  `/<cc>/podcast/[<slug>/]id<show>?i=<episode>`); anything else, or a
+  YouTube or Apple link that does not fit exactly, is its text without the
+  `#fragment`. It is computed from the stored text whenever compared, so
+  no file format changes. 24u's ledger check for Add Link stays on text.
+- **Privacy.** The link goes only to earmark. The extension logs fixed
+  lines only (category `share`).
 
 ## 5. Privacy and security rules
 
@@ -1992,6 +2079,8 @@ Every step is held to these. The verifier checks them.
    Keychain item. On the iPhone, every meeting file and the preferences file
    are excluded from backup and protected until first unlock or stronger, and
    nothing earshot writes is kept in `UserDefaults` on the iPhone (step 16a).
+   The App Group folder holds only waiting links and job handoffs, is
+   excluded from backup and protected the same way (step 24v).
 3. The token exists only in the Keychain and in memory. Never in a file,
    preferences, a log line, an error message or a test fixture that looks real.
 4. No transcript text, summary text or audio content in a log line. All
@@ -2015,7 +2104,11 @@ CI's iOS simulator tests are signed ad hoc, because an unsigned app has no
 entitlements and the Keychain refuses it. The Mac test host stays unsigned, so
 its Keychain round trip runs only in a team-signed run on the operator's Mac.
 Data protection classes cannot be read in the simulator; those tests run on a
-device.
+device. Since step 24v the simulator run signs the iPhone app and its
+extension from a temporary empty entitlements file, exactly what both were
+signed with before: the App Group and Keychain group need a team's profile
+to mean anything, and the default Keychain group is the app ID either way.
+The two groups are checked in the files by `make check` and on a device.
 
 The Release Mac app in `make check-apple` is signed ad hoc too, from a
 temporary copy of its entitlements without `keychain-access-groups`: Xcode
@@ -2122,3 +2215,11 @@ These are not the operator's. A planner may change one with a reason.
   call, and it posts no notification, so a backlog does not raise one per
   meeting. The old transcript is copied, not moved, at confirm, so the
   meeting always has a readable transcript.
+- The share extension (step 24v, 4.18) keeps its copy of the earmark URL,
+  glossary and language in a second device-only Keychain item, not in the
+  App Group, which holds only waiting links and job handoffs. Each share
+  is its own small file, written only by the extension and removed only
+  by the app, so the two processes never write the same file and need no
+  lock. The extension sends `POST /v1/links` without asking `whoami`
+  first: one request keeps it inside its 10-second limit, and an older
+  earmark answers 404, which the app turns into 4.1's fixed message.

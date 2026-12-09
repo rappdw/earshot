@@ -16,10 +16,12 @@ struct PhoneRootView: View {
             .onChange(of: scenePhase) {
                 switch scenePhase {
                 case .active:
+                    links.syncShareSetup()
                     transcriptions.runPass()
                     library.runPass()
                     links.runPass()
                 case .background:
+                    links.syncShareSetup()
                     playback.enteredBackground()
                     transcriptions.enteredBackground()
                     library.enteredBackground()
@@ -33,6 +35,7 @@ struct PhoneRootView: View {
             }
             .onOpenURL { url in _ = model.takeSetupLink(url) }
             .onChange(of: model.route) {
+                links.syncShareSetup()
                 transcriptions.runPass()
                 library.runPass()
                 links.runPass()

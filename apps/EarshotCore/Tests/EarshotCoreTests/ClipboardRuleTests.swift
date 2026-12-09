@@ -15,7 +15,10 @@ struct ClipboardRuleTests {
     }
 
     @Test func noAppSourceReadsThePasteboard() throws {
-        let files = swiftFiles(under: "iOS/App") + swiftFiles(under: "Shared/Sources")
+        let files = swiftFiles(under: "iOS/App") + swiftFiles(under: "iOS/Share") + swiftFiles(under: "iOS/Common")
+            + swiftFiles(under: "Shared/Sources")
+        #expect(!swiftFiles(under: "iOS/Share").isEmpty && !swiftFiles(under: "iOS/Common").isEmpty,
+                "the scan finds the extension's sources")
         #expect(files.count > 10, "the scan found the app sources")
         for file in files {
             let text = try String(contentsOf: file, encoding: .utf8)

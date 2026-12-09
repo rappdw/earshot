@@ -23,9 +23,11 @@ targets:
   EarshotiOS:
     type: application
     platform: iOS
-    sources: [iOS/App, Shared/Sources]
+    sources: [iOS/App, iOS/Common, Shared/Sources]
     dependencies:
       - package: EarshotCore
+      - target: EarshotShare
+        embed: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(EARSHOT_BUNDLE_ID_PREFIX).earshot.ios
@@ -46,6 +48,26 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(EARSHOT_BUNDLE_ID_PREFIX).earshot.ios.tests
+  EarshotShare:
+    type: app-extension
+    platform: iOS
+    sources:
+      - iOS/Share
+      - iOS/Common
+      - Shared/Sources/KeychainItem.swift
+      - Shared/Sources/URLSessionTransport.swift
+      - Shared/Sources/OSLogSink.swift
+      - Shared/Sources/DeviceFileProtection.swift
+    dependencies:
+      - package: EarshotCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(EARSHOT_BUNDLE_ID_PREFIX).earshot.ios.share
+        CODE_SIGN_ENTITLEMENTS: iOS/Support/EarshotShare.entitlements
+        INFOPLIST_FILE: iOS/Support/EarshotShare-Info.plist
+        TARGETED_DEVICE_FAMILY: "1"
+        SKIP_INSTALL: YES
+        APPLICATION_EXTENSION_API_ONLY: YES
   EarshotMac:
     type: application
     platform: macOS

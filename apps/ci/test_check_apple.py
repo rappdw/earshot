@@ -153,6 +153,31 @@ class CheckAppleScriptTests(unittest.TestCase):
         self.assertEqual(len(uses), 1)
         self.assertIn("--strip-keychain-group", uses[0])
 
+    def test_simulator_run_uses_empty_entitlements(self):
+        run = self.index(r"run_tests EarshotiOS ")
+        self.assertIn('CODE_SIGN_ENTITLEMENTS="${SIM_ENTITLEMENTS}"', self.lines[run])
+        assign = self.index(r"^SIM_ENTITLEMENTS=")
+        self.assertTrue(self.lines[assign].startswith('SIM_ENTITLEMENTS="${TMP}/'), self.lines[assign])
+        self.assertLess(assign, run)
+        write = self.index(r'> "\$\{SIM_ENTITLEMENTS\}"')
+        self.assertLess(assign, write)
+        self.assertLess(write, run)
+        self.assertIn("'<dict/>'", self.lines[write])
+        self.assertNotIn("<key>", self.lines[write])
+        # the only entitlements file the iPhone run signs from is that copy
+        for line in self.lines:
+            if line.lstrip().startswith("#") or "CODE_SIGN_ENTITLEMENTS" not in line:
+                continue
+            self.assertTrue("SIM_ENTITLEMENTS" in line or "CHECK_ENTITLEMENTS" in line, line)
+
+    def test_share_manifest_is_checked_in_the_build(self):
+        line = self.lines[self.index(r"PlugIns/EarshotShare\.appex/PrivacyInfo\.xcprivacy")]
+        self.assertIn("--check-manifest", line)
+        self.assertIn("--platform iOSShare", line)
+        self.assertIn("Release-iphoneos/EarshotiOS.app/PlugIns/", line)
+        build = self.index(r"xcodebuild build -scheme EarshotiOS -configuration Release")
+        self.assertLess(build, self.lines.index(line))
+
 
 if __name__ == "__main__":
     unittest.main()

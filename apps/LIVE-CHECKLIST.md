@@ -2214,3 +2214,68 @@ messages. Delete the meetings afterwards.
       this step.
 - [ ] **T10. Step 24w unchanged.** Repeat 24w's W1. → The same result as
       before this step.
+
+## Step 24v: Share extension (iPhone)
+
+Run with TestFlight iPhone builds against the Spark at contract 1.5, Console
+open with a filter on subsystem `earshot`. Start from an iPhone with a
+set-up earshot from a build before step 24v. `APPLE-SETUP.md` section 10
+(gate G8) must be done first.
+
+- [ ] **V1. Update without retyping the token.** Install the step 24v build
+      over the old one, and do not open earshot. In Safari open a YouTube
+      video page, tap Share. → earshot is offered (under More the first
+      time: turn it on). Tap it. → "Open earshot first, then share the
+      link again." Tap Done. Open earshot. → The library, no setup or token
+      screen. Share the same page again. → "Sent to earmark. Open earshot
+      to see the transcript when it is ready."
+- [ ] **V2. The transcript arrives.** After V1, wait a few minutes and open
+      earshot. → Within a few seconds the link's row is replaced by a
+      meeting with the video's title, "Link" and the duration, as in 24u's
+      U1. No second item.
+- [ ] **V3. The YouTube app.** In the YouTube app, Share a video. → earshot
+      is in the share sheet (scroll the row or More). Send it. → "Sent to
+      earmark…", and the meeting appears as in V2. Report whether earshot
+      was offered, and nothing more (the link is never logged). Change
+      nothing if it was not.
+- [ ] **V4. Apple Podcasts.** In Podcasts, an episode > Share. → earshot is
+      offered; sending gives the episode as a meeting. Report whether
+      earshot was offered, and nothing more.
+- [ ] **V5. Not offered elsewhere.** Share a photo from Photos, a PDF from
+      Files, and selected text from Notes. → earshot is not in any of the
+      three share sheets.
+- [ ] **V6. Unreachable.** Airplane Mode on. Share a Safari link to earshot.
+      → Within about 10 seconds "earmark could not be reached. earshot will
+      send the link when you next open it." Airplane Mode off, open
+      earshot. → A row "Sending to earmark", then the meeting.
+- [ ] **V7. A refusal.** Share a YouTube channel page from Safari. → "This
+      YouTube link is not a single video. Share a video, not a channel,
+      playlist or search." Open earshot. → No row for it.
+- [ ] **V8. Shared twice.** Share one Safari link twice in a row. → Both
+      say "Sent to earmark…". Open earshot. → One row, then one meeting.
+      While it is still a row, Add Link… with the same link. → "This link
+      is already in the list." After it is a meeting, share it once more
+      and open earshot. → Still one item.
+- [ ] **V9. Not set up.** Delete earshot, install it again from TestFlight,
+      do not open it. Share a Safari link to earshot. → "Open earshot
+      first, then share the link again." Open earshot. → The setup screen
+      (the token may be filled in from before, per `RELEASE.md` section 5).
+      Finish setup and share again. → "Sent to earmark…".
+- [ ] **V10. Backup.** Before and after sharing three links with Airplane
+      Mode on (so they wait), Settings > [your name] > iCloud > Manage
+      Account Storage > Backups > this iPhone. → earshot's size does not
+      change. Then open earshot with the network on. → All three are sent.
+- [ ] **V11. Logs.** In Console over V1 to V9. → No link, host, title or
+      earmark address in any earshot line. The share lines are only
+      `shared link sent`, `shared link saved for later <reason>`, `shared
+      link refused`, `share without setup`; the app adds `shared links
+      imported <n>` and `shared links merged <n>`.
+- [ ] **V12. The token is untouched.** After V1 to V11, Settings in earshot
+      shows the same earmark connection, and an ordinary recording still
+      uploads (24u's and earlier checks unchanged).
+- [ ] **V13. YouTube twice, ten minutes apart.** In the YouTube app share
+      one video to earshot. Wait more than ten minutes (past earmark's
+      dedupe window), share the same video again from the YouTube app, then
+      open earshot and wait until it is done. → One item for the video,
+      not two. Open earshot between the two shares on a second try (so the
+      first is already a meeting). → Still one item.

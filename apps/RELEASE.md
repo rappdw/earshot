@@ -22,10 +22,15 @@ what is written here, look for the nearest equivalent.
   member's name.
 - The app records: the name, bundle ID, SKU and primary language you enter,
   for the iPhone app and again for the Mac app (bundle ID
-  `<prefix>.earshot.mac`).
+  `<prefix>.earshot.mac`). Since step 24v the portal also holds a second App
+  ID, `<prefix>.earshot.ios.share`, and the App Group
+  `group.<prefix>.earshot.ios` (gate G8, `APPLE-SETUP.md` section 10).
 - The uploaded builds: the app binary, its `Info.plist` (bundle ID, version,
   the microphone usage text; on the Mac also the system audio usage text and
   the `.earshotmeeting` document type), entitlements and privacy manifest.
+  The iPhone build also holds the share extension's binary, `Info.plist`,
+  entitlements (the App Group and the Keychain group, the same two as the
+  app's) and privacy manifest.
   Symbols are not uploaded (the box is unticked, section 4 step 5). The
   binaries hold no earmark address and no token: both are typed in.
 - TestFlight's tester data, from the phone and from the Mac: each tester's
@@ -83,7 +88,10 @@ what is written here, look for the nearest equivalent.
 3. Choose the scheme `EarshotiOS` and the run destination **Any iOS Device
    (arm64)**.
 4. **Product > Archive**. The Organizer opens on the new archive (or
-   **Window > Organizer** > Archives).
+   **Window > Organizer** > Archives). One archive of the `EarshotiOS`
+   scheme holds both the app and its share extension. With automatic
+   signing, Review shows two profiles: `EarshotiOS.app` and
+   `EarshotShare.appex`.
 5. Select it, then **Distribute App** > **Custom** > **App Store Connect** >
    **Upload**. Options: **Upload your app's symbols** off; **Manage version
    and build number** on; **TestFlight internal testing only** on; Strip
@@ -124,6 +132,13 @@ not in it, which is why part A of the checklist uses the Xcode build.
   start the command with
   `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`.
 - Archive is greyed out: pick Any iOS Device, not a simulator.
+- Distribute or Archive says a profile does not include the App Groups
+  capability or the `com.apple.security.application-groups` entitlement:
+  finish `APPLE-SETUP.md` section 10, then archive again.
+- The archive appears under Other Items or is a generic archive:
+  `EarshotShare` must have `SKIP_INSTALL: YES` in `apps/project.yml`; report
+  it.
+- earshot is not in the share sheet: see `APPLE-SETUP.md` section 10 step 7.
 - No team, or "no accounts": Xcode > Settings > Apple Accounts.
 - Build number refused: see section 2.
 - App name refused: see section 3 step 3.

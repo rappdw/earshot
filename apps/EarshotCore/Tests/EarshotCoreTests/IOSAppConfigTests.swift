@@ -24,9 +24,19 @@ struct IOSAppConfigTests {
         #expect(info["UIBackgroundModes"] as? [String] == ["audio"])
     }
 
-    @Test func entitlementsStayEmpty() throws {
-        let entitlements = try plist("iOS/Support/EarshotiOS.entitlements")
-        #expect(entitlements.isEmpty)
+    /// Step 24v: the App Group and the shared Keychain group, on the app and on the share
+    /// extension, and nothing else.
+    @Test func entitlementsHoldOnlyTheTwoGroups() throws {
+        let app = try plist("iOS/Support/EarshotiOS.entitlements")
+        let share = try plist("iOS/Support/EarshotShare.entitlements")
+        for entitlements in [app, share] {
+            #expect(Set(entitlements.keys) == ["com.apple.security.application-groups", "keychain-access-groups"])
+            #expect(entitlements["com.apple.security.application-groups"] as? [String]
+                    == ["group.$(EARSHOT_BUNDLE_ID_PREFIX).earshot.ios"])
+            #expect(entitlements["keychain-access-groups"] as? [String]
+                    == ["$(AppIdentifierPrefix)$(EARSHOT_BUNDLE_ID_PREFIX).earshot.ios"])
+        }
+        #expect(NSDictionary(dictionary: app).isEqual(to: share), "the extension holds the same two groups")
     }
 
     @Test func microphoneUsageIsPlain() throws {

@@ -121,8 +121,11 @@ and it uses no iCloud Drive or CloudKit. Two settings are still yours:
 
 earshot keeps its meetings and its settings (the earmark address, your name,
 the glossary) in folders marked to stay out of iCloud and Finder backups, and
-the token in a device-only Keychain item. Checklist item 41 checks the
-backup. A file saved to Files or another app is that app's to back up.
+the token in a device-only Keychain item. Links shared to earshot from the
+share sheet wait in a folder of the App Group that is also excluded from
+backup; the share setup the extension needs sits in a device-only Keychain
+item, like the token. Checklist item 41 checks the backup. A file saved to
+Files or another app is that app's to back up.
 
 ## 8. The Mac's network path to earmark
 
@@ -157,11 +160,11 @@ Keychain item.
 
 ## 10. App Group and share extension (gate G8)
 
-Step 24v adds a share extension to the iPhone app, so that earshot appears
+The iPhone app now has a share extension (step 24v), so that earshot appears
 in the share sheet for a link. The extension and the app share a small
 folder (an App Group) and the earmark token (a Keychain group). Register
-them once, before step 24v is built. Nothing here sends meeting data
-anywhere. `<prefix>` is your `EARSHOT_BUNDLE_ID_PREFIX` from
+them once, before you build or archive the iPhone app from step 24v on.
+Nothing here sends meeting data anywhere. `<prefix>` is your `EARSHOT_BUNDLE_ID_PREFIX` from
 `apps/local.xcconfig`; your Team ID is on developer.apple.com > Account >
 Membership.
 
@@ -195,10 +198,17 @@ You need the Account Holder or Admin role.
    profiles do not appear in the portal: Xcode makes new ones the first
    time it builds step 24v's targets. If you ever made a profile by hand
    for `<prefix>.earshot.ios`, Profiles will show it as Invalid after step
-   2: select it, Edit, Save, and download it again in Xcode.
+   2: select it, Edit, Save, and download it again in Xcode. Xcode makes a
+   profile for each of the two targets; if Signing & Capabilities says a
+   profile lacks App Groups, repeat step 2 or 3, then build again.
 6. **Check.** Identifiers lists `<prefix>.earshot.ios` and
    `<prefix>.earshot.ios.share`, each with App Groups enabled and
    `group.<prefix>.earshot.ios` assigned, and the App Groups list shows the
    group. Then tell the main session "G8 done".
+
+7. **earshot in the share sheet.** In Safari tap Share. If earshot is not in
+   the row of apps, scroll to More and turn it on (or add it to Favorites).
+   Open earshot once after installing the update: until it has been opened,
+   the extension says "Open earshot first, then share the link again."
 
 Do not add iCloud, Push Notifications or any other capability to either ID.

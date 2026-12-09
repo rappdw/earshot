@@ -2,7 +2,7 @@
 
 Run as `python3 -I apps/ci/apple_config.py` with one of:
   --check [--root DIR]                     scan the tracked configuration
-  --check-manifest FILE --platform P       check a privacy manifest (iOS, macOS)
+  --check-manifest FILE --platform P       check a privacy manifest (iOS, iOSShare, macOS)
   --signed-entitlements FILE --source FILE [--bundle-id ID]
                                            compare signed entitlements to the file
   --strip-keychain-group FILE --out FILE   write FILE without keychain-access-groups
@@ -24,7 +24,11 @@ names those services fails too. It also fails when a Capture Spike name, the
 Shared/Sources outside `#if DEBUG`, so Release builds hold no developer-only UI.
 --check also requires the Mac entitlements to hold keychain-access-groups with
 exactly the app's own group, $(AppIdentifierPrefix) followed by EarshotMac's
-bundle id from project.yml, and refuses it in the iPhone file.
+bundle id from project.yml. The iPhone app and its share extension each hold
+exactly two entitlements and no other: keychain-access-groups with the iPhone
+app's own group ($(AppIdentifierPrefix) followed by EarshotiOS's bundle id) and
+com.apple.security.application-groups with "group." followed by that bundle id
+(step 24v).
 --strip-keychain-group refuses a source without the sandbox and an --out inside
 the repository; check-apple.sh signs its ad-hoc Release Mac build from that
 copy, because Xcode 27 will not sign keychain-access-groups without a
@@ -54,7 +58,9 @@ FORBIDDEN_SETTINGS = re.compile(
     r"|ENABLE_RESOURCE_ACCESS_\w+|ENABLE_FILE_ACCESS_\w+|SystemCapabilities)\b"
     r"|^\s*(entitlements|capabilities|info)\s*:", re.M)
 ALLOWED_ENTITLEMENTS = {
+    # The iPhone's two groups are checked by value, below; nothing else is allowed.
     "iOS": frozenset(),
+    "iOSShare": frozenset(),
     "macOS": frozenset({
         "com.apple.security.app-sandbox",
         "com.apple.security.network.client",
@@ -64,10 +70,13 @@ ALLOWED_ENTITLEMENTS = {
     }),
 }
 ENTITLEMENT_FILES = {"iOS": "iOS/Support/EarshotiOS.entitlements",
+                     "iOSShare": "iOS/Support/EarshotShare.entitlements",
                      "macOS": "macOS/Support/EarshotMac.entitlements"}   # relative to apps/
 MANIFESTS = {"iOS": "iOS/App/PrivacyInfo.xcprivacy",
+             "iOSShare": "iOS/Share/PrivacyInfo.xcprivacy",
              "macOS": "macOS/App/PrivacyInfo.xcprivacy"}
-MANIFEST_REASONS = {"iOS": {"C617.1"}, "macOS": {"C617.1", "3B52.1"}}
+MANIFEST_REASONS = {"iOS": {"C617.1"}, "iOSShare": {"C617.1"}, "macOS": {"C617.1", "3B52.1"}}
+IOS_PLATFORMS = ("iOS", "iOSShare")
 IGNORED_PATHS = ["apps/local.xcconfig", "apps/Earshot.xcodeproj/project.pbxproj",
                  "apps/.tools/xcodegen", "apps/DerivedData/x"]
 SIGNED_EXTRA_ALLOWED = frozenset({"com.apple.security.get-task-allow"})
@@ -81,8 +90,10 @@ DEBUG_BINARY_MARKER = b"CaptureSpikeView"
 
 SANDBOX = "com.apple.security.app-sandbox"
 KEYCHAIN_GROUPS = "keychain-access-groups"
+APP_GROUPS = "com.apple.security.application-groups"
 APP_ID_PREFIX = "$(AppIdentifierPrefix)"
 MAC_TARGET = "EarshotMac"
+IOS_TARGET = "EarshotiOS"
 SIGNED_TEAM_PREFIX = re.compile(r"^(?:[A-Z0-9]{10}\.)?$")   # "" or "ABCDE12345."
 SIGNED_APP_ID = "com.apple.application-identifier"
 SIGNED_TEAM_ID = "com.apple.developer.team-identifier"
@@ -197,6 +208,13 @@ def mac_keychain_group(project_yml: str) -> str | None:
     """APP_ID_PREFIX + target_bundle_id(project_yml, MAC_TARGET), or None."""
     bundle_id = target_bundle_id(project_yml, MAC_TARGET)
     return None if bundle_id is None else APP_ID_PREFIX + bundle_id
+
+
+def ios_groups(project_yml: str) -> tuple[str, str] | None:
+    """(keychain group, app group) of the iPhone app: APP_ID_PREFIX + the bundle id
+    of IOS_TARGET, and "group." + the bundle id. None when the bundle id is missing."""
+    bundle_id = target_bundle_id(project_yml, IOS_TARGET)
+    return None if bundle_id is None else (APP_ID_PREFIX + bundle_id, "group." + bundle_id)
 
 
 def without_keychain_group(source: dict) -> tuple[dict, list[str]]:
@@ -366,6 +384,9 @@ def check_tree(root: Path, use_git: bool = True) -> list[str]:
     project_yml = _read(apps / "project.yml") if (apps / "project.yml").is_file() else ""
     if not project_yml:
         problems.append("apps/project.yml: missing")
+    ios = ios_groups(project_yml)
+    if ios is None:
+        problems.append(f"apps/project.yml: cannot find {IOS_TARGET}'s PRODUCT_BUNDLE_IDENTIFIER")
     for platform, rel in ENTITLEMENT_FILES.items():
         path = apps / rel
         if not path.is_file():
@@ -382,6 +403,14 @@ def check_tree(root: Path, use_git: bool = True) -> list[str]:
                               and isinstance(value[0], str) and value[0] == want):
                         problems.append(f"apps/{rel}: {KEYCHAIN_GROUPS} must be exactly "
                                         f"['{want}'] (the app's own group)")
+                elif platform in IOS_PLATFORMS and key in (KEYCHAIN_GROUPS, APP_GROUPS):
+                    if ios is None:
+                        continue
+                    want = ios[0] if key == KEYCHAIN_GROUPS else ios[1]
+                    if not (isinstance(value, list) and len(value) == 1
+                            and isinstance(value[0], str) and value[0] == want):
+                        problems.append(f"apps/{rel}: {key} must be exactly "
+                                        f"['{want}'] (the iPhone app's group)")
                 elif key not in ALLOWED_ENTITLEMENTS[platform]:
                     problems.append(f"apps/{rel}: entitlement {key} is not allowed for {platform}")
                 elif value is not True:
@@ -389,6 +418,11 @@ def check_tree(root: Path, use_git: bool = True) -> list[str]:
             if platform == "macOS" and KEYCHAIN_GROUPS not in data:
                 problems.append(f"apps/{rel}: {KEYCHAIN_GROUPS} is missing (the Mac app needs its own "
                                 "group so Xcode embeds a provisioning profile)")
+            if platform in IOS_PLATFORMS:
+                for key in (KEYCHAIN_GROUPS, APP_GROUPS):
+                    if key not in data:
+                        problems.append(f"apps/{rel}: {key} is missing (the iPhone app and its "
+                                        "share extension each need the iPhone app's group)")
             if platform == "macOS" and data.get(SANDBOX) is not True:
                 problems.append(f"apps/{rel}: {SANDBOX} must be true (the Mac app must be sandboxed)")
         if not re.search(r"^\s*CODE_SIGN_ENTITLEMENTS:\s*" + re.escape(rel) + r"\s*$", project_yml, re.M):
@@ -466,7 +500,7 @@ def main(argv=None) -> int:
     ap.add_argument("--check", action="store_true")
     ap.add_argument("--root", type=Path, default=ROOT)
     ap.add_argument("--check-manifest", metavar="FILE", type=Path)
-    ap.add_argument("--platform", choices=["iOS", "macOS"])
+    ap.add_argument("--platform", choices=["iOS", "iOSShare", "macOS"])
     ap.add_argument("--signed-entitlements", metavar="FILE", type=Path)
     ap.add_argument("--strip-keychain-group", metavar="FILE", type=Path)
     ap.add_argument("--out", metavar="FILE", type=Path)

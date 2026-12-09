@@ -2150,3 +2150,67 @@ the Spark at contract 1.5. Console open with a filter on subsystem
       test install at it and add a link. → "This earmark cannot transcribe
       links yet. Update earmark, then tap Retry."; earmark's log shows no
       `POST /v1/links`.
+
+## Step 24t: End-of-call prompt
+
+Run with a TestFlight Mac build made after step 24t was merged. Zoom and
+Microsoft Teams installed, a second person or device to join calls,
+notifications for earshot allowed with style Alerts (System Settings >
+Notifications > earshot), Console filtered on subsystem `earshot` with Info
+messages. Delete the meetings afterwards.
+
+- [ ] **T1. Zoom, Record before joining, muted.** Call, title "Zoom end",
+      Record, then join a Zoom meeting. → Console shows "call audio look,
+      other process objects N" with N greater than 0. Mute in Zoom and stay
+      muted for a minute while the other side talks, then stays silent for
+      30 s. → No question. Note whether the menu bar's microphone indicator
+      stayed on while muted, and report it. Unmute, talk, leave the
+      meeting (Zoom stays open). → Within about 10 to 14 s the menu window
+      shows "The call seems to have ended. Stop the recording?" with Stop
+      and Keep Recording, and a notification "The call seems to have
+      ended" appears with the same two actions. Console: "call end asked,
+      call apps seen <n>". Click Stop in the notification. → The recording
+      saves as with the Stop button; `meeting.json` `stop_reason` is
+      `manual`; the notification is gone from Notification Center.
+- [ ] **T2. Teams, the same.** Repeat all of T1 with Microsoft Teams:
+      Record before joining, muted for a minute with the other side
+      talking and then silent for 30 s (no question), then unmute, talk
+      and leave the meeting (the question within about 10 to 14 s), then
+      Stop in the notification. Report whether a question came while
+      muted.
+- [ ] **T3. Keep Recording, once with Zoom and once with Teams.** In a
+      call recording with Zoom, leave the meeting, wait for the question,
+      click Keep Recording in the menu window. → The line and the
+      notification go; the recording runs. Wait a minute. → No question.
+      Join a meeting again, then leave. → The question comes again 10 to
+      14 s later. Stop with the menu window's Stop under the question. →
+      Saved, `stop_reason` `manual`. Then the same with Microsoft Teams.
+- [ ] **T4. Answer from Notification Center.** Get the question, let the
+      banner go, open Notification Center and choose Keep Recording (under
+      Options if shown as a banner). → The menu window's line goes, the
+      recording runs. Report how the actions were shown.
+- [ ] **T5. Rejoin before answering.** Leave, wait for the question, join
+      again without answering. → Within about 2 s of the call app taking
+      the microphone the line goes from the menu window and the
+      notification from Notification Center. Console: "call end question
+      withdrawn".
+- [ ] **T6. Notifications off.** Turn off earshot's notifications, repeat
+      leaving a call. → The menu window asks; no notification. Turn them
+      back on.
+- [ ] **T7. Stop or quit with a question open.** Get the question; press
+      the main Stop (or Quit earshot). → The notification is gone from
+      Notification Center.
+- [ ] **T8. Browser call and no call.** Record a call held in a browser tab
+      while another tab plays music; end the call. → A question either
+      comes after the music stops for 10 s or not at all; report which.
+      Record 2 minutes in Call mode with no call app open, and a recording
+      in person during a call. → No question in either. In Console over
+      T1 to T8: no app name, bundle ID or process number; the only call-end
+      lines are "call end asked, call apps seen <n>", "call end question
+      withdrawn", "call end watch rearmed", "call end answer
+      <stop|keep|ignored>".
+- [ ] **T9. Cost.** During a 10-minute call recording, Activity Monitor's
+      CPU for earshot. → Under 2 % on average, about what it was before
+      this step.
+- [ ] **T10. Step 24w unchanged.** Repeat 24w's W1. → The same result as
+      before this step.

@@ -479,6 +479,22 @@ Pinned by step 19 (Mac recording):
   has looked at other apps, it is also posted as a notification when
   notifications are allowed. It is not written anywhere, and in-person
   recordings never show it. EarshotCore's `MacRecorder` decides it.
+- **End-of-call question (Mac, step 24t).** During a call, earshot looks at
+  Core Audio's process objects about every 2 s for the whole recording
+  (the same look as step 24w, one read serving both). Every process other
+  than earshot's that runs microphone input, at Start or later, is
+  watched. When every watched process has, for 10 s, neither input nor
+  output running (one that has quit counts), the menu window shows "The
+  call seems to have ended. Stop the recording?" with Stop and Keep
+  Recording, and, when notifications are allowed, a notification with the
+  same two actions. Stop stops the recording as the Stop button does;
+  Keep Recording or no answer leaves it running. A process taking a
+  microphone again withdraws the question from both places. After Keep
+  Recording, earshot asks again only after a microphone has been taken
+  again and that has ended in turn. It never asks in person or when no
+  other process ran input. Process ids are held in memory for the
+  recording only; the only log lines are fixed words and counts.
+  EarshotCore's `CallEndWatch` decides it.
 - **`meeting.json` on the Mac.** Written when capture has started: `profile`
   `mac`, `mode` `call` or `in-person`, a call's `far_device` is
   `System audio` and `near_device` the microphone's name (after a switch, the
@@ -941,6 +957,10 @@ Pinned by step 12:
   - Automatic after "No call microphone found";
   - any choice while the near channel is silent (the silence warning,
     4.3).
+
+  Step 24t's end-of-call question shares these looks and makes them
+  throughout a call (4.3); the follower still acts only in the cases
+  above.
 
   A look is the same read as at Start. The rules are EarshotCore's
   `CallMicrophoneFollower`:
@@ -2025,7 +2045,9 @@ copies it into place from the Mac when it changes.
   operator could read them. Accepted for family use. The apps delete each job
   from earmark once its results are on the device.
 - **No auto-stop.** A forgotten recording runs until stopped. The menu-bar
-  indicator and the iPhone's recording indicator are the safeguards.
+  indicator and the iPhone's recording indicator are the safeguards. During a call,
+  earshot asks whether to stop once the call seems to have ended (step
+  24t); it still never stops on its own.
 - **Two toolchains.** EarshotCore must compile with Swift 6.0 on Linux and
   with Xcode's compiler (26 on CI's runner, 27 on the operator's Mac). The package's tools version stays at 6.0.
 - **CI is the first compiler the app layer meets.** A red macOS job caused by

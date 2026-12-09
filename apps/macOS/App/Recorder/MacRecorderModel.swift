@@ -24,6 +24,20 @@ struct MicrophoneDevices {
     var defaultUID: String?
 }
 
+/// How the model reaches notifications for the end-of-call question.
+struct CallEndNotifier: Sendable {
+    /// Category, delegate, and clearing a leftover notification.
+    var prepare: @Sendable () async -> Void
+    var post: @Sendable (_ questionID: String) async -> Void
+    var withdraw: @Sendable () async -> Void
+
+    static let none = CallEndNotifier(prepare: {}, post: { _ in }, withdraw: {})
+    static let system = CallEndNotifier(
+        prepare: { await MacNotifications.prepareCallEnd() },
+        post: { await MacNotifications.post(callEndQuestion: $0) },
+        withdraw: { MacNotifications.withdrawCallEnd() })
+}
+
 /// State and actions behind the menu-bar item. The decisions are in EarshotCore;
 /// capture start, stop, finishing and delivery run off the main actor.
 @MainActor @Observable
@@ -41,6 +55,10 @@ final class MacRecorderModel {
     /// Explicit choice, near silent, another app on a different microphone: the
     /// microphone the "Switch to" button names. nil when there is no offer.
     private(set) var microphoneOfferName: String?
+    /// CallEndText.line while an end-of-call question is open, else nil.
+    private(set) var callEndQuestionText: String?
+    /// The open end-of-call question's id, else nil.
+    private(set) var callEndQuestionID: String?
     private(set) var microphoneSnapshot = MicrophoneDevices(devices: [], defaultUID: nil)
     private(set) var microphoneChoice: MicrophoneChoice
     /// The menu's microphone line; follows the form's mode.
@@ -73,6 +91,7 @@ final class MacRecorderModel {
     private let requestMicrophone: @MainActor () async -> Void
     private let devices: @MainActor () -> MicrophoneDevices
     private let notifySilence: @Sendable (MacRecordingWarning) async -> Void
+    private let callEndNotifier: CallEndNotifier
 
     private struct PendingStop {
         let reason: RecordingStopReason
@@ -84,6 +103,10 @@ final class MacRecorderModel {
     @ObservationIgnored private var stopTask: Task<Void, Never>?
     @ObservationIgnored private(set) var silenceNotifyTask: Task<Void, Never>?
     @ObservationIgnored private(set) var followTask: Task<Void, Never>?
+    /// The last notification work for the end-of-call question; each piece waits for the one before.
+    @ObservationIgnored private(set) var callEndNotifyTask: Task<Void, Never>?
+    /// The question id a notification was last posted for, nil when none stands.
+    @ObservationIgnored private var postedCallEndID: String?
     @ObservationIgnored private var deliveryTask: Task<Void, Never>?
     @ObservationIgnored private var deliverAgain = false
     @ObservationIgnored private var orphanNoticeShown = false
@@ -109,6 +132,10 @@ final class MacRecorderModel {
     @ObservationIgnored var followTicksEnabled = true
     /// The silence notifications a test model recorded instead of posting.
     @ObservationIgnored var silenceBox: SilenceNotificationBox?
+    /// The clock of a test model; a test moves it forward.
+    @ObservationIgnored var testClock: TestClock?
+    /// What the test model's end-of-call notifier did.
+    @ObservationIgnored var callEndBox: CallEndNotificationBox?
     #endif
 
     /// The record panel's line for the selected Save to destination, or nil.
@@ -143,7 +170,8 @@ final class MacRecorderModel {
          microphonePermission: @escaping @MainActor () -> MicrophonePermission,
          requestMicrophone: @escaping @MainActor () async -> Void,
          devices: @escaping @MainActor () -> MicrophoneDevices,
-         notifySilence: @escaping @Sendable (MacRecordingWarning) async -> Void = { _ in }) {
+         notifySilence: @escaping @Sendable (MacRecordingWarning) async -> Void = { _ in },
+         callEndNotifier: CallEndNotifier = .none) {
         self.recorder = recorder
         self.staging = staging
         self.encoder = encoder
@@ -158,6 +186,7 @@ final class MacRecorderModel {
         self.requestMicrophone = requestMicrophone
         self.devices = devices
         self.notifySilence = notifySilence
+        self.callEndNotifier = callEndNotifier
         self.form = RecorderForm.initial(settings: StoredConfiguration.settings(in: preferences))
         self.microphoneChoice = MicrophoneChoice.load(from: preferences)
     }
@@ -183,8 +212,12 @@ final class MacRecorderModel {
                 let defaultUID = CoreAudioHAL.defaultInputDevice().flatMap { try? CoreAudioHAL.deviceUID($0) }
                 return MicrophoneDevices(devices: CoreAudioHAL.allDevices(), defaultUID: defaultUID)
             },
-            notifySilence: { await MacNotifications.post(silence: $0) })
+            notifySilence: { await MacNotifications.post(silence: $0) },
+            callEndNotifier: .system)
         relay.set(model)
+        MacNotifications.callEndAnswerHandler = { [weak model] action, id in
+            Task { await model?.notificationAnswered(actionIdentifier: action, questionID: id) }
+        }
         app.onMeetingsFolderAvailable = { [weak model] in
             Task { await model?.deliverPass() }
         }
@@ -289,6 +322,8 @@ final class MacRecorderModel {
         microphoneNoticeText = nil
         silenceWarningText = nil
         microphoneOfferName = nil
+        callEndQuestionText = nil
+        callEndQuestionID = nil
         eventNotice = nil
         pendingStop = nil
         var permission = microphonePermission()
@@ -326,6 +361,10 @@ final class MacRecorderModel {
         case .success:
             microphoneNoticeText = recorder.status().microphoneNotice?.message
             activity = .recording(elapsedSeconds: 0)
+            if request.mode == .call {
+                let notifier = callEndNotifier
+                enqueueCallEndWork { await notifier.prepare() }
+            }
             startPolling()
         }
         // A stop that was asked for while the capture was starting.
@@ -345,12 +384,18 @@ final class MacRecorderModel {
                 try? await Task.sleep(for: .milliseconds(500))
                 guard !Task.isCancelled, let self else { return }
                 ticks += 1
-                self.pollOnce(checkInputs: ticks % 2 == 0)
-                // Every 4th tick: about every MacRecorder.followIntervalSeconds.
-                if ticks % (MacRecorder.followIntervalSeconds * 2) == 0, self.followsOnTick {
-                    self.startFollowIfIdle()
-                }
+                self.pollTick(ticks, watching: self.followsOnTick)
             }
+        }
+    }
+
+    /// The poll loop's body: tick `ticks` polls, checks inputs on even ticks
+    /// and, when `watching`, starts a look every 4th tick (about every
+    /// MacRecorder.followIntervalSeconds).
+    func pollTick(_ ticks: Int, watching: Bool) {
+        pollOnce(checkInputs: ticks % 2 == 0)
+        if watching, ticks % (MacRecorder.followIntervalSeconds * 2) == 0 {
+            startFollowIfIdle()
         }
     }
 
@@ -362,13 +407,14 @@ final class MacRecorderModel {
         #endif
     }
 
-    /// Asks the recorder to look at other apps' microphones (and switch) off the
-    /// main actor. One look at a time; the recorder decides whether to read the HAL.
+    /// Asks the recorder to look at other apps' audio (to follow the microphone
+    /// and to watch for the call's end) off the main actor. One look at a time;
+    /// the recorder decides whether to read the HAL.
     func startFollowIfIdle() {
         guard followTask == nil, case .recording = activity else { return }
         let recorder = self.recorder
         followTask = Task { [weak self] in
-            await Task.detached { recorder.followCallMicrophone() }.value
+            await Task.detached { recorder.watchCall() }.value
             guard !Task.isCancelled, let self else { return }
             self.followTask = nil
             self.pollOnce(checkInputs: false)
@@ -393,12 +439,71 @@ final class MacRecorderModel {
             silenceWarningText = warning
             microphoneNoticeText = status.microphoneNotice?.message
             microphoneOfferName = status.microphoneOffer
+            applyCallEndQuestion(status.callEndQuestion)
             if let silence = recorder.takeSilenceNotification() {
                 let notify = notifySilence
                 silenceNotifyTask = Task { await notify(silence) }
             }
         }
         if checkInputs { recorder.checkInputs() }
+    }
+
+    // MARK: End-of-call question
+
+    /// Runs `work` after the notification work already queued, so a withdrawal
+    /// never overtakes the post it withdraws.
+    private func enqueueCallEndWork(_ work: @escaping @Sendable () async -> Void) {
+        let previous = callEndNotifyTask
+        callEndNotifyTask = Task {
+            await previous?.value
+            await work()
+        }
+    }
+
+    /// Shows the recorder's open question, and posts or withdraws its notification.
+    private func applyCallEndQuestion(_ id: String?) {
+        callEndQuestionID = id
+        callEndQuestionText = id == nil ? nil : CallEndText.line
+        guard id != postedCallEndID else { return }
+        let notifier = callEndNotifier
+        if postedCallEndID != nil {
+            enqueueCallEndWork { await notifier.withdraw() }
+        }
+        if let id {
+            enqueueCallEndWork { await notifier.post(id) }
+        }
+        postedCallEndID = id
+    }
+
+    /// Menu "Stop" under the question: stops as the Stop button does.
+    func callEndStopTapped() async {
+        guard case .recording = activity, let id = callEndQuestionID else { return }
+        await apply(.stop, questionID: id)
+    }
+
+    /// Menu "Keep Recording".
+    func callEndKeepTapped() {
+        guard case .recording = activity, let id = callEndQuestionID else { return }
+        _ = recorder.answerCallEnd(.keep, questionID: id)
+        pollOnce(checkInputs: false)
+    }
+
+    /// A notification action. The default and dismiss actions are not answers.
+    func notificationAnswered(actionIdentifier: String, questionID: String) async {
+        guard let answer = CallEndAnswer(actionIdentifier: actionIdentifier) else { return }
+        await apply(answer, questionID: questionID)
+    }
+
+    private func apply(_ answer: CallEndAnswer, questionID: String) async {
+        let outcome = recorder.answerCallEnd(answer, questionID: questionID)
+        switch outcome {
+        case .stopRecording:
+            await stopTapped()
+        case .keptRecording:
+            pollOnce(checkInputs: false)
+        case .ignored:
+            break
+        }
     }
 
     // MARK: Stop
@@ -463,6 +568,14 @@ final class MacRecorderModel {
         case .notRecording:
             logger.info("stop found no recording")
         }
+        callEndQuestionText = nil
+        callEndQuestionID = nil
+        if postedCallEndID != nil {
+            postedCallEndID = nil
+            let notifier = callEndNotifier
+            enqueueCallEndWork { await notifier.withdraw() }
+        }
+        await callEndNotifyTask?.value
         await deliverPass()
         form.recordingEnded()
         microphoneNoticeText = nil

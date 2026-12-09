@@ -50,6 +50,70 @@ final class MacNotifications: NSObject, UNUserNotificationCenterDelegate, @unche
         try? await center.add(request)
     }
 
+    // MARK: End-of-call question (step 24t)
+
+    /// Registers the call-end category and the delegate, and removes a call-end
+    /// notification left from an earlier run. Never asks for permission.
+    nonisolated static func prepareCallEnd() async {
+        let center = UNUserNotificationCenter.current()
+        center.delegate = shared
+        let stop = UNNotificationAction(identifier: CallEndText.stopActionID, title: CallEndText.stopButton,
+                                        options: [])
+        let keep = UNNotificationAction(identifier: CallEndText.keepActionID, title: CallEndText.keepButton,
+                                        options: [])
+        let category = UNNotificationCategory(identifier: CallEndText.categoryID, actions: [stop, keep],
+                                              intentIdentifiers: [], options: [])
+        center.setNotificationCategories([category])
+        withdrawCallEnd()
+    }
+
+    /// Posts the question when notifications are allowed (the same check as
+    /// above). Never asks for permission. The fixed identifier makes a second
+    /// question replace the first.
+    nonisolated static func post(callEndQuestion questionID: String) async {
+        let center = UNUserNotificationCenter.current()
+        center.delegate = shared
+        let settings = await center.notificationSettings()
+        switch settings.authorizationStatus {
+        case .authorized, .provisional:
+            break
+        default:
+            return
+        }
+        let content = UNMutableNotificationContent()
+        content.title = CallEndText.notificationTitle
+        content.body = CallEndText.notificationBody
+        content.categoryIdentifier = CallEndText.categoryID
+        content.userInfo = [CallEndText.questionKey: questionID]
+        let request = UNNotificationRequest(identifier: CallEndText.notificationID, content: content, trigger: nil)
+        try? await center.add(request)
+    }
+
+    /// Removes the call-end notification, delivered or pending.
+    nonisolated static func withdrawCallEnd() {
+        let center = UNUserNotificationCenter.current()
+        center.removeDeliveredNotifications(withIdentifiers: [CallEndText.notificationID])
+        center.removePendingNotificationRequests(withIdentifiers: [CallEndText.notificationID])
+    }
+
+    /// Set by MacRecorderModel.live; receives (actionIdentifier, questionID).
+    @MainActor static var callEndAnswerHandler: (@MainActor (String, String) -> Void)?
+
+    @MainActor static func deliverCallEndAnswer(actionIdentifier: String, questionID: String) {
+        callEndAnswerHandler?(actionIdentifier, questionID)
+    }
+
+    /// An action chosen on the call-end notification. Other notifications are
+    /// left alone. Only strings cross to the main actor.
+    func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                didReceive response: UNNotificationResponse) async {
+        let action = response.actionIdentifier
+        let category = response.notification.request.content.categoryIdentifier
+        let id = response.notification.request.content.userInfo[CallEndText.questionKey] as? String
+        guard category == CallEndText.categoryID, let id else { return }
+        await Self.deliverCallEndAnswer(actionIdentifier: action, questionID: id)
+    }
+
     /// Asks for permission once: only while the answer is still undecided.
     nonisolated static func askOnce() async {
         let center = UNUserNotificationCenter.current()

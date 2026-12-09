@@ -75,6 +75,15 @@ struct RecorderMenuView: View {
                         Task { await recorder.useOfferedMicrophone() }
                     }
                 }
+                if let text = recorder.callEndQuestionText {
+                    Text(text)
+                        .font(.footnote)
+                        .fixedSize(horizontal: false, vertical: true)
+                    HStack {
+                        Button(CallEndText.stopButton) { Task { await recorder.callEndStopTapped() } }
+                        Button(CallEndText.keepButton) { recorder.callEndKeepTapped() }
+                    }
+                }
                 Button("Stop") { Task { await recorder.stopTapped() } }
                     .disabled(!recorder.canStop)
             }

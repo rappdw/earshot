@@ -60,7 +60,7 @@ the planner's job, written to `apps/steps/NN-<slug>.md`.
 | 24s | Move a context's earlier meetings | 24r2 | done |
 | 24u | Links: earmark client and iPhone library item | 24q, G7 | done |
 | 24v | iPhone share extension | 24u, G8 | todo |
-| 24t | End-of-call prompt | 24w | todo |
+| 24t | End-of-call prompt | 24w | done |
 | 25 | Retire the command-line tool | 23, 24c, G5 | todo |
 
 Status is `todo` or `done`. A step is ready when it is `todo` and everything it

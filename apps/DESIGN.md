@@ -31,7 +31,10 @@ earmark.
    to the configured earmark and stay on the device otherwise. No iCloud
    (Drive, CloudKit, Keychain sync, backup), no analytics, no crash reporting,
    no third-party service. Apple receives the app binary through TestFlight
-   and nothing else.
+   and nothing else. A link shared to earmark is sent only to earmark.
+   earmark then fetches the audio from the link's host, so that host sees
+   the Spark's address. *(The last two sentences were added by the operator
+   on 2026-12-08 with step 24u.)*
 2. **Audience.** The operator plus a few family members, personal use. They
    share the operator's earmark and reach it over the operator's WireGuard.
 3. **Per-person tokens.** Each person has their own earmark token, issued and

@@ -60,6 +60,7 @@ the planner's job, written to `apps/steps/NN-<slug>.md`.
 | 24s | Move a context's earlier meetings | 24r2 | done |
 | 24u | Links: earmark client and iPhone library item | 24q, G7 | done |
 | 24v | iPhone share extension | 24u, G8 | todo |
+| 24t | End-of-call prompt | 24w | todo |
 | 25 | Retire the command-line tool | 23, 24c, G5 | todo |
 
 Status is `todo` or `done`. A step is ready when it is `todo` and everything it
@@ -2085,6 +2086,66 @@ in the shared Keychain group, `apps/ci/apple_config.py` and its tests,
 - App test code does not import EarshotCore (DEBUG seams only).
 - `make check` passes. `apps/LIVE-CHECKLIST.md` gains a "Step 24v" section
   with the device checks, and `apps/RELEASE.md` covers the extra target.
+
+## Step 24t: End-of-call prompt
+
+Added by the main session on 2026-12-09. The operator asked on 2026-12-08:
+"is it at all possible to hook meeting end from Teams, Zoom, etc. It would
+be ideal to pop up a prompt to end the recording as the meeting ends". The
+operator chose the same day that this step is briefed on the two-signal
+design below when the microphone-indicator check in Zoom and Teams has not
+been reported, which is the case, and that it runs after the links steps;
+step 24v is waiting on gate G8, so this step goes first.
+
+**Finding.** Zoom and Teams give no local signal that a meeting has ended;
+their own events are cloud webhooks, which decision 1 rules out. earshot can
+already see, through Core Audio, which other apps are using a microphone or
+playing audio: step 24n reads it at Start, and step 24w looks again every 2
+seconds while one of its rules could act.
+
+**Goal.** When the call a Mac recording was capturing appears to have ended,
+earshot asks whether to stop. It never stops a recording by itself.
+
+**Build.** EarshotCore (the rule that decides a call has ended, the texts),
+the Mac recorder model, the menu window and notifications, tests,
+`apps/DESIGN.md` (section 4) and `apps/LIVE-CHECKLIST.md`.
+
+**Acceptance.**
+- Call mode only. While it records, earshot notes the other apps that hold
+  a microphone, whether they held it at Start or took it later.
+- The call is taken as ended when, for a time the planner picks and
+  justifies (about 10 seconds), every such app has neither a microphone in
+  use nor audio playing. An app that has quit counts as ended. Using both
+  signals means an app that lets go of the microphone while muted does not
+  end the call as long as it still plays the call's audio.
+- earshot then asks, in two places: a notification with Stop and Keep
+  Recording, and the same line with the same two buttons in the menu
+  window. When notifications are not allowed, the menu window still asks.
+- Stop ends the recording exactly as the Stop button does. Keep Recording,
+  or no answer, leaves it recording. Nothing in this step stops a recording
+  without the user's action (DESIGN decision 11 dropped auto-stop and this
+  does not bring it back).
+- If a call app takes a microphone again before the user answers, the
+  question is withdrawn in both places.
+- After Keep Recording, earshot asks again only when a call app has taken a
+  microphone again and that call has ended in turn.
+- No question is asked when no other app held a microphone at any time
+  during the recording, and none for an in-person recording.
+- One watcher serves this step and step 24w. The planner says how often it
+  looks for this step's purpose, what it costs, and that it stops when the
+  recording stops. Step 24w's behaviour is unchanged.
+- What other apps are doing is held in memory for the decision only, as
+  steps 24n and 24w say: never stored, never logged beyond counts, and the
+  question does not name an app.
+- The files of the recording are not affected until the user stops.
+- The iPhone is unchanged.
+- No new entitlement, no new dependency.
+- App test code does not import EarshotCore (DEBUG seams only).
+- `make check` passes. `apps/LIVE-CHECKLIST.md` gains a "Step 24t" section
+  with the device checks, including, for Zoom and for Teams: staying muted
+  for a minute during a call asks nothing; leaving the call asks within a
+  few seconds of the chosen time; Record pressed before joining; and Keep
+  Recording.
 
 ## Step 25: Retire the command-line tool
 

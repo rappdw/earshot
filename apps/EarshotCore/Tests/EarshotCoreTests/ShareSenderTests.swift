@@ -72,6 +72,15 @@ struct ShareSenderTests {
         #expect(rig.sink.entries.map(\.message) == ["shared link sent"])
     }
 
+    @Test func paddedLinkIsSentTrimmed() async throws {
+        let rig = try Rig(); defer { rig.cleanup() }
+        rig.transport.enqueue(JobScript.accepted(TestEnv.jobID))
+        let outcome = await rig.share(" \(Self.link)\n")
+        #expect(outcome == .sent)
+        let request = try #require(rig.transport.requests.first)
+        #expect(try body(request)["url"] as? String == Self.link)
+    }
+
     @Test func sharedAtIsTheClockInWholeSeconds() async throws {
         let rig = try Rig(); defer { rig.cleanup() }
         rig.clock.advance(by: 0.75)

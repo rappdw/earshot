@@ -2049,12 +2049,27 @@ share extension.
   photo, a file, text alone, or two or more web links. The rule sees type
   identifiers only, not the link's scheme, so a single non-file URL of
   another scheme (`mailto:`) is offered and then answered with the "no
-  link" text.
-- **What it does.** It takes the one `http` or `https` link among the items
-  (`ShareLinkChoice`, step 24y): it loads a URL only from attachments that
-  are web links by the rule above, never loads an image, a file or any
-  other item, and with no such link, or more than one, shows the "no link"
-  text. The order of the items does not matter. It checks the link
+  link" text and its report.
+- **What it does.** It takes the first link among the items that passes
+  4.17's check (`ShareLinkChoice` and `ShareReceived`, changed by step 24z). In
+  the order the host hands them over, it tries each attachment that
+  `NSItemProvider` says can load a `URL` (`canLoadObject(ofClass:)`),
+  loads it as a `URL` value and nothing else, and stops at the first
+  value `LinkAddress.check` accepts, the same and only test the sender
+  applies; a URL that fails it (a file, `mailto:`) is dropped and the file
+  is never opened. It does not ask
+  `hasItemConformingToTypeIdentifier`. A `URL` is read only from types
+  that conform to `public.url` or to text, so an image, a movie or a
+  document is never loaded. With two different web links it takes the
+  first, as step 24v did, and text padded with whitespace is taken and sent
+  trimmed. With none it shows the "no link" text and, under
+  it, a report of what it received: the number of items and attachments,
+  each attachment's registered type identifiers (cleaned and shortened),
+  and for each attachment tried "no value", or the URL's scheme only (from a
+  short list, else "other") with a reason code of the check ("accepted",
+  "empty", "too long", "not http", "space inside" or "no host"). The report never holds a link, host, path,
+  title or shared text, is at most 2000 characters, can be selected and
+  copied, is in every build, and is never logged. It checks the link
   with 4.17's rule, reads the token and the share setup (4.5), writes a
   handoff file, sends one `POST /v1/links` (no `whoami` first; a 404 means
   an earmark older than 1.5) with a 10-second request timeout, and shows

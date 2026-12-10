@@ -18,7 +18,7 @@ private enum ShareKeychain {
 final class ShareExtensionModel {
     enum Phase: Equatable {
         case sending
-        case finished(message: String, isProblem: Bool)
+        case finished(message: String, isProblem: Bool, report: String?)
     }
 
     private(set) var phase: Phase = .sending
@@ -39,37 +39,46 @@ final class ShareExtensionModel {
     }
 
     private func run() async {
-        let text = await webLinkText()
+        let received = await receive()
         let stored = await Task.detached { ShareKeychain.read() }.value
         let sender = ShareSender(inbox: SharedContainer.inbox(), clock: SystemClock(),
                                  logger: AppLogger.app("share"),
                                  protect: { folder in try DeviceFileProtection.protectFolder(folder) })
-        let outcome = await sender.share(text, setupData: stored.setup, token: stored.token,
+        let outcome = await sender.share(received.link, setupData: stored.setup, token: stored.token,
                                          transport: URLSessionTransport())
-        phase = .finished(message: outcome.message, isProblem: outcome.isProblem)
+        // The report of what was received goes on screen only when no link was found. It is
+        // never logged.
+        phase = .finished(message: outcome.message, isProblem: outcome.isProblem,
+                          report: outcome == .noLink ? received.report : nil)
     }
 
-    /// The one web link among the items, as text (DESIGN 4.18). Only attachments that are web
-    /// links by the activation rule are loaded, and only as URLs; an image, a file or text is
-    /// never loaded. The provider stays on the main actor; the completion handler is marked
-    /// @Sendable, since the system may call it on any queue, and touches only the continuation.
-    private func webLinkText() async -> String? {
-        let providers = items.compactMap { $0 as? NSExtensionItem }.flatMap { $0.attachments ?? [] }
-        let attachments = providers.map {
-            ShareAttachment(offersURL: $0.hasItemConformingToTypeIdentifier(ShareLinkChoice.urlType),
-                            offersFileURL: $0.hasItemConformingToTypeIdentifier(ShareLinkChoice.fileURLType))
-        }
-        var loaded: [String?] = []
-        for index in ShareLinkChoice.candidates(attachments) {
-            let provider = providers[index]
-            guard provider.canLoadObject(ofClass: URL.self) else { loaded.append(nil); continue }
-            let text = await withCheckedContinuation { (continuation: CheckedContinuation<String?, Never>) in
-                _ = provider.loadObject(ofClass: URL.self) { @Sendable url, _ in
-                    continuation.resume(returning: url?.absoluteString)
+    /// What the items hold and the first web link among them (DESIGN 4.18). In the order the host
+    /// hands them over, every attachment that can load a URL is loaded as a URL and nothing else,
+    /// until a link is taken. The provider stays on the main actor; the completion handler is
+    /// marked @Sendable, since the system may call it on any queue, and touches only the
+    /// continuation.
+    private func receive() async -> ShareReceived {
+        let extensionItems = items.compactMap { $0 as? NSExtensionItem }
+        var received = ShareReceived(itemCount: extensionItems.count)
+        for (index, item) in extensionItems.enumerated() {
+            for provider in item.attachments ?? [] {
+                let types = provider.registeredTypeIdentifiers
+                if received.wantsLoad && provider.canLoadObject(ofClass: URL.self) {
+                    let text = await loadURLText(provider)
+                    received.record(item: index, types: types, load: text.map(ShareLoad.url) ?? .noURL)
+                } else {
+                    received.record(item: index, types: types, load: .notTried)
                 }
             }
-            loaded.append(text)
         }
-        return ShareLinkChoice.choose(loaded)
+        return received
+    }
+
+    private func loadURLText(_ provider: NSItemProvider) async -> String? {
+        await withCheckedContinuation { (continuation: CheckedContinuation<String?, Never>) in
+            _ = provider.loadObject(ofClass: URL.self) { @Sendable url, _ in
+                continuation.resume(returning: url?.absoluteString)
+            }
+        }
     }
 }

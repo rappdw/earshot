@@ -42,7 +42,7 @@ struct ShareExtensionConfigTests {
 
     // MARK: Activation
 
-    @Test func activationRuleIsOneWebURL() throws {
+    @Test func activationRuleIsAWebLinkPredicate() throws {
         let info = try plist("iOS/Support/EarshotShare-Info.plist")
         #expect(Set(info.keys) == ["EarshotAppGroup", "NSExtension"], "no background modes, usage strings or names")
         #expect(info["UIBackgroundModes"] == nil)
@@ -53,10 +53,11 @@ struct ShareExtensionConfigTests {
         #expect(extensionInfo["NSExtensionPrincipalClass"] as? String == "$(PRODUCT_MODULE_NAME).ShareViewController")
         let attributes = try #require(extensionInfo["NSExtensionAttributes"] as? [String: Any])
         #expect(Set(attributes.keys) == ["NSExtensionActivationRule"])
-        let rule = try #require(attributes["NSExtensionActivationRule"] as? [String: Any])
-        #expect(Set(rule.keys) == ["NSExtensionActivationSupportsWebURLWithMaxCount"],
-                "not offered for text, images, movies, files or web pages")
-        #expect(rule["NSExtensionActivationSupportsWebURLWithMaxCount"] as? Int == 1)
+        let rule = try #require(attributes["NSExtensionActivationRule"] as? String, "a predicate string, not a dictionary")
+        #expect(!rule.contains("TRUEPREDICATE"), "the App Store rejects it")
+        #expect(rule.contains("\"" + ShareLinkChoice.urlType + "\""))
+        #expect(rule.contains("\"" + ShareLinkChoice.fileURLType + "\""))
+        #expect(!rule.contains("\n"))
     }
 
     @Test func principalClassExists() throws {

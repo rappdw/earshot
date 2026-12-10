@@ -3,6 +3,7 @@
 Run as `python3 -I apps/ci/apple_config.py` with one of:
   --check [--root DIR]                     scan the tracked configuration
   --check-manifest FILE --platform P       check a privacy manifest (iOS, iOSShare, macOS)
+  --check-activation-rule FILE             check a share extension Info.plist's rule
   --signed-entitlements FILE --source FILE [--bundle-id ID]
                                            compare signed entitlements to the file
   --strip-keychain-group FILE --out FILE   write FILE without keychain-access-groups
@@ -29,6 +30,10 @@ exactly two entitlements and no other: keychain-access-groups with the iPhone
 app's own group ($(AppIdentifierPrefix) followed by EarshotiOS's bundle id) and
 com.apple.security.application-groups with "group." followed by that bundle id
 (step 24v).
+--check and --check-activation-rule pin the share extension's activation rule
+exactly (step 24y): one predicate string, never TRUEPREDICATE, the only key of
+NSExtensionAttributes. The second mode reads the built extension's Info.plist,
+so a change Xcode makes to the string fails the build check.
 --strip-keychain-group refuses a source without the sandbox and an --out inside
 the repository; check-apple.sh signs its ad-hoc Release Mac build from that
 copy, because Xcode 27 will not sign keychain-access-groups without a
@@ -69,6 +74,16 @@ ALLOWED_ENTITLEMENTS = {
         "com.apple.security.files.user-selected.read-write",
     }),
 }
+SHARE_INFO_PLIST = "iOS/Support/EarshotShare-Info.plist"   # relative to apps/
+# The share extension's activation rule (step 24y, DESIGN 4.18): exactly one attachment of all
+# the extension items is a web link (registers public.url and nothing conforming to public.file-url).
+_SHARE_WEB_LINK = ('(ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.url") '
+                   'AND NOT (ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.file-url")')
+SHARE_ACTIVATION_RULE = (
+    'SUBQUERY(extensionItems, $extensionItem, SUBQUERY($extensionItem.attachments, $attachment, '
+    + _SHARE_WEB_LINK + ').@count == 1).@count == 1 AND '
+    'SUBQUERY(extensionItems, $extensionItem, SUBQUERY($extensionItem.attachments, $attachment, '
+    + _SHARE_WEB_LINK + ').@count != 0).@count == 1')
 ENTITLEMENT_FILES = {"iOS": "iOS/Support/EarshotiOS.entitlements",
                      "iOSShare": "iOS/Support/EarshotShare.entitlements",
                      "macOS": "macOS/Support/EarshotMac.entitlements"}   # relative to apps/
@@ -180,6 +195,29 @@ def check_manifest(data: dict, platform: str) -> list[str]:
     elif stamps[0] != MANIFEST_REASONS[platform]:
         problems.append(
             f"{FILE_TIMESTAMP} reasons are {sorted(stamps[0])}, expected {sorted(MANIFEST_REASONS[platform])}")
+    return problems
+
+
+def activation_rule_problems(info: dict) -> list[str]:
+    """Problems with a share extension Info.plist's activation rule (step 24y)."""
+    extension = info.get("NSExtension")
+    if not isinstance(extension, dict):
+        return ["no NSExtension dictionary"]
+    attributes = extension.get("NSExtensionAttributes")
+    if not isinstance(attributes, dict):
+        return ["no NSExtensionAttributes dictionary"]
+    problems = []
+    if set(attributes) != {"NSExtensionActivationRule"}:
+        problems.append("NSExtensionAttributes must hold only NSExtensionActivationRule")
+    rule = attributes.get("NSExtensionActivationRule")
+    if not isinstance(rule, str):
+        problems.append("NSExtensionActivationRule is not a predicate string")
+        return problems
+    if "TRUEPREDICATE" in rule:
+        problems.append("NSExtensionActivationRule holds TRUEPREDICATE")
+    if rule != SHARE_ACTIVATION_RULE:
+        problems.append("NSExtensionActivationRule is not the committed rule "
+                        "(see apple_config.SHARE_ACTIVATION_RULE)")
     return problems
 
 
@@ -443,6 +481,15 @@ def check_tree(root: Path, use_git: bool = True) -> list[str]:
         if data is not None:
             problems += [f"apps/{rel}: {m}" for m in check_manifest(data, platform)]
 
+    # 5b. the share extension's activation rule
+    share_path = apps / SHARE_INFO_PLIST
+    if not share_path.is_file():
+        problems.append(f"apps/{SHARE_INFO_PLIST}: missing")
+    else:
+        data = _load_plist(share_path, root, problems)
+        if data is not None:
+            problems += [f"apps/{SHARE_INFO_PLIST}: {m}" for m in activation_rule_problems(data)]
+
     # 6. local config
     xc = apps / "Earshot.xcconfig"
     if not xc.is_file():
@@ -500,6 +547,7 @@ def main(argv=None) -> int:
     ap.add_argument("--check", action="store_true")
     ap.add_argument("--root", type=Path, default=ROOT)
     ap.add_argument("--check-manifest", metavar="FILE", type=Path)
+    ap.add_argument("--check-activation-rule", metavar="FILE", type=Path)
     ap.add_argument("--platform", choices=["iOS", "iOSShare", "macOS"])
     ap.add_argument("--signed-entitlements", metavar="FILE", type=Path)
     ap.add_argument("--strip-keychain-group", metavar="FILE", type=Path)
@@ -516,10 +564,10 @@ def main(argv=None) -> int:
     modes = [args.check, args.check_manifest is not None,
              args.signed_entitlements is not None,
              args.strip_keychain_group is not None, args.pick_simulator,
-             args.debug_marker is not None]
+             args.debug_marker is not None, args.check_activation_rule is not None]
     if sum(modes) != 1:
         print("usage: give exactly one of --check, --check-manifest, --signed-entitlements, "
-              "--strip-keychain-group, --pick-simulator, --debug-marker",
+              "--strip-keychain-group, --pick-simulator, --debug-marker, --check-activation-rule",
               file=sys.stderr)
         return 2
     if args.bundle_id is not None and not args.bundle_id.strip():
@@ -541,6 +589,12 @@ def main(argv=None) -> int:
         data = _load_plist(args.check_manifest, args.check_manifest.parent, problems)
         if data is not None:
             problems += check_manifest(data, args.platform)
+        return _report(problems)
+    if args.check_activation_rule is not None:
+        problems = []
+        data = _load_plist(args.check_activation_rule, args.check_activation_rule.parent, problems)
+        if data is not None:
+            problems += [f"{args.check_activation_rule}: {m}" for m in activation_rule_problems(data)]
         return _report(problems)
     if args.debug_marker is not None:
         if args.expect is None:

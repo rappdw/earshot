@@ -211,6 +211,10 @@ python3 -I "${APPS}/ci/apple_config.py" \
 python3 -I "${APPS}/ci/apple_config.py" \
   --check-manifest "${MAC_APP}/Contents/Resources/PrivacyInfo.xcprivacy" --platform macOS
 
+echo "check-apple: checking the built share extension's activation rule"
+python3 -I "${APPS}/ci/apple_config.py" \
+  --check-activation-rule "${DERIVED}/Build/Products/Release-iphoneos/EarshotiOS.app/PlugIns/EarshotShare.appex/Info.plist"
+
 echo "check-apple: checking the app icons in the built bundles"
 python3 -I "${APPS}/ci/app_icon.py" \
   --check-bundle "${DERIVED}/Build/Products/Release-iphoneos/EarshotiOS.app" --platform iOS

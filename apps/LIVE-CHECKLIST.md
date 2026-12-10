@@ -2354,3 +2354,41 @@ Mac:
   say in a meeting can be transcribed." and the system audio prompt reads
   "SoundMargin records the call audio playing on this Mac so the other side
   of a meeting can be transcribed." Allow both; stop.
+
+## Step 24y: Share extension with a link and other items
+
+Run with a TestFlight iPhone build from the step 24y commit, installed over
+0.1.0 (7), against the Spark, Console filtered on subsystem `earshot`.
+Report for each check whether SoundMargin was offered, and nothing more: the
+link is never written down or logged.
+
+- [ ] **P0. Recorded result (2026-12-09, build 0.1.0 (7)).** V4 of step 24v
+  failed: SoundMargin was offered in Safari and the YouTube app, and not in
+  Apple Podcasts, not even under More. Step 24y changes the activation rule
+  for this.
+- [ ] **P1. Apple Podcasts (V4 restated).** In Podcasts open an episode >
+  Share (also try More). → SoundMargin is offered. Send it. → "Sent to
+  earmark. Open SoundMargin to see the transcript when it is ready.", and the
+  episode becomes a meeting as in 24v's V2. If SoundMargin is still not
+  offered, report "Podcasts: not offered" and nothing else; change nothing
+  and do not try other settings. That goes to the operator as its own
+  question.
+- [ ] **P2. Still offered where it was.** Safari, a YouTube video page >
+  Share; the YouTube app, a video > Share. → SoundMargin offered in both;
+  sending gives "Sent to earmark…".
+- [ ] **P3. A link with an image from another app.** In the App Store app, an
+  app's page > Share, and in Apple Music, a song > Share. → Report for each
+  whether SoundMargin was offered. Neither result fails the step: what these
+  apps hand over is not known. If offered and sent, earmark's answer is shown
+  verbatim (it may refuse a link it does not handle; open SoundMargin > no
+  row for a refused link).
+- [ ] **P4. Not offered elsewhere (V5 extended).** Share each of: a photo
+  from Photos; a photo with a caption (Photos > a photo > swipe up > Add a
+  Caption, then Share); a PDF from Files; another file from Files (a `.txt`
+  or an image file); selected text from Notes. → SoundMargin is in none of
+  the five share sheets (check More too).
+- [ ] **P5. Logs.** Over P1 to P4 in Console. → Share lines only as in 24v's
+  V11; no link, host, title or earmark address.
+
+Two web links in one share cannot be produced on demand on a phone; that case
+is covered by the tests only.

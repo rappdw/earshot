@@ -73,6 +73,11 @@ def put_plist(path: Path, data: dict):
         plistlib.dump(data, f)
 
 
+def share_info(rule) -> dict:
+    attributes = {} if rule is None else {"NSExtensionActivationRule": rule}
+    return {"EarshotAppGroup": IOS_APP_GROUP, "NSExtension": {"NSExtensionAttributes": attributes}}
+
+
 def make_tree(tmp) -> Path:
     root = Path(tmp)
     apps = root / "apps"
@@ -86,7 +91,7 @@ def make_tree(tmp) -> Path:
     put_plist(apps / ac.MANIFESTS["iOSShare"], manifest(["C617.1"]))
     put_plist(apps / ac.MANIFESTS["macOS"], manifest(["C617.1", "3B52.1"]))
     put_plist(apps / "iOS/Support/Info.plist", {"ITSAppUsesNonExemptEncryption": False})
-    put_plist(apps / "iOS/Support/EarshotShare-Info.plist", {"EarshotAppGroup": IOS_APP_GROUP})
+    put_plist(apps / ac.SHARE_INFO_PLIST, share_info(ac.SHARE_ACTIVATION_RULE))
     put(apps / "Shared/Sources/A.swift", "import Foundation\n")
     put(apps / "EarshotCore/Sources/EarshotCore/B.swift", "import Foundation\n")
     return root
@@ -135,6 +140,42 @@ class TreeTests(unittest.TestCase):
 
     def test_valid_tree_passes(self):
         self.assertEqual(self.problems(), [])
+
+    def share_rule(self, rule, extra=None):
+        data = share_info(rule)
+        data["NSExtension"]["NSExtensionAttributes"].update(extra or {})
+        put_plist(self.apps / ac.SHARE_INFO_PLIST, data)
+
+    def test_committed_rule_matches_the_pin(self):
+        with (ac.ROOT / "apps" / ac.SHARE_INFO_PLIST).open("rb") as f:
+            info = plistlib.load(f)
+        rule = info["NSExtension"]["NSExtensionAttributes"]["NSExtensionActivationRule"]
+        self.assertEqual(rule, ac.SHARE_ACTIVATION_RULE)
+        self.assertNotIn("TRUEPREDICATE", rule)
+
+    def test_share_rule_changed_fails(self):
+        self.share_rule(ac.SHARE_ACTIVATION_RULE.replace("== 1", "== 2", 1))
+        self.assertProblem(ac.SHARE_INFO_PLIST, "not the committed rule")
+
+    def test_share_rule_dictionary_fails(self):
+        self.share_rule({"NSExtensionActivationSupportsWebURLWithMaxCount": 1})
+        self.assertProblem(ac.SHARE_INFO_PLIST, "not a predicate string")
+
+    def test_share_rule_truepredicate_fails(self):
+        self.share_rule("TRUEPREDICATE")
+        self.assertProblem(ac.SHARE_INFO_PLIST, "TRUEPREDICATE")
+
+    def test_share_rule_missing_fails(self):
+        self.share_rule(None)
+        self.assertProblem(ac.SHARE_INFO_PLIST, "NSExtensionActivationRule")
+
+    def test_share_rule_extra_attribute_fails(self):
+        self.share_rule(ac.SHARE_ACTIVATION_RULE, {"NSExtensionActivationDictionaryVersion": 2})
+        self.assertProblem(ac.SHARE_INFO_PLIST, "only NSExtensionActivationRule")
+
+    def test_share_info_missing_fails(self):
+        (self.apps / ac.SHARE_INFO_PLIST).unlink()
+        self.assertProblem(ac.SHARE_INFO_PLIST, "missing")
 
     def group_problem(self, value):
         self.mac_entitlements(lambda d: d.__setitem__(ac.KEYCHAIN_GROUPS, value))
@@ -957,6 +998,17 @@ class CliTests(unittest.TestCase):
             self.assertEqual(self.run_cli(*cmp_).returncode, 0)
             put_plist(signed, {**{k: True for k in MAC_KEYS}, ac.KEYCHAIN_GROUPS: [MAC_BUNDLE]})
             self.assertEqual(self.run_cli(*cmp_).returncode, 1)
+
+    def test_check_activation_rule_mode(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            good = Path(tmp) / "good.plist"
+            bad = Path(tmp) / "bad.plist"
+            with good.open("wb") as f:
+                plistlib.dump(share_info(ac.SHARE_ACTIVATION_RULE), f, fmt=plistlib.FMT_BINARY)
+            put_plist(bad, share_info({"NSExtensionActivationSupportsWebURLWithMaxCount": 1}))
+            self.assertEqual(self.run_cli("--check-activation-rule", str(good)).returncode, 0)
+            self.assertEqual(self.run_cli("--check-activation-rule", str(bad)).returncode, 1)
+            self.assertEqual(self.run_cli("--check-activation-rule", str(good), "--check").returncode, 2)
 
     def test_cli_usage_error_exits_2(self):
         self.assertEqual(self.run_cli().returncode, 2)

@@ -12,8 +12,9 @@ Read `apps/DESIGN.md`, the brief for your step and the conventions in
 `apps/PLAN.md`, the plans of the steps it depends on in `apps/steps/`, and the code
 that exists now. Plan against the code as it is, which may differ from what earlier
 plans intended. `apps/contract/api-v1.md` is earmark's API contract. The
-command-line tool under `bin/` and `python/` is the working reference for
-behaviour the apps must match; read the parts your brief names.
+command-line tool was retired by step 25. The fixtures it generated are now
+frozen references, pinned by `apps/ci/frozen_fixtures.py` (`apps/DESIGN.md`
+section 6); read the ones your brief names.
 
 Where the brief has a Research section, or where your plan depends on how Swift,
 Foundation on Linux, an Apple framework or earmark behaves, check it. Compile a
@@ -56,9 +57,9 @@ These rules of the repository shape every plan:
 - **Tests use no sockets and no sleeps.** The network goes through
   `HTTPTransport` and time through the injected clock; tests pass fakes.
 - **The privacy and security rules** in `apps/DESIGN.md` section 5.
-- **The command-line tool keeps working** until the step that retires it. Do not
-  plan changes under `bin/`, `python/`, `tests/`, `etc/` or `install.sh` unless
-  the brief names them.
+- **The command-line tool is retired** (step 25). Do not plan to bring back
+  `bin/`, `python/`, `tests/`, `etc/` or `install.sh`; `apps/ci/retired_cli.py`
+  fails when a tracked file names them.
 - **`.github/workflows/` is read-only.** CI changes go in `apps/ci/ci.yml` and the
   scripts it calls, and the plan says a host action is needed.
 

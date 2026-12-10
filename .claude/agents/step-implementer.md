@@ -44,8 +44,8 @@ Hold to the repository's rules while you work:
 - Text from earmark is untrusted and is shown as text.
 - No real hostname, address, token or person's name in any file. Use
   `earmark.example.invalid`, `192.0.2.x` and `Alex`.
-- Do not touch `bin/`, `python/`, `tests/`, `etc/` or `install.sh` unless the
-  brief names them, and never `.github/`.
+- Do not bring back `bin/`, `python/`, `tests/`, `etc/` or `install.sh` (the
+  command-line tool was retired by step 25), and never touch `.github/`.
 - Prose in docs and user-facing strings is direct and plain, with no em-dashes.
 
 Follow the plan's interfaces, since later steps are planned against them. Small

@@ -52,8 +52,9 @@ Check, in this order:
    - an imported bundle or any path taken from earmark or a file cannot write
      outside its meeting folder;
    - no real hostname, address, token or person's name in any added file;
-   - nothing under `bin/`, `python/`, `tests/`, `etc/`, `install.sh` changed
-     unless the brief names it, and nothing under `.github/` at all;
+   - nothing was added under `bin/`, `python/`, `tests/`, `etc/` or as
+     `install.sh` (the command-line tool was retired by step 25), and nothing
+     under `.github/` changed at all;
    - no operator's decision in `apps/DESIGN.md` section 2 was changed.
 6. **Scope.** Files changed that the plan did not call for (unless an
    "Orchestrator additions" section approves them), work belonging to later

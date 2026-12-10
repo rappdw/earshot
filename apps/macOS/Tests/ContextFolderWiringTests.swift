@@ -639,6 +639,7 @@ import Testing
         #expect(model.chooseDestinationForTesting("business"))
         await model.startTapped()
         #expect(model.startErrorText == "The Business folder cannot be found. Reconnect its disk, or choose another folder for Business in SoundMargin's Settings. Nothing was recorded.")
+        #expect(model.startFailureMessagesForTesting == ["The Business folder cannot be found. Reconnect its disk, or choose another folder for Business in SoundMargin's Settings. Nothing was recorded."])
         #expect(model.activityName == "idle")
         #expect(folders.names(folders.staging).isEmpty)
         await record(model, to: "personal", title: "P")

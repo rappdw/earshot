@@ -514,6 +514,23 @@ Pinned by step 19 (Mac recording):
   other process ran input. Process ids are held in memory for the
   recording only; the only log lines are fixed words and counts.
   EarshotCore's `CallEndWatch` decides it.
+- **Record closes the menu window (Mac, step 24aa).** A click on Record, or
+  Return in the menu window's form, closes the menu window when it begins a
+  start (Record is enabled and no start is running); a click that begins
+  nothing leaves it open. The recording carries on and the menu-bar item
+  shows Starting, then the time; clicking the item opens the window on that
+  state. Nothing else closes it from code: Stop, the end-of-call question's
+  buttons, the Switch to button and the form's other controls leave it as
+  before. macOS's permission prompts appear and are answered with the window
+  closed. A start that fails (the microphone refused, no microphone or the
+  chosen one not connected, the context folder unreachable, system audio
+  refused or not answered within about a minute, the recording folder or the
+  capture failing) shows an app-modal alert titled "Recording did not start"
+  whose text is the failure's own message, the text the menu window shows in
+  red when opened next. One alert at a time. It is an alert, not a
+  notification, because notification permission is asked only after the
+  first saved recording and may be refused, and SwiftUI cannot reopen a
+  menu-bar window. EarshotCore's `MacRecordStart` decides both.
 - **`meeting.json` on the Mac.** Written when capture has started: `profile`
   `mac`, `mode` `call` or `in-person`, a call's `far_device` is
   `System audio` and `near_device` the microphone's name (after a switch, the

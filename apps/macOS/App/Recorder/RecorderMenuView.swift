@@ -26,6 +26,7 @@ struct RecorderMenuView: View {
     let app: AppModel
     let transcription: MacTranscriptionModel
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -124,10 +125,16 @@ struct RecorderMenuView: View {
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         }
-        Button("Record") { Task { await recorder.startTapped() } }
-            .keyboardShortcut(.defaultAction)
-            .disabled(!recorder.canStart)
+        Button("Record") {
+            if recorder.recordTapped() { closeMenuWindow() }
+        }
+        .keyboardShortcut(.defaultAction)
+        .disabled(!recorder.canStart)
     }
+
+    /// Closes the menu-bar window (step 24aa). The fallbacks of the step plan's
+    /// section 2.1 replace only this body.
+    private func closeMenuWindow() { dismiss() }
 
     @ViewBuilder
     private var messages: some View {

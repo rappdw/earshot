@@ -21,6 +21,24 @@ final class MeetingsRootBox {
     init(_ url: URL?) { self.url = url }
 }
 
+/// The failed starts a test model recorded instead of showing an alert.
+@MainActor
+final class StartFailureBox {
+    private(set) var titles: [String] = []
+    private(set) var messages: [String] = []
+
+    func add(_ failure: MacStartFailureAlert) {
+        titles.append(failure.title)
+        messages.append(failure.message)
+    }
+}
+
+/// The microphone permission of a test model: granted until denied.
+@MainActor
+final class MicrophonePermissionBox {
+    var denied = false
+}
+
 /// The silence notifications a test model recorded (bodies only).
 final class SilenceNotificationBox: @unchecked Sendable {
     private let lock = NSLock()
@@ -252,6 +270,8 @@ extension MacRecorderModel {
         let silenceBox = SilenceNotificationBox()
         let callEndBox = CallEndNotificationBox()
         let clock = TestClock()
+        let failureBox = StartFailureBox()
+        let permissionBox = MicrophonePermissionBox()
         let logger = AppLogger.app("recording-test")
         let stagingFolder = MacRecordingStaging(url: staging)
         let recorder = MacRecorder(
@@ -274,7 +294,7 @@ extension MacRecorderModel {
                 }
             },
             onFolderLost: {},
-            microphonePermission: { .granted },
+            microphonePermission: { permissionBox.denied ? .denied : .granted },
             requestMicrophone: {},
             devices: { MicrophoneDevices(devices: [], defaultUID: nil) },
             notifySilence: { silenceBox.add($0.notificationBody) },
@@ -282,6 +302,9 @@ extension MacRecorderModel {
                 prepare: { callEndBox.notePrepared() },
                 post: { callEndBox.notePost($0) },
                 withdraw: { callEndBox.noteWithdrawal() }))
+        model.onStartFailed = { failureBox.add($0) }
+        model.startFailureBox = failureBox
+        model.microphonePermissionBox = permissionBox
         model.syntheticInput = input
         model.silenceBox = silenceBox
         model.testClock = clock
@@ -291,6 +314,16 @@ extension MacRecorderModel {
         model.testPreferences = preferences
         return model
     }
+
+    /// The titles and messages of the alerts a failed start would have shown.
+    var startFailureTitlesForTesting: [String] { startFailureBox?.titles ?? [] }
+    var startFailureMessagesForTesting: [String] { startFailureBox?.messages ?? [] }
+
+    /// The microphone permission answers denied from now on.
+    func denyMicrophoneForTesting() { microphonePermissionBox?.denied = true }
+
+    /// Returns after the running start (if any) has finished.
+    func settleStartForTesting() async { await startTask?.value }
 
     /// Sets the form's mode ("call" or "in-person"), title and destination
     /// (a context name, or nil for the meetings folder itself).

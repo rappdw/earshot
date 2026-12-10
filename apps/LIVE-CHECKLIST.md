@@ -2425,3 +2425,50 @@ build. Report only whether each share was sent; never write down a link.
 - [ ] **Z6. Logs.** Over Z1 to Z5 in Console, filtered as in 24y. Expected:
   share lines as in 24v's V11 only; no link, host, report text or earmark
   address.
+
+## Step 24aa: Record closes the menu window
+
+Run with a TestFlight Mac build made after step 24aa was merged, Console
+filtered on the app's subsystem with Info messages.
+
+- [ ] **AA1. Call.** Click the menu-bar item, title "Close test", Call, click
+  Record. Expected: the window closes at once; the menu-bar item shows
+  Starting, then a counting time. Click the item. Expected: the window opens
+  on the recording state with "Close test". Click Stop. Expected: the window
+  stays open and shows Saving, then the idle form. If the window did not close
+  on Record, report it: the step plan's fallback (2.1) is then used.
+- [ ] **AA2. In person, with Return.** Open the window, type a title, choose
+  In person, press Return in the Title field. Expected: the window closes; the
+  recording runs; Stop as in AA1.
+- [ ] **AA3. Nothing else closes it.** During a Call recording, open the
+  window. Click the window's empty area and, if shown, Keep Recording or
+  Switch to. Expected: the window stays open. Stop. Expected: it stays open.
+  On the idle form, change Mode and Save to and type in Title. Expected: it
+  stays open.
+- [ ] **AA4. Microphone refused.** System Settings > Privacy & Security >
+  Microphone: turn SoundMargin off. Record. Expected: the window closes, then
+  an alert "Recording did not start" with "SoundMargin is not allowed to use
+  the microphone. Allow it in System Settings, Privacy and Security,
+  Microphone." Click OK. Expected: the menu-bar item shows the waveform. Open
+  the window. Expected: the same text in red. Turn the permission back on.
+- [ ] **AA5. Microphone not asked yet.** `tccutil reset Microphone
+  <prefix>.earshot.mac`. Record. Expected: the window closes and the
+  microphone prompt appears; click Don't Allow. Expected: the alert of AA4.
+  Reset again, Record, Allow, then answer the system audio prompt if it comes.
+  Expected: the recording runs; stop it.
+- [ ] **AA6. System audio not granted yet.** `tccutil reset AudioCapture
+  <prefix>.earshot.mac` (if it refuses the service name, remove SoundMargin
+  from Privacy & Security > Screen & System Audio Recording instead, and
+  report). Record a Call. Expected: the window closes; the system audio prompt
+  appears and can be answered. Don't Allow. Expected: an alert "Recording did
+  not start" with "SoundMargin is not allowed to record system audio. Allow
+  it in System Settings, Privacy and Security, Screen and System Audio
+  Recording, then try again." Reset again, Record a Call and leave the prompt
+  unanswered for over a minute. Expected: an alert; report its text. Report
+  whether each alert came in front of other apps' windows.
+- [ ] **AA8. The app keeps working behind the alert.** Make a short recording
+  and stop it so it starts transcribing, then cause a start failure as in AA4
+  and leave the alert on screen. Expected: the earlier recording's row keeps
+  updating and finishes before OK is clicked.
+- [ ] **AA7. Logs.** Over AA1 to AA6 and AA8: no title and no earmark text in
+  Console.

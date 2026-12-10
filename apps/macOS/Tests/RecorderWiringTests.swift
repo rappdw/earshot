@@ -146,12 +146,61 @@ import Testing
         #expect(model.activityName == "idle")
         #expect(model.startErrorText == "The microphone \"USB Camera\" is not connected. Connect it, or choose another one in SoundMargin's Settings. Nothing was recorded.")
         #expect(folders.stagedFolders().isEmpty)
+        #expect(model.startFailureTitlesForTesting == ["Recording did not start"])
+        #expect(model.startFailureMessagesForTesting == ["The microphone \"USB Camera\" is not connected. Connect it, or choose another one in SoundMargin's Settings. Nothing was recorded."])
         // The next start works and clears the message.
         await model.startTapped()
         #expect(model.activityName == "recording")
         #expect(model.startErrorText == nil)
+        #expect(model.startFailureTitlesForTesting.count == 1)
+        #expect(model.startFailureMessagesForTesting.count == 1)
         model.pushForTesting(seconds: 1)
         await model.stopTapped()
+    }
+
+    @Test func recordClickBeginsAStartOnlyWhenItCan() async throws {
+        let folders = try Folders()
+        defer { folders.cleanUp() }
+        let model = MacRecorderModel.forTesting(staging: folders.staging, meetingsRoot: folders.root,
+                                                defaultContext: "business")
+        #expect(!model.recordTapped())
+        #expect(model.activityName == "idle")
+        await model.launch()
+        #expect(model.recordTapped())
+        #expect(!model.recordTapped())
+        await model.settleStartForTesting()
+        #expect(model.activityName == "recording")
+        #expect(!model.recordTapped())
+        model.pushForTesting(seconds: 1)
+        await model.stopTapped()
+    }
+
+    @Test func deniedMicrophoneShowsTheAlert() async throws {
+        let folders = try Folders()
+        defer { folders.cleanUp() }
+        let model = MacRecorderModel.forTesting(staging: folders.staging, meetingsRoot: folders.root,
+                                                defaultContext: "business")
+        await model.launch()
+        model.denyMicrophoneForTesting()
+        await model.startTapped()
+        let text = "SoundMargin is not allowed to use the microphone. Allow it in System Settings, Privacy and Security, Microphone."
+        #expect(model.activityName == "idle")
+        #expect(model.startErrorText == text)
+        #expect(model.startFailureMessagesForTesting == [text])
+        #expect(folders.stagedFolders().isEmpty)
+    }
+
+    @Test func startedRecordingShowsNoAlert() async throws {
+        let folders = try Folders()
+        defer { folders.cleanUp() }
+        let model = MacRecorderModel.forTesting(staging: folders.staging, meetingsRoot: folders.root,
+                                                defaultContext: "business")
+        await model.launch()
+        await model.startTapped()
+        #expect(model.activityName == "recording")
+        model.pushForTesting(seconds: 1)
+        await model.stopTapped()
+        #expect(model.startFailureMessagesForTesting.isEmpty)
     }
 
     @Test func quitSavesAndDelivers() async throws {

@@ -1,8 +1,11 @@
+# Source for .github/workflows/release.yml. That directory is read-only in
+# the build sandbox; the operator copies this file into place from the Mac
+# (see apps/PLAN.md, "Host actions"). Pushing a v* tag creates the GitHub
+# release with generated notes once the checks pass. There are no build
+# artifacts: the repository is the Claude Code plugin, and the apps ship
+# through TestFlight.
 name: release
 
-# Pushing a v* tag creates the GitHub release automatically with generated
-# notes. There are no build artifacts: the repo itself is the plugin, and the
-# CLI installs from a clone.
 on:
   push:
     tags: ["v*"]
@@ -11,22 +14,25 @@ permissions:
   contents: write
 
 jobs:
-  test:
-    strategy:
-      fail-fast: true
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+  lint:
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - name: run the test suite
+      - name: lint
         run: |
-          python3 -m unittest discover -s tests
-          if [ "$RUNNER_OS" = "macOS" ]; then /bin/bash tests/test_bash.sh
-          else bash tests/test_bash.sh; fi
+          sudo apt-get update -q && sudo apt-get install -y -q shellcheck make
+          make lint
+
+  core:
+    runs-on: ubuntu-24.04
+    container: swift:6.0.3
+    steps:
+      - uses: actions/checkout@v5
+      - name: swift test
+        run: bash apps/ci/check-core.sh
 
   release:
-    needs: test
+    needs: [lint, core]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5

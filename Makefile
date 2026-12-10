@@ -1,14 +1,10 @@
 # earshot gates. `make check` is what the /step build loop and its verifier
 # run in the sandbox. CI runs the same scripts (apps/ci/ci.yml).
-.PHONY: check check-cli check-core check-apple apple-project lint
+.PHONY: check check-core check-apple apple-project lint
 
-SH_FILES := $(wildcard bin/earshot install.sh tests/*.sh apps/ci/*.sh)
+SH_FILES := $(wildcard apps/ci/*.sh)
 
-check: lint check-cli check-core
-
-# The command-line tool's suites, until it is retired.
-check-cli:
-	@if [ -f tests/run.sh ]; then bash tests/run.sh; else echo "check-cli: no CLI tests"; fi
+check: lint check-core
 
 # The shared Swift package.
 check-core:
@@ -23,14 +19,13 @@ apple-project:
 	@bash apps/ci/check-apple.sh --generate-only
 
 lint:
+	@test -n "$(SH_FILES)" || { echo "lint: no shell scripts found" >&2; exit 1; }
 	@for f in $(SH_FILES); do bash -n "$$f" || exit 1; done; echo "bash syntax OK"
 	@if command -v shellcheck >/dev/null 2>&1; then \
 	   shellcheck -S warning $(SH_FILES) && echo "shellcheck OK"; \
 	 else echo "shellcheck not installed, skipped (CI runs it)"; fi
-	@if ls python/*.py >/dev/null 2>&1; then python3 -m py_compile python/*.py tests/*.py && echo "python compiles"; fi
-	@python3 -I apps/ci/trim_prompt_cases.py --check && echo "trim_prompt table matches python/earmark.py"
-	@python3 -I apps/ci/summary_reference.py --check && echo "summary reference matches python/summarize.py"
-	@python3 -I apps/ci/request_key_cases.py --check && echo "request keys match python/transcribe.py and python/summarize.py"
+	@python3 -I apps/ci/frozen_fixtures.py --check && echo "frozen fixtures match their pinned hashes"
+	@python3 -I apps/ci/retired_cli.py --check && echo "nothing names the retired command-line tool"
 	@python3 -I apps/ci/call_labels.py --check && echo "call label fixture matches apps/ci/call_labels.py"
 	@python3 -I -m unittest discover -s apps/ci -p 'test_*.py'
 	@bash apps/ci/parse_swift.sh

@@ -523,9 +523,9 @@ sitting); a podcast or video of at least 2 hours. Watch earmark's request log
 on the Spark throughout. Part A uses the Xcode (Debug) build, the only one
 with the Debug menu and Capture Spike (the Capture Spike items of the step 18
 section need it too; the TestFlight build has neither); parts B to K use the
-TestFlight build, never both at once. The archive is your CLI meetings folder,
-`~/Notes/meetings` unless your earshot conf sets `EARSHOT_OUT_ROOT` (then read
-that path wherever `~/Notes/meetings` is written). Meetings the sitting
+TestFlight build, never both at once. The archive is the meetings folder the
+command-line tool wrote, `~/Notes/meetings` unless it wrote elsewhere (then
+read that path wherever `~/Notes/meetings` is written). Meetings the sitting
 records are titled as written below and are deleted in item 61. Each new
 device gets its own earmark token; never use or revoke the operator token.
 
@@ -535,11 +535,11 @@ device gets its own earmark token; never use or revoke the operator token.
       check-apple`. → ends with `check-apple: OK`.
       Covers: step 10.
 - [ ] **2.** Archive baseline. Make sure a backup of the archive exists (Time
-      Machine or a copy on your own disk). Then, with no `earshot rec` or
-      `offload` running:
+      Machine or a copy on your own disk). Then, with nothing recording into it:
       ```
       cd ~/Notes/meetings && find . -type f ! -name .DS_Store -print0 | sort -z | xargs -0 shasum -a 256 > ~/earshot-archive-before.txt; wc -l < ~/earshot-archive-before.txt
-      earshot list > ~/earshot-list.txt; earshot pending > ~/earshot-pending.txt
+      find . -mindepth 1 -maxdepth 2 -type d -name '20??-??-??_*' | sort > ~/earshot-list.txt
+      while read -r d; do [ -z "$(ls "$d"/far_remote.wav "$d"/far_remote.flac "$d"/near_me.wav "$d"/near_me.flac 2>/dev/null)" ] && continue; [ -f "$d/transcript.json" ] && continue; if [ -e "$d/.earshot-ignore" ]; then echo "$d ignored"; else echo "$d"; fi; done < ~/earshot-list.txt > ~/earshot-pending.txt
       ```
       → a file count (hashing a large archive takes minutes). Write down, from
       the archive and `~/earshot-pending.txt`: an old CLI call with `.wav`
@@ -683,8 +683,8 @@ microphone Automatic; no recording made yet; earmark up.
 - [ ] **17.** Quit earshot and open it. → within about a second every CLI
       meeting is listed newest first with title, date and length; the sidebar
       shows All meetings, Business, Personal (Other only if the archive has
-      meetings directly in it) and Pending, with counts; the list matches
-      `~/earshot-list.txt`.
+      meetings directly in it) and Pending, with counts; its meetings are the
+      folders in `~/earshot-list.txt`.
       Covers: L1, step 06.
 - [ ] **18.** Open item 2's old call. → its length shows; transcript lines
       show `REMOTE-1`, `REMOTE-2` and `YOU` as written; Notes shows Markdown
@@ -693,10 +693,11 @@ microphone Automatic; no recording made yet; earmark up.
 - [ ] **19.** Select Business, search item 2's word. → the personal meeting is
       found; clicking it opens it. Clear the search.
       Covers: L3.
-- [ ] **20.** Click Pending. → the meetings of `~/earshot-pending.txt`, each
-      with a length (earshot's `H:MM:SS` or `M:SS` form), a size in MB
-      matching the CLI's, Call or In person; when the CLI shows ignored ones,
-      "N ignored recordings hidden." (or "1 ignored recording hidden.").
+- [ ] **20.** Click Pending. → the meetings of `~/earshot-pending.txt` not
+      marked ignored, each with a length (earshot's `H:MM:SS` or `M:SS` form),
+      a size in MB (the channel audio's bytes from `ls -l`, divided by
+      1,000,000), Call or In person; when that file marks some ignored, "N ignored recordings
+      hidden." (or "1 ignored recording hidden.").
       Covers: B1.
 - [ ] **21.** Leave earshot open 5 minutes without clicking Transcribe. → no
       pending meeting gains `.earmark.json` or a transcript; earmark's log
@@ -783,8 +784,7 @@ earmark up; speakers, not headphones.
       earshot. → within a few seconds the folder appears with both FLACs
       (`afinfo`: about 30 s), stop_reason "interrupted"; the menu says "A
       recording that was cut short when earshot closed has been saved."; its
-      row reads "Waiting for earmark. earshot tries again every few minutes.";
-      `earshot pending` lists it.
+      row reads "Waiting for earmark. earshot tries again every few minutes.".
       Covers: M6.
 - [ ] **29.** Title "Offline test", record 30 s, Stop. → its row reads
       "Waiting for earmark. earshot tries again every few minutes."
@@ -872,7 +872,7 @@ Automatic; notifications allowed; every row Done; earmark up.
       selected. Copy Recording Pointer, paste into TextEdit (Format > Make
       Plain Text). → `**Recording**:
       /Users/<you>/Notes/meetings/business/<date>_weekly-sync/` and no extra
-      line, as `earshot rec` prints for that folder.
+      line.
       Covers: L10, L11.
 - [ ] **41.** With the library open, pick a small meeting with notes from item
       2, in any context, and use its path as `<context>/<meeting>` below. In
@@ -948,18 +948,13 @@ up.
       are ROOM.
       Covers: B3.
 - [ ] **49.** Ignore item 2's meeting to ignore. → it leaves the list; `ls -a`
-      in it shows `.earshot-ignore`; `earshot pending` no longer lists it.
+      in it shows `.earshot-ignore`.
       Turn on Show Ignored, Stop Ignoring. → it is back and `.earshot-ignore`
       is gone.
       Covers: B5.
-- [ ] **50.** In Terminal `earshot rec -c business -t "CLI test" --in-person
-      --then none`; at "Anticipated duration in minutes (Enter for no limit):"
-      press Enter; talk. → while it records its folder is not in Pending; in
-      the library, Delete… on it → "This meeting is still being recorded. Try
-      again when the recording has stopped." Stop it with Ctrl-C. → it appears
-      in Pending. Delete Recording… on it. → "Delete “CLI test”?"; Delete; the
-      folder is gone from Finder.
-      Covers: B8, L9, B6.
+- [ ] **50.** Retired in step 25: it checked the command-line tool, which is
+      gone.
+      Covers: B8, L9, B6 (retired). Not covered elsewhere.
 - [ ] **51.** A broken copy (item 2's in-person meeting):
       ```
       cp -R ~/Notes/meetings/personal/<meeting> /tmp/earshot-broken
@@ -1116,7 +1111,8 @@ Every item passes. Items 30 and 52 pass if the sheet appears after a
 double-click in Downloads. Item 37 passes on "Long call 2" if needed. If item 5
 is refused, G5 cannot pass until the cause (an icon error, or the profile) is
 fixed. Then G5 is done; the operator (or the main session) flips it in
-`apps/PLAN.md`, and step 25 retires the command-line tool.
+`apps/PLAN.md`. Step 25 retired the command-line tool before G5, on the
+operator's word of 2026-12-10; these checks are still owed.
 
 Gate G5 is yours.
 
@@ -1470,9 +1466,8 @@ Mac
       reopen earshot. Open the menu. → Save to Meetings folder. Set Default
       context back to Business, then open the menu again. → Save to Business
       (nothing was chosen since launch).
-- [ ] **F11.** In a terminal: `EARSHOT_ROOTS=~/Notes/meetings/personal earshot
-      list` (or `earshot pending`). → "Mac context" and the imported "Context
-      test" are listed, with no error.
+- [ ] **F11.** Retired in step 25: it checked the command-line tool, which is
+      gone.
 
 ## Step 24g: Fake mktemp on macOS 27
 
@@ -1542,8 +1537,7 @@ you have one.
 ## Step 24k: Move a meeting to another context
 
 Run with a TestFlight Mac build made after step 24k was merged. Have at least
-four meetings under Other (the meetings folder itself). Keep `earshot list`
-working in Terminal for M6.
+four meetings under Other (the meetings folder itself).
 
 - [ ] **M1.** Select a meeting under Other. Click "…", then Move to. → Business,
       Personal and Other are listed; Other is greyed. Choose Business. → The row
@@ -1567,8 +1561,7 @@ working in Terminal for M6.
       is already there. Neither folder was changed."; both folders are as they
       were. Remove the empty folder.
 - [ ] **M6.** Open a moved meeting. → It plays (both channels of a call), the
-      transcript and notes show, and a click on a timestamp seeks. In Terminal,
-      `earshot list` shows the meeting under its new folder.
+      transcript and notes show, and a click on a timestamp seeks.
 - [ ] **M7.** Play a meeting, then move it. → Playback stops; the detail shows
       the meeting again, ready to play from 0.
 - [ ] **M8.** Select three meetings and move them to Personal while one of them
@@ -1785,8 +1778,7 @@ start, copy one such meeting folder to the Desktop as a reference
       Summarize again and wait. → The line is gone.
 - [ ] **P6.** The library ignores the copies: the sidebar counts and the
       Pending count are the same as before P3; a search for a word of the
-      meeting finds it once, in that meeting; `earshot list` and
-      `earshot grep <word>` in Terminal show the meeting once.
+      meeting finds it once, in that meeting.
 - [ ] **P7.** Several: in All meetings select three older calls
       (Command-click) and one in-person meeting, right-click, Transcribe
       Again…. → The dialog says "Transcribe 3 meetings again?". After
@@ -1954,8 +1946,8 @@ drive for R6 to R9.
       - [ ] **R12b.** Rename a chosen folder in Finder. → After a moment, or on
         clicking into earshot, Settings shows the new name and its meetings are
         still listed.
-- [ ] **R13. The command line is unchanged.** In Terminal, run `earshot list`.
-      → Only the meetings folder and its two subfolders are listed, as before.
+- [ ] **R13.** Retired in step 25: it checked the command-line tool, which is
+      gone.
 - [ ] **R14. No folder in the log.** Stream earshot's log subsystem in Console
       during R2 to R11. → No folder path, folder name, id or meeting title
       appears in earshot's lines.
@@ -2142,8 +2134,8 @@ the Spark at contract 1.5. Console open with a filter on subsystem
 - [ ] **U11. Share.** Share the U1 item: "Send to earshot on a Mac" shows no
       Include audio switch and no "Audio removed". AirDrop it to the Mac and
       import. → The Mac library lists it; its detail shows "Link: <the
-      link>" and no player or "Audio removed". In Terminal `earshot list`
-      shows it with audio `-`; `earshot pending` does not list it.
+      link>" and no player or "Audio removed". It is not under
+      Pending.
 - [ ] **U12. Warm and notify.** With notifications allowed, add a link
       and stay in earshot. → Console shows `summary warm submit:` once
       after the row leaves "Sending to earmark", and `summary warm
@@ -2472,3 +2464,25 @@ filtered on the app's subsystem with Info messages.
   updating and finishes before OK is clicked.
 - [ ] **AA7. Logs.** Over AA1 to AA6 and AA8: no title and no earmark text in
   Console.
+
+## Step 25: the command-line tool is retired
+
+Mac build from the step 25 commit or later. None of these needs the
+command-line tool.
+
+- [ ] **C1. The folder panel's text.** In SoundMargin on the Mac, Settings >
+  meetings folder > Change (or run setup without a folder). Expected: the
+  panel reads "Choose the folder where SoundMargin keeps your meetings. The
+  usual place is ~/Notes/meetings."
+- [ ] **C2. The meeting-narrative skill.** In Claude Code on the Mac, update
+  the plugin (`/plugin`), then run `/meeting-narrative` on a call recorded by
+  the Mac app. Expected: the narrative treats the user's label and `REMOTE`
+  correctly and does not mention a command-line tool.
+- [ ] **C3. Removing an installed copy (optional).** Run the three lines in
+  the README's note on moving from the command-line tool. Expected:
+  `command -v earshot` prints nothing, and SoundMargin still lists every
+  meeting in the archive.
+- [ ] **C4. A release tag (when one is next pushed).** After the workflow
+  files are synced, push a `v*` tag. Expected: the release workflow runs
+  `lint` and `EarshotCore`, then creates the GitHub release; no job looks
+  for the removed test scripts.

@@ -8,8 +8,8 @@ public enum InitialPrompt {
         public let wasTrimmed: Bool
     }
 
-    /// `trim_prompt` in python/earmark.py, on Unicode scalars (Python counts
-    /// code points). Keeps the tail, cutting at a word boundary. `cap` >= 1.
+    /// `trim_prompt` of the retired command-line tool, on Unicode scalars (Python
+    /// counted code points; pinned by Tests/Fixtures/trim-prompt-cases.json). Keeps the tail, cutting at a word boundary. `cap` >= 1.
     public static func trim(_ text: String?, cap: Int = maxCharacters) -> Trimmed {
         precondition(cap >= 1, "cap must be at least 1")
         guard let text else { return Trimmed(text: nil, wasTrimmed: false) }

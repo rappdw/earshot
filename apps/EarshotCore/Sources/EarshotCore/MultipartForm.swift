@@ -1,8 +1,8 @@
 import Foundation
 
 /// A `multipart/form-data` body, written to a file so a platform uploader can
-/// stream it. Byte-identical to the framing of `submit_transcription` in
-/// python/earmark.py.
+/// stream it. Byte-identical to the framing of `submit_transcription` of
+/// the retired command-line tool.
 public struct MultipartForm: Sendable {
     public enum Part: Sendable, Equatable {
         case text(name: String, value: String)

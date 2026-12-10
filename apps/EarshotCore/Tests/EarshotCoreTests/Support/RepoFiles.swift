@@ -11,8 +11,6 @@ enum RepoFiles {
     static var repoRoot: URL {
         packageRoot.deletingLastPathComponent().deletingLastPathComponent()
     }
-    /// tests/fixtures, shared with the Python tests.
-    static var sharedFixtures: URL { repoRoot.appendingPathComponent("tests/fixtures") }
     static var fixtures: URL { packageRoot.appendingPathComponent("Tests/Fixtures") }
     static var contract: URL {
         packageRoot.deletingLastPathComponent().appendingPathComponent("contract/api-v1.md")

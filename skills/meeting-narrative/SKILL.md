@@ -1,51 +1,67 @@
 ---
 name: meeting-narrative
 description: >
-  Turn an earshot meeting (transcript.json/transcript.md) plus any
+  Turn a SoundMargin meeting folder (earshot's format: transcript.json and
+  transcript.md) plus any
   take-notes file into a single narrative write-up of the meeting: who said
   what, decisions, action items, and significant realizations. Use when the
   user asks to "write up the meeting", "create a meeting narrative",
-  "narrate this meeting", or points at an earshot meeting folder and wants a
+  "narrate this meeting", or points at a meeting folder and wants a
   readable account rather than a raw transcript.
 user-invocable: true
-argument-hint: "[path to earshot meeting directory]"
+argument-hint: "[path to a SoundMargin meeting folder (earshot's format)]"
 allowed-tools: Read, Write, Glob, Grep
 ---
 
 # Meeting Narrative
 
 Produce one readable document that tells the story of a meeting, synthesized
-from an earshot machine transcript and, when available, the notes the user
+from a machine transcript and, when available, the notes the user
 took during the meeting with `/take-notes`. The transcript supplies coverage
 (everything said, with speakers and timestamps); the user's notes supply
 judgment (what actually mattered). The narrative merges both.
 
 ## Inputs
 
-1. **The meeting directory** (given as the argument, or ask for it). It is an
-   earshot output folder like `.../YYYY-MM-DD_HHMMSS_<title-slug>/` containing:
-   - `transcript.json` — the ground truth. Fields that matter:
+1. **The meeting directory** (given as the argument, or ask for it). It is
+   a folder like `.../YYYY-MM-DD_HHMMSS_<title-slug>/`, made by SoundMargin on
+   the Mac or imported from the iPhone, under the meetings folder, in
+   `business/`, `personal/` or a folder the user chose for a context. The
+   archive the earlier command-line tool wrote has the same format. It
+   contains:
+   - `transcript.json`: the ground truth. Fields that matter:
      - `title`, `generated_at`
-     - `segments[]`: each has `speaker`, `channel` (`near` = the user,
-       `far` = everyone else), `start`/`end` (seconds), `text`. Since earshot
-       0.5 there is no diarization: everyone on the call is one `REMOTE`
-       speaker. In-person recordings (`meeting.json` has `"mode": "in-person"`)
-       have far segments only, labeled `ROOM`, and the user is in there too.
-     - Meetings transcribed before 0.5 may carry `REMOTE-N` labels or real
-       names from diarization, plus a `diarization` block; use them as given.
-   - `transcript.md` — the same content, human-readable. Use it for quick
+     - `segments[]`: each has `speaker`, `channel`, `start`/`end` (seconds)
+       and `text`. The user's own segments are labeled `YOU`, or the name set
+       in SoundMargin's Settings. Everyone else on a call is one `REMOTE`
+       speaker. In-person and iPhone recordings are labeled `ROOM`, and the
+       user is in there too. A link item is labeled `SPEAKER`.
+     - Older meetings may carry `REMOTE-N` labels or real names from
+       diarization, plus a `diarization` block; use them as given.
+     - A call whose `channels` has `near_audio` set to `"mix"` was
+       transcribed from the mix, and the apps split the user from the others
+       by matching words, so short stretches can be misattributed. When
+       `warnings` says speakers were labelled from the text alone, treat the
+       split as weak.
+   - `transcript.md`: the same content, human-readable. Use it for quick
      orientation; prefer `transcript.json` when they disagree.
-   - `meeting.json` — capture metadata (`title`, `started_at`, `ended_at`).
-   - `notes.md` — machine-generated summary, may exist. Treat it as a weak
+   - `meeting.json`: capture metadata (`title`, `started_at`, `ended_at`) and
+     `mode`, one of `"call"`, `"in-person"` or `"link"`. It may also carry
+     `context`. A link item has `source_url` and `source` and is a talk,
+     video or podcast, not a meeting the user attended, so there is no `YOU`
+     and no take-notes file to look for unless the user says so.
+   - `notes.md`: machine-generated summary, may exist. Treat it as a weak
      prior only; your narrative supersedes it. Never copy from it.
+   - `earlier-transcript.json`, `earlier-transcript.md` and numbered copies
+     are older transcripts kept by Transcribe Again. Ignore them.
 
 2. **The user's own notes**, taken live with `/take-notes`. Resolve them
    pointer first:
    1. Grep `meeting-notes/*.md` in the workspace for a `**Recording**:`
-      header line that points at this meeting directory. thinkkit v0.8.0+
-      writes one automatically when notes are taken alongside an earshot
-      recording, and `earshot rec` prints the same line on stop for
-      hand-pasting. Match on the capture directory's basename (e.g.
+      header line that points at this meeting directory. thinkkit's
+      `/take-notes` may write one, and SoundMargin's Mac library puts the same
+      line on the clipboard (Copy Recording Pointer in the meeting's menu) for
+      pasting. Match on the capture directory's basename (e.g.
       `2026-07-03_141530_q4-planning`); the pointer may be absolute or
       workspace-relative, with or without a trailing slash. A pointer match
       is definitive: use that file and say so, without asking. If more than
@@ -63,10 +79,11 @@ judgment (what actually mattered). The narrative merges both.
 
 ## Before writing: reconcile speakers
 
-- `YOU` in the transcript is the user. Use their real name if the notes or
-  prior narratives reveal it; otherwise keep "You" consistently. In-person
-  transcripts have no `YOU`; the user is somewhere inside `ROOM`.
-- `REMOTE` (and `ROOM`) lump several people together. Attribute a position to
+- `YOU` (or the name set in Settings) in the transcript is the user. Use
+  their real name if the notes or prior narratives reveal it; otherwise keep
+  "You" consistently. In-person transcripts have no `YOU`; the user is
+  somewhere inside `ROOM`.
+- `REMOTE`, `ROOM` and `SPEAKER` lump several people together. Attribute a position to
   a specific person only from evidence: the attendee list and speaker-tagged
   entries in the user's notes, self-introductions in the transcript text
   ("this is Sara"), vocative addressing ("thanks, Sara"), or an obvious reply
@@ -130,7 +147,7 @@ where the group landed. A few short verbatim quotes where wording matters.
 
 ## Action items
 
-- [ ] **Owner** — the commitment, with due date if one was stated. Merge
+- [ ] **Owner**: the commitment, with due date if one was stated. Merge
   duplicates between notes and transcript; the notes' owner wins on conflict.
 
 ## Significant realizations

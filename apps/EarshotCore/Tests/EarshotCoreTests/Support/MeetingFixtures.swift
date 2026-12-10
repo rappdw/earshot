@@ -2,10 +2,11 @@ import Foundation
 import Testing
 import EarshotCore
 
-/// tests/fixtures/meeting-folder/: hand-written cases.json, and everything else
-/// produced by the Python reference (see tests/test_python.py).
+/// Tests/Fixtures/meeting-folder/: hand-written cases.json, and everything else
+/// written by the retired command-line tool's Python, frozen since step 25
+/// (apps/ci/frozen_fixtures.py).
 enum MeetingFixtures {
-    static var directory: URL { RepoFiles.sharedFixtures.appendingPathComponent("meeting-folder") }
+    static var directory: URL { RepoFiles.fixtures.appendingPathComponent("meeting-folder") }
 
     static func data(_ relativePath: String) throws -> Data {
         try Data(contentsOf: directory.appendingPathComponent(relativePath))

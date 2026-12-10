@@ -1,7 +1,7 @@
 {
   "name": "earshot",
-  "version": "0.4.0",
-  "description": "Skills for the earshot fully-local meeting pipeline — turn diarized transcripts and live notes into meeting narratives, with more meeting-intelligence skills to come",
+  "version": "0.5.0",
+  "description": "Skills for earshot, the fully-local meeting notes of the SoundMargin apps: turn a meeting's transcript and your live notes into a meeting narrative, with more meeting-intelligence skills to come",
   "author": {
     "name": "rappdw",
     "url": "https://github.com/rappdw"

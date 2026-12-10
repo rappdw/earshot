@@ -267,5 +267,5 @@ it asks. The sitting installs the builds it needs.
 
 Gate G5 is yours: run the Mac sitting in
 [`LIVE-CHECKLIST.md`](LIVE-CHECKLIST.md#mac-gate-g5) and report back as it
-asks. The sitting uploads and installs the build it needs. When G5 passes,
-step 25 retires the command-line tool.
+asks. The sitting uploads and installs the build it needs. Step 25 retired the
+command-line tool before G5, on the operator's word of 2026-12-10; G5's checks are still owed.

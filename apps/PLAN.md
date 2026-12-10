@@ -65,7 +65,7 @@ the planner's job, written to `apps/steps/NN-<slug>.md`.
 | 24y | Offer the share extension when a link comes with other items | 24x | done |
 | 24z | Share extension: take the link every host app hands over, and say what was received | 24y | done |
 | 24aa | Mac: close the menu window on Record | 24t | done |
-| 25 | Retire the command-line tool | 23, 24c, G5 | todo |
+| 25 | Retire the command-line tool | 23, 24c | done |
 
 Status is `todo` or `done`. A step is ready when it is `todo` and everything it
 depends on is `done`. A step inserted later takes a letter suffix (`07a`) so
@@ -111,9 +111,10 @@ Some things cannot be done from the sandbox. When a step needs one, the loop
 pauses with the pull request open and gives the operator the exact commands.
 
 - **Workflow files.** `.github/workflows/` is read-only in the sandbox.
-  `apps/ci/ci.yml` is the source; when a step changes it, the operator runs,
-  on the Mac, in the repo:
-  `cp apps/ci/ci.yml .github/workflows/ci.yml && git add .github/workflows/ci.yml && git commit -m "ci: sync from apps/ci/ci.yml" && git push`
+  `apps/ci/ci.yml` is the source for `ci.yml` and, since step 25,
+  `apps/ci/release.yml` for `release.yml`; when a step changes either, the
+  operator runs, on the Mac, in the repo:
+  `cp apps/ci/ci.yml .github/workflows/ci.yml && cp apps/ci/release.yml .github/workflows/release.yml && git add .github/workflows/ci.yml .github/workflows/release.yml && git commit -m "ci: sync from apps/ci" && git push`
 - **Anything needing Xcode, a device, signing or TestFlight.** These are
   written into `apps/LIVE-CHECKLIST.md` and checked at gates G3, G4 and G5.
 
@@ -2473,7 +2474,17 @@ declared, the EarshotCore types they use, `apps/DESIGN.md`,
 
 ## Step 25: Retire the command-line tool
 
-**Goal.** The repo is the two apps. Needs gate G5.
+**Goal.** The repo is the two apps.
+
+**Gate G5 is no longer a dependency of this step**, on the operator's word.
+On 2026-12-10 the operator said: "At this point, you can retire the command
+line tool... I haven't used it in a week". The main session took G5 out of
+this step's dependencies that day and added a note to decision 18 in
+`apps/DESIGN.md` section 2 recording it. G5 itself stays `waiting`: the
+operator has not reported the Mac section of `apps/LIVE-CHECKLIST.md` as
+passed, and those checks are still owed. The command-line tool stays in the
+history of this repository and on `main` until the operator merges `apps`
+into it.
 
 **Build.** Removes `bin/`, `python/`, `install.sh`, `etc/`, `tests/` (keeping
 any fixture EarshotCore's tests use, moved under `apps/`); updates

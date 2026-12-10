@@ -34,7 +34,7 @@ public enum SpeakerLabel {
 
 public enum MeetingAudio {
     /// find_audio's order: the .wav first, because a folder with both is an
-    /// interrupted `earshot clean`, whose .flac may be cut short.
+    /// interrupted clean by the retired command-line tool, whose .flac may be cut short.
     public static let extensions = ["wav", "flac"]
 
     /// The first "<base>.<ext>" in `folder` that exists and is not a directory

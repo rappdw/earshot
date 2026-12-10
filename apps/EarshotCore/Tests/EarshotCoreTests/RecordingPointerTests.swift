@@ -33,10 +33,4 @@ struct RecordingPointerTests {
         #expect(!line.contains("\r"))
         #expect(line.hasSuffix("/"))
     }
-
-    @Test func cliPrintsTheSameLine() throws {
-        let script = try String(contentsOf: RepoFiles.repoRoot.appendingPathComponent("bin/earshot"), encoding: .utf8)
-        #expect(script.contains("echo \"**Recording**: ${MEET_DIR}/\""))
-        #expect(RecordingPointer.prefix + "${MEET_DIR}/" == "**Recording**: ${MEET_DIR}/")
-    }
 }

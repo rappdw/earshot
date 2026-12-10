@@ -5,8 +5,8 @@ public enum SummaryInstructions {
     /// Contract section 3: instructions are at most 20000 code points.
     public static let maxCharacters = 20_000
 
-    /// The text of SYSTEM_PROMPT in python/summarize.py, scalar for scalar.
-    /// `make lint` and the tests compare it with a fixture made from Python.
+    /// The text of SYSTEM_PROMPT of the retired command-line tool, scalar for scalar.
+    /// The tests compare it with Tests/Fixtures/summary-reference.json, frozen.
     public static let `default`: String =
         "You are a meeting-notes assistant. You are given a meeting transcript with "
         + "speaker labels (YOU is the person who recorded it; REMOTE is everyone else on "

@@ -39,7 +39,7 @@ final class ShareExtensionModel {
     }
 
     private func run() async {
-        let text = await firstURLText()
+        let text = await webLinkText()
         let stored = await Task.detached { ShareKeychain.read() }.value
         let sender = ShareSender(inbox: SharedContainer.inbox(), clock: SystemClock(),
                                  logger: AppLogger.app("share"),
@@ -49,20 +49,27 @@ final class ShareExtensionModel {
         phase = .finished(message: outcome.message, isProblem: outcome.isProblem)
     }
 
-    /// The first URL any attachment can load, as text. The provider stays on the main actor;
-    /// the completion handler is marked @Sendable, since the system may call it on any queue,
-    /// and touches only the continuation.
-    private func firstURLText() async -> String? {
-        for case let item as NSExtensionItem in items {
-            for provider in item.attachments ?? [] where provider.canLoadObject(ofClass: URL.self) {
-                let text = await withCheckedContinuation { (continuation: CheckedContinuation<String?, Never>) in
-                    _ = provider.loadObject(ofClass: URL.self) { @Sendable url, _ in
-                        continuation.resume(returning: url?.absoluteString)
-                    }
-                }
-                if let text { return text }
-            }
+    /// The one web link among the items, as text (DESIGN 4.18). Only attachments that are web
+    /// links by the activation rule are loaded, and only as URLs; an image, a file or text is
+    /// never loaded. The provider stays on the main actor; the completion handler is marked
+    /// @Sendable, since the system may call it on any queue, and touches only the continuation.
+    private func webLinkText() async -> String? {
+        let providers = items.compactMap { $0 as? NSExtensionItem }.flatMap { $0.attachments ?? [] }
+        let attachments = providers.map {
+            ShareAttachment(offersURL: $0.hasItemConformingToTypeIdentifier(ShareLinkChoice.urlType),
+                            offersFileURL: $0.hasItemConformingToTypeIdentifier(ShareLinkChoice.fileURLType))
         }
-        return nil
+        var loaded: [String?] = []
+        for index in ShareLinkChoice.candidates(attachments) {
+            let provider = providers[index]
+            guard provider.canLoadObject(ofClass: URL.self) else { loaded.append(nil); continue }
+            let text = await withCheckedContinuation { (continuation: CheckedContinuation<String?, Never>) in
+                _ = provider.loadObject(ofClass: URL.self) { @Sendable url, _ in
+                    continuation.resume(returning: url?.absoluteString)
+                }
+            }
+            loaded.append(text)
+        }
+        return ShareLinkChoice.choose(loaded)
     }
 }

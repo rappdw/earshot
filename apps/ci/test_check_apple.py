@@ -178,6 +178,12 @@ class CheckAppleScriptTests(unittest.TestCase):
         build = self.index(r"xcodebuild build -scheme EarshotiOS -configuration Release")
         self.assertLess(build, self.lines.index(line))
 
+    def test_share_rule_is_checked_in_the_build(self):
+        line = self.lines[self.index(r"--check-activation-rule")]
+        self.assertIn("Release-iphoneos/EarshotiOS.app/PlugIns/EarshotShare.appex/Info.plist", line)
+        build = self.index(r"xcodebuild build -scheme EarshotiOS -configuration Release")
+        self.assertLess(build, self.lines.index(line))
+
 
 if __name__ == "__main__":
     unittest.main()

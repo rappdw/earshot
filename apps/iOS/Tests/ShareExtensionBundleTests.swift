@@ -23,9 +23,11 @@ import Testing
         #expect(principal.hasSuffix(".ShareViewController"))
         #expect(!principal.contains("$"))
         let attributes = try #require(extensionInfo["NSExtensionAttributes"] as? [String: Any])
-        let rule = try #require(attributes["NSExtensionActivationRule"] as? [String: Any])
-        #expect(Set(rule.keys) == ["NSExtensionActivationSupportsWebURLWithMaxCount"])
-        #expect(rule["NSExtensionActivationSupportsWebURLWithMaxCount"] as? Int == 1)
+        let rule = try #require(attributes["NSExtensionActivationRule"] as? String, "a predicate string")
+        #expect(!rule.contains("TRUEPREDICATE"))
+        #expect(rule.contains("public.url"))
+        #expect(rule.contains("public.file-url"))
+        #expect(!rule.contains("$("), "Xcode expanded nothing that looks like a build setting")
         #expect(plist["UIBackgroundModes"] == nil)
     }
 

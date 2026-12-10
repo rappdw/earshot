@@ -2027,8 +2027,9 @@ has no Add Link, but reads a link item that arrives in a bundle (4.4).
 ### 4.18 Share extension (iPhone)
 
 Pinned by step 24v. EarshotCore decides (`ShareSetup`, `ShareHandoff`,
-`ShareInbox`, `ShareSender`, `ShareImport`, `ShareText`); the extension and
-the app wire it. The Mac has no share extension.
+`ShareInbox`, `ShareSender`, `ShareImport`, `ShareText`,
+`ShareLinkChoice`); the extension and the app wire it. The Mac has no
+share extension.
 
 - **The target.** `EarshotShare`, an app extension of the iPhone app,
   bundle ID `<prefix>.earshot.ios.share`, extension point
@@ -2036,11 +2037,24 @@ the app wire it. The Mac has no share extension.
   display name (`INFOPLIST_KEY_CFBundleDisplayName`, set once for the
   project). It links EarshotCore and four files of `Shared/Sources`
   (Keychain item, transport, log sink, file protection).
-- **When it is offered.** The activation rule is exactly
-  `NSExtensionActivationSupportsWebURLWithMaxCount` = 1: one web (`http`
-  or `https`) URL. No text, image, movie, file or web-page key, so it is
-  not offered for photos, files or plain text.
-- **What it does.** It takes the first URL the host app hands it, checks it
+- **When it is offered.** Changed by step 24y. The activation rule is a
+  predicate string (Apple's App Extension Programming Guide, "Declaring
+  Supported Data Types for a Share or Action Extension"), pinned exactly by
+  `apple_config.py`. It counts the attachments that register a type
+  conforming to `public.url` and none conforming to `public.file-url` (a
+  web link), and is true when exactly one attachment of all the extension
+  items is a web link, whatever else comes with it (an image, a title as
+  text, a file). So it is offered for one web link alone or with other
+  items, in any order and in one extension item or several, and not for a
+  photo, a file, text alone, or two or more web links. The rule sees type
+  identifiers only, not the link's scheme, so a single non-file URL of
+  another scheme (`mailto:`) is offered and then answered with the "no
+  link" text.
+- **What it does.** It takes the one `http` or `https` link among the items
+  (`ShareLinkChoice`, step 24y): it loads a URL only from attachments that
+  are web links by the rule above, never loads an image, a file or any
+  other item, and with no such link, or more than one, shows the "no link"
+  text. The order of the items does not matter. It checks the link
   with 4.17's rule, reads the token and the share setup (4.5), writes a
   handoff file, sends one `POST /v1/links` (no `whoami` first; a 404 means
   an earmark older than 1.5) with a 10-second request timeout, and shows

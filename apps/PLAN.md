@@ -62,6 +62,7 @@ the planner's job, written to `apps/steps/NN-<slug>.md`.
 | 24v | iPhone share extension | 24u, G8 | done |
 | 24t | End-of-call prompt | 24w | done |
 | 24x | Name the apps SoundMargin, with the new icon | 24v | done |
+| 24y | Offer the share extension when a link comes with other items | 24x | done |
 | 25 | Retire the command-line tool | 23, 24c, G5 | todo |
 
 Status is `todo` or `done`. A step is ready when it is `todo` and everything it
@@ -2224,6 +2225,101 @@ and its tests, both asset catalogs, the documents above.
   an update over an installed copy keeps the library, the settings, the
   token, and the microphone and audio-capture permissions without asking
   again.
+
+## Step 24y: Offer the share extension when a link comes with other items
+
+Added by the main session on 2026-12-09. The operator ran check V4 on an
+iPhone with TestFlight build 0.1.0 (7) that day and reported: "SoundMargin
+shows up in the shares for YouTube app and web pages in general... It does
+not show up under more for Podcasts". So step 24v's goal of sharing an
+Apple Podcasts episode is not met on a device.
+
+**What is known, and how well.**
+- Proven on the operator's iPhone: the extension is offered in Safari and in
+  the YouTube app, and is absent from Apple Podcasts' share sheet, including
+  its More list.
+- From Apple's Info.plist key reference (App Extension Keys): the dictionary
+  form of `NSExtensionActivationRule` at version 1, which is the default and
+  what the extension uses, offers an extension "only when the app extension
+  handles all of the asset types being offered by a host app item provider";
+  version 2 offers it when it handles at least one. The same page says a
+  rule can instead be a predicate string, evaluated against dictionary
+  representations of the item providers.
+- From one developer forum thread about six years old
+  (developer.apple.com/forums/thread/75277): Apple Podcasts hands over an
+  image together with a `public.url` item. This is the likely cause. It is
+  not proven for today's Podcasts app: nobody has a device record of what
+  it hands over.
+- An Apple engineer has said of Apple Books that it offers its content to a
+  fixed set of apps whatever the rule says
+  (developer.apple.com/forums/thread/762784). If Podcasts did the same, no
+  rule would help. This is thought unlikely and is also unproven.
+
+**Found later on 2026-12-09, on the operator's iPhone, while the step was
+being built.**
+- Podcasts' share sheet does offer other third-party apps, so Podcasts does
+  not keep to a fixed set of apps. The Books case does not apply.
+- A Shortcut that receives the share and reports the type of its input
+  shows one item, a URL. Shortcuts converts what it receives, so this is
+  not the declared type list, but it makes a separate image item less
+  likely than the forum thread suggests. The causes left are a link item
+  that registers further types, or a link the share sheet does not
+  recognise as a web URL. The rule this step writes covers both.
+
+**Goal.** SoundMargin is offered whenever a share holds exactly one web
+link (`http` or `https`), whatever other items come with it (an image, a
+title as text), and it sends that link. It is still not offered for a share
+with no web link.
+
+**Build.** `apps/iOS/Support/EarshotShare-Info.plist` (the activation
+rule), `apps/iOS/Share/ShareExtensionModel.swift` (which item it takes),
+EarshotCore where the choice of link can be made testable off a device,
+`apps/ci/apple_config.py` and `apps/ci/check-apple.sh` where they pin the
+rule, `apps/DESIGN.md` 4.18, `apps/LIVE-CHECKLIST.md`.
+
+**Acceptance.**
+- The planner chooses the rule's form (a predicate string, or the
+  dictionary at version 2 with the keys it needs) and gives the reason,
+  from Apple's documentation, with the source named. The rule is written
+  once and the apple config check pins it exactly.
+- The rule is offered for: one web link alone; one web link with an image;
+  one web link with text; one web link with an image and text; in any
+  order, and whether the items are attachments of one extension item or of
+  several.
+- The rule is not offered for: a photo alone; a file alone (a file URL
+  conforms to `public.url`, so the rule must tell a file URL from a web
+  link); text alone; two or more web links. If the predicate language
+  cannot express one of these, the plan says which, why, and what the
+  extension then shows the user, and that case goes to the operator before
+  implementing.
+- The rule is not `TRUEPREDICATE` and adds no entitlement, App Group,
+  Keychain group or capability.
+- A test evaluates the committed rule, read from the plist, against
+  dictionary representations of each case above, on macOS in CI (the
+  planner says how, and says plainly what such a test cannot prove about
+  the real share sheet).
+- The extension takes the one `http` or `https` link among the items. It
+  never takes a file URL, never loads the image or any other item's data,
+  and does not depend on the order of the items. With no web link it shows
+  the existing "no link" text. The choice is made by code a unit test
+  covers with the same cases.
+- Nothing else in step 24v changes: one `POST /v1/links`, the handoff
+  file, the 10-second limit, the texts, the logs (no link, host or title
+  in any line), the import rules in the app.
+- `apps/DESIGN.md` 4.18 says when the extension is offered and what it
+  takes. Section 2 is untouched.
+- `apps/LIVE-CHECKLIST.md`: V4 is restated for this step with the
+  operator's 2026-12-09 result recorded; V5 gains a file from Files and a
+  photo with a caption; a new check covers a share of a link with an image
+  from an app other than Podcasts if the planner can name one. The step's
+  section says what to report if Podcasts still does not offer
+  SoundMargin (offered or not, and nothing more; the link is never
+  logged).
+- `make check` passes.
+
+**Not in this step.** A way to record on a device what a host app hands
+over. If Podcasts still does not offer SoundMargin after this step, that
+goes to the operator as its own question.
 
 ## Step 25: Retire the command-line tool
 

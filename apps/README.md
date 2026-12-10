@@ -2,8 +2,8 @@
 
 ## What is here
 
-The apps are called SoundMargin since step 24x; the project, the repository and
-the command-line tool keep the name earshot. The Mac bundle is
+The apps are called SoundMargin since step 24x; the project and the repository
+keep the name earshot. The Mac bundle is
 `SoundMargin.app`; targets, schemes, modules and bundle identifiers keep their
 names.
 

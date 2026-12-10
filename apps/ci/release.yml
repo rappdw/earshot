@@ -1,0 +1,46 @@
+# Source for .github/workflows/release.yml. That directory is read-only in
+# the build sandbox; the operator copies this file into place from the Mac
+# (see apps/PLAN.md, "Host actions"). Pushing a v* tag creates the GitHub
+# release with generated notes once the checks pass. There are no build
+# artifacts: the repository is the Claude Code plugin, and the apps ship
+# through TestFlight.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: lint
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q shellcheck make
+          make lint
+
+  core:
+    runs-on: ubuntu-24.04
+    container: swift:6.0.3
+    steps:
+      - uses: actions/checkout@v5
+      - name: swift test
+        run: bash apps/ci/check-core.sh
+
+  release:
+    needs: [lint, core]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            --verify-tag \
+            --title "earshot $GITHUB_REF_NAME" \
+            --generate-notes

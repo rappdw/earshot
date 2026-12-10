@@ -28,7 +28,7 @@ struct MeetingAudioTests {
     }
 
     @Test func wavWinsWhenBothExist() throws {
-        // find_audio tries .wav first: both exist only after an interrupted `earshot clean`,
+        // find_audio tries .wav first: both exist only after an interrupted clean by the command-line tool,
         // and then the .flac may be incomplete.
         try withFolder { dir in
             try touch("far_remote.flac", in: dir)

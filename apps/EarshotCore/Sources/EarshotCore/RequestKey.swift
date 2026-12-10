@@ -32,7 +32,8 @@ public struct AudioIdentity: Sendable, Equatable {
 public enum RequestKey {
     public static let length = 16
 
-    /// request_key in python/transcribe.py.
+    /// request_key of the retired command-line tool; pinned by
+    /// Tests/Fixtures/request-key-cases.json.
     public static func transcription(audio: AudioIdentity, prompt: String?, language: String?) -> String {
         var bytes = Array("\(audio.fileName)|\(audio.size)|\(audio.modifiedSeconds)|".utf8)
         bytes.append(contentsOf: Array((prompt ?? "").utf8))
@@ -41,7 +42,8 @@ public enum RequestKey {
         return String(PortableSHA256.hexDigest(bytes).prefix(length))
     }
 
-    /// _summary_key in python/summarize.py.
+    /// _summary_key of the retired command-line tool; pinned by
+    /// Tests/Fixtures/request-key-cases.json.
     public static func summary(transcript: String, instructions: String) -> String {
         var bytes = Array(instructions.utf8)
         bytes.append(0)

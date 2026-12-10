@@ -12,7 +12,7 @@ public struct MacPendingRowActions: Sendable, Equatable {
     }
 }
 
-/// One meeting with channel audio and no transcript, as `earshot pending` lists it.
+/// One meeting with channel audio and no transcript, as the retired command-line tool listed it.
 public struct MacPendingRow: Sendable, Equatable, Identifiable {
     /// MacMeetingsLocation.key
     public let id: String

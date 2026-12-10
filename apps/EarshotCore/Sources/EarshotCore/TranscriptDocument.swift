@@ -244,7 +244,7 @@ public struct TranscriptDocument: Sendable, Equatable {
 
     // MARK: Assembly
 
-    /// run() in python/transcribe.py without harmonization (earmark does that).
+    /// run() of the retired command-line tool without harmonization (earmark does that).
     public static func assemble(title: String, results: [ChannelResult],
                                 localSkips: ChannelMap<String> = ChannelMap(),
                                 requestedLanguage: String?, harmonizedDrops: Int = 0,

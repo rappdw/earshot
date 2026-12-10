@@ -13,10 +13,20 @@ struct ShareView: View {
                 case .sending:
                     ProgressView()
                     Text(verbatim: ShareText.sending)
-                case .finished(let message, let isProblem):
+                case .finished(let message, let isProblem, let report):
                     Text(verbatim: message)
                         .foregroundStyle(isProblem ? Color.red : Color.primary)
                         .multilineTextAlignment(.center)
+                    if let report {
+                        ScrollView {
+                            Text(verbatim: report)
+                                .font(.footnote.monospaced())
+                                .multilineTextAlignment(.leading)
+                                .textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .frame(maxHeight: 220)
+                    }
                     Button {
                         model.close()
                     } label: {

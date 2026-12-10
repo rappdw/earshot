@@ -2392,3 +2392,36 @@ link is never written down or logged.
 
 Two web links in one share cannot be produced on demand on a phone; that case
 is covered by the tests only.
+
+## Step 24z: the share extension takes the link every host app hands over
+
+TestFlight iPhone build from the step 24z commit, installed over the 24y
+build. Report only whether each share was sent; never write down a link.
+
+- [ ] **Z0. Recorded (2026-12-10, build with step 24y).** Apple Podcasts:
+  offered, sent. The YouTube app: offered, then "SoundMargin takes a web link
+  only."; with step 24v's build the same share was sent. The link copied from
+  that share sheet and pasted into Add Link transcribed. A Shortcut that
+  receives a share and reports its input's type said "Text", one item, for
+  the YouTube app, and "URL" for Apple Podcasts.
+- [ ] **Z1. The YouTube app.** A video > Share > SoundMargin. Expected: "Sent
+  to earmark. Open SoundMargin to see the transcript when it is ready." If it
+  shows the "no link" text instead, long-press the report, Copy, and give the
+  copied report to the main session (it holds no link); the step fails.
+- [ ] **Z2. Apple Podcasts.** An episode > Share > SoundMargin. Expected: sent,
+  as Z1.
+- [ ] **Z3. Safari.** A YouTube video page > Share > SoundMargin. Expected:
+  sent.
+- [ ] **Z4. The report.** In Shortcuts make a shortcut: action "URL" with
+  `mailto:someone@example.com`, then action "Share". Run it and pick
+  SoundMargin. Expected: in red "SoundMargin takes a web link only.", under it
+  text starting `Received 1 item, 1 attachment.` with a line ending
+  `URL mailto, not http` (type identifiers may differ); no "someone" and no
+  "example.com" anywhere; long-press offers Copy. If SoundMargin is not
+  offered there, write "Shortcuts: not offered"; that does not fail the step
+  (the tests cover the report).
+- [ ] **Z5. Still not offered.** A photo from Photos > Share. Expected:
+  SoundMargin absent (check More).
+- [ ] **Z6. Logs.** Over Z1 to Z5 in Console, filtered as in 24y. Expected:
+  share lines as in 24v's V11 only; no link, host, report text or earmark
+  address.

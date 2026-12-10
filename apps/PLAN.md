@@ -63,6 +63,8 @@ the planner's job, written to `apps/steps/NN-<slug>.md`.
 | 24t | End-of-call prompt | 24w | done |
 | 24x | Name the apps SoundMargin, with the new icon | 24v | done |
 | 24y | Offer the share extension when a link comes with other items | 24x | done |
+| 24z | Share extension: take the link every host app hands over, and say what was received | 24y | done |
+| 24aa | Mac: close the menu window on Record | 24t | todo |
 | 25 | Retire the command-line tool | 23, 24c, G5 | todo |
 
 Status is `todo` or `done`. A step is ready when it is `todo` and everything it
@@ -2320,6 +2322,154 @@ rule, `apps/DESIGN.md` 4.18, `apps/LIVE-CHECKLIST.md`.
 **Not in this step.** A way to record on a device what a host app hands
 over. If Podcasts still does not offer SoundMargin after this step, that
 goes to the operator as its own question.
+
+## Step 24z: Share extension: take the link every host app hands over, and say what was received
+
+Added by the main session on 2026-12-10. Step 24y made the extension
+stricter about which shared item it takes, and that broke the YouTube app.
+
+**What is known, from the operator's iPhone on 2026-12-10, build with step
+24y.**
+- Apple Podcasts: SoundMargin is offered and an episode is sent. Works.
+- The YouTube app: SoundMargin is offered, and the extension ends with
+  "SoundMargin takes a web link only." (`ShareText.noLink`), so
+  `ShareExtensionModel.webLinkText()` gave nothing. The operator: "where
+  before it used to work". With step 24v's code the same share was sent.
+- Copying the link from that same YouTube share sheet and pasting it into
+  "Add Link…" transcribes. So the link is an ordinary web link that earmark
+  accepts, and the fault is only in how the extension picks the item.
+
+- A Shortcut that receives the YouTube app's share and reports the type of
+  its input says "Text", one item. The same Shortcut said "URL" for Apple
+  Podcasts. Shortcuts converts what it receives, so this is not the
+  registered type list, but YouTube's link is at least primarily offered as
+  text.
+
+**What is not known.** What the YouTube app hands over. `webLinkText()` gives
+nothing in three ways, and nobody knows which one happened: no attachment
+passes `offersURL && !offersFileURL` as `NSItemProvider`'s
+`hasItemConformingToTypeIdentifier` answers it in the extension (which need
+not agree with the share sheet's `UTI-CONFORMS-TO` over
+`registeredTypeIdentifiers`); the candidate does not load as a URL; or the
+loaded texts are not exactly one `http` or `https` text (for example the
+same link in two attachments, or a text that is a link only after the
+cleaning `ShareSender` applies, which step 24v tolerated and step 24y's
+prefix test does not).
+
+**Goal.** The extension takes the link in every share where step 24v's code
+took one and in every share where step 24y's code takes one. When it finds
+no link, it says on screen what kinds of items it received, so the next
+failure in any host app explains itself on a TestFlight build.
+
+**Build.** `ShareLinkChoice` and its tests in EarshotCore,
+`apps/iOS/Share/ShareExtensionModel.swift` and `ShareView.swift`,
+`ShareText`, `apps/DESIGN.md` 4.18, `apps/LIVE-CHECKLIST.md`. The activation
+rule does not change.
+
+**Acceptance.**
+- The choice is made by EarshotCore code that unit tests cover. It does not
+  depend on `hasItemConformingToTypeIdentifier` agreeing with the activation
+  rule. It is decided by what loads: every attachment the plan says may be
+  tried is loaded as a URL value and nothing else, the `http` and `https`
+  results are kept, and identical texts count once.
+- Exactly one distinct web link: it is taken. None: the existing "no link"
+  text, with the report below. Two or more distinct web links: the planner
+  chooses between taking the first, as step 24v did, and refusing, gives the
+  reason, and the text shown matches.
+- For any share where step 24v's `firstURLText()` returned an `http` or
+  `https` link and no second distinct web link is present, the extension
+  takes that same link. The plan shows this by reasoning over both
+  versions of the code, and a test pins each case the reasoning names
+  (among them: the same link in two attachments; an attachment that answers
+  yes for `public.file-url` yet loads a web link; a link attachment after an
+  attachment that loads nothing).
+- What counts as a web link is exactly what `ShareSender` accepts before
+  sending (`LinkAddress.check`), not a separate prefix test: the first
+  loaded value that passes that check is taken, so a value `ShareSender`
+  would refuse never hides a good link that comes after it, and anything
+  step 24v sent is still sent. A test asserts that the link taken is one
+  `ShareSender` accepts, for every case.
+- No image, movie or document content is read. The plan says which
+  attachments are tried as a URL and why trying them cannot read such
+  content; a file URL may be seen as a value and is dropped by its scheme,
+  and the file is never opened. A text attachment may be handed to `URL`'s
+  own decoder, as step 24v did; the extension receives a `URL` value or
+  nothing. No shared text is shown, logged, stored or sent except the link
+  itself. (The main session first allowed a separate text fallback here on
+  2026-12-10 and then dropped it: step 24v obtained the YouTube link as a
+  `URL` value without one.)
+- **The report.** When the outcome is "no link", the extension shows, under
+  the message, what it received: how many items, each attachment's
+  registered type identifiers, and for each attachment tried whether it
+  gave a URL and, if so, the scheme only and the outcome of the web
+  link check as a reason code (for example no value, not http, too long,
+  accepted). It never shows or logs a link, a
+  host, a path, a title or any shared text, and the report itself is not
+  logged. Its length is bounded. The operator can read it off the screen or
+  copy it. It is in every build, not only Debug. The text is built by
+  EarshotCore code with tests, including a test that a link's host and path
+  cannot appear in it.
+- Nothing else from steps 24v and 24y changes: the rule and its pins, one
+  `POST /v1/links`, the handoff file, the 10-second limit, the other texts,
+  the logs.
+- The completion handler handed to `loadObject` stays `@Sendable`.
+- `apps/DESIGN.md` 4.18 says what is taken and what the report shows.
+  Section 2 is untouched.
+- `apps/LIVE-CHECKLIST.md` gains a "Step 24z" section: the YouTube app,
+  Apple Podcasts and Safari each send; a share that has no web link shows
+  the report (the planner names a share the new rule offers that has none);
+  the operator's 2026-12-10 results are recorded.
+- `make check` passes.
+
+## Step 24aa: Mac: close the menu window on Record
+
+Added by the main session on 2026-12-10. The operator said that day: "When
+I press record it should dismiss the window that opened from pressing the
+menu bar icon". (An earlier request the same day, to edit the title while
+recording, was withdrawn by the operator: "drop 24aa, the existing field is
+fine". This brief replaces it under the same number.)
+
+**Today.** Clicking the menu-bar icon opens the menu window
+(`RecorderMenuView`). Clicking Record there leaves the window open: it shows
+"Starting. macOS may ask for permission; answer within a minute.", then the
+recording state, and it is also where a failed start shows its reason
+(`startErrorText`).
+
+**Goal.** Clicking Record closes the menu window. The recording carries on
+and the menu-bar item shows it as now. A start that fails is never silent.
+
+**Build.** `apps/macOS/App/Recorder/RecorderMenuView.swift` and
+`MacRecorderModel.swift`, the app's scene where the menu-bar item is
+declared, the EarshotCore types they use, `apps/DESIGN.md`,
+`apps/LIVE-CHECKLIST.md`. The iPhone app does not change.
+
+**Acceptance.**
+- A click on Record (or Return in the form) closes the menu window. The
+  planner says how a menu-bar window is closed from code on macOS 26, from
+  Apple's documentation with the source named, and what the fallback is if
+  that way does not work on a device.
+- A start that fails reaches the user without their reopening the window.
+  The planner chooses between reopening the window with the reason, a
+  notification, or both, says what macOS allows reliably, and covers each
+  way a start can fail today (a permission refused or not answered, no
+  microphone, the folder unavailable, a capture error), using the texts the
+  app already has.
+- macOS permission prompts during a start still appear and can be answered
+  with the window closed.
+- Nothing else closes the window: Stop, the end-of-call question, the
+  microphone switch button, and the form's other controls leave it as it is
+  today. Clicking the menu-bar icon while recording opens the window on the
+  recording state as now.
+- The decision of when to close and what to show on failure is in
+  EarshotCore with tests; the view and the scene only carry it out.
+- No new entitlement. No text from earmark and no title is logged.
+- `apps/DESIGN.md` says when the window closes and how a failed start is
+  shown. Section 2 is untouched.
+- `apps/LIVE-CHECKLIST.md` gains a "Step 24aa" section: the window closes
+  on Record for a call and for an in-person recording; a start with the
+  microphone permission refused, and one with the audio-capture permission
+  not yet granted, each show what the plan says.
+- `make check` passes.
 
 ## Step 25: Retire the command-line tool
 

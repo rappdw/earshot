@@ -64,7 +64,7 @@ the planner's job, written to `apps/steps/NN-<slug>.md`.
 | 24x | Name the apps SoundMargin, with the new icon | 24v | done |
 | 24y | Offer the share extension when a link comes with other items | 24x | done |
 | 24z | Share extension: take the link every host app hands over, and say what was received | 24y | done |
-| 24aa | Mac: close the menu window on Record | 24t | todo |
+| 24aa | Mac: close the menu window on Record | 24t | done |
 | 25 | Retire the command-line tool | 23, 24c, G5 | todo |
 
 Status is `todo` or `done`. A step is ready when it is `todo` and everything it

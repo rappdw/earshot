@@ -99,7 +99,7 @@ final class MacRecorderModel {
     }
 
     @ObservationIgnored private var pollTask: Task<Void, Never>?
-    @ObservationIgnored private var startTask: Task<Void, Never>?
+    @ObservationIgnored private(set) var startTask: Task<Void, Never>?
     @ObservationIgnored private var stopTask: Task<Void, Never>?
     @ObservationIgnored private(set) var silenceNotifyTask: Task<Void, Never>?
     @ObservationIgnored private(set) var followTask: Task<Void, Never>?
@@ -120,6 +120,9 @@ final class MacRecorderModel {
     @ObservationIgnored var onRecordingSaved: (@MainActor () -> Void)?
     /// Called first in performStart, before the microphone check: playback stops here.
     @ObservationIgnored var onWillStartRecording: (@MainActor () -> Void)?
+    /// Called on the main actor after a start failed, once per failure, after
+    /// startErrorText is set and activity is idle. Set by live() and forTesting().
+    @ObservationIgnored var onStartFailed: (@MainActor (MacStartFailureAlert) -> Void)?
     #if DEBUG
     /// The synthetic input of a test model, so a test can feed it audio.
     @ObservationIgnored var syntheticInput: SyntheticCaptureInput?
@@ -134,6 +137,8 @@ final class MacRecorderModel {
     @ObservationIgnored var silenceBox: SilenceNotificationBox?
     /// The clock of a test model; a test moves it forward.
     @ObservationIgnored var testClock: TestClock?
+    @ObservationIgnored var startFailureBox: StartFailureBox?
+    @ObservationIgnored var microphonePermissionBox: MicrophonePermissionBox?
     /// What the test model's end-of-call notifier did.
     @ObservationIgnored var callEndBox: CallEndNotificationBox?
     #endif
@@ -215,6 +220,7 @@ final class MacRecorderModel {
             notifySilence: { await MacNotifications.post(silence: $0) },
             callEndNotifier: .system)
         relay.set(model)
+        model.onStartFailed = { StartFailureAlertPresenter.show($0) }
         MacNotifications.callEndAnswerHandler = { [weak model] action, id in
             Task { await model?.notificationAnswered(actionIdentifier: action, questionID: id) }
         }
@@ -305,15 +311,32 @@ final class MacRecorderModel {
 
     // MARK: Record
 
-    /// Returns after the recording has started (or was refused).
-    func startTapped() async {
-        guard canStart, startTask == nil else { return }
-        let task = Task { @MainActor in
+    /// The Record button and Return in the form. Begins a start when
+    /// MacRecordStart.closesMenuWindow says so and returns true; the menu window
+    /// closes only then. Returns false and does nothing otherwise.
+    @discardableResult
+    func recordTapped() -> Bool {
+        guard MacRecordStart.closesMenuWindow(canStart: canStart, startInProgress: startTask != nil) else {
+            return false
+        }
+        startTask = Task { @MainActor in
             await self.performStart()
             self.startTask = nil
         }
-        startTask = task
+        return true
+    }
+
+    /// Begins a start as recordTapped() does, and returns after it has started
+    /// or failed. Returns at once when recordTapped() returns false.
+    func startTapped() async {
+        guard recordTapped(), let task = startTask else { return }
         await task.value
+    }
+
+    private func fail(_ error: MacRecordingStartError) {
+        startErrorText = error.message
+        activity = .idle
+        onStartFailed?(MacRecordStart.failureAlert(for: error))
     }
 
     private func performStart() async {
@@ -332,14 +355,14 @@ final class MacRecorderModel {
             permission = microphonePermission()
         }
         guard MicrophoneGate.decide(permission) == .proceed else {
-            startErrorText = MacRecordingStartError.microphoneDenied.message
+            fail(.microphoneDenied)
             return
         }
         let layout = layoutProvider()
         noticeLayout = layout ?? noticeLayout
         if let refusal = layout?.recordingRefusal(for: form.destination) {
-            startErrorText = refusal.message
             logger.info("start refused: context folder")
+            fail(refusal)
             return
         }
         activity = .starting
@@ -355,8 +378,7 @@ final class MacRecorderModel {
         }.value
         switch outcome {
         case .failure(let error):
-            startErrorText = error.message
-            activity = .idle
+            fail(error)
             return
         case .success:
             microphoneNoticeText = recorder.status().microphoneNotice?.message
